@@ -16,7 +16,8 @@
  * of the Statistics screen) and caches finished days, so month and year
  * views stay cheap after the first time.
  *
- * All functions below are for the UI thread. Lookups never block: a missing
+ * All functions below are for the UI thread; ep_day_market(), ep_request_days() and
+ * ep_busy() also for others (month_report.c). Lookups never block: a missing
  * price or day is queued for the worker and the caller gets 0 back; when the
  * worker has news, the listener is called from ep_tick() (UI thread). */
 

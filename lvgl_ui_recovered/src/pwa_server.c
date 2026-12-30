@@ -58,6 +58,7 @@
 #include "update_check.h"
 #include "canonical_state.h"
 #include "daytemp.h"        /* GET /api/daytemp */
+#include "month_report.h"   /* GET /maand */
 #include "stock_api.h"      /* #138: the original software's HTTP calls */
 #include "otgw.h"
 #include "ha_mqtt.h"
@@ -4760,6 +4761,18 @@ static int handle_daytemp_get(int fd) {
     return rc;
 }
 
+/* GET /maand[?m=2026-11]: one month on one A4 (month_report.h). One at a time: it reads years of meter readings. */
+static int handle_month_get(int fd, const char * query) {
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&mu);
+    char * html = month_report_html(query);
+    pthread_mutex_unlock(&mu);
+    if (!html) return send_status(fd, 503, "Busy", "{\"err\":\"oom\"}");
+    int rc = send_typed(fd, 200, "text/html; charset=utf-8", html);
+    free(html);
+    return rc;
+}
+
 static int handle_stock_api(int fd, const char * method, const char * path, const char * body) {
     if (!settings.stock_api)
         return send_status(fd, 404, "Not Found", "not found (Instellingen > Webtoegang > Toon-API)");
@@ -4874,6 +4887,8 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/solar"))       return handle_solar_get(fd, req, NULL);
         if (!strncmp(path, "/solar/callback", 15)) return handle_solar_callback(fd, req);
         if (!strcmp(path, "/solar?linked")) return handle_solar_get(fd, req, "Toestemming ontvangen. De app koppelt nu; dit duurt hooguit een halve minuut.");
+        if (!strcmp(path, "/maand"))       return handle_month_get(fd, NULL);
+        if (!strncmp(path, "/maand?", 7))  return handle_month_get(fd, path + 7);
         if (!strcmp(path, "/schema"))      return handle_schema_get(fd, NULL, NULL);
         if (!strncmp(path, "/schema?", 8)) return handle_schema_get(fd, path + 8, NULL);
         if (!strcmp(path, "/solar?saved")) return handle_solar_get(fd, req, "Opgeslagen. De app leest de omvormer binnen enkele seconden opnieuw uit.");

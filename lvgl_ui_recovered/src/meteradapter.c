@@ -1,10 +1,11 @@
 /*
  * meteradapter.c — official energy source: the Toon's built-in smart-meter.
- * The meter is a Z-Wave HAE_METER node read by happ_pwrusage, which publishes
- * the live electricity flow over BoxTalk (ElectricityFlowMeter service). We
- * subscribe to that notify in boxtalk.c — meteradapter_on_flow() lands the
- * value here. When the notifies stop (analog pulse meters between pulses),
- * the watchdog thread asks happ_pwrusage's GetCurrentUsage over HTTP, and
+ * The meter is a Z-Wave HAE_METER node read by happ_pwrusage. The power comes
+ * from its GetCurrentUsage over HTTP: the value the stock tile shows. The
+ * ElectricityFlowMeter notifies on BoxTalk only say that there is something
+ * new (meteradapter_on_notify): every channel of the adapter sends its own
+ * (normal, low, the two for delivering back) and so does every smart plug, so
+ * one of them is not what the house uses. The watchdog thread asks, and
  * it clears `connected` if no value comes for MET_STALE_S (meter unplugged /
  * not included in the Z-Wave network). With FreeToon's own Z-Wave driver
  * (always on ReToon) meteradapter_own.c feeds meter_state instead.
@@ -18,6 +19,7 @@
 #include "ma_admin.h"
 #include "i18n.h"
 #include "zwave.h"
+#include <math.h>
 #include <pthread.h>
 #include <unistd.h>
 #include <time.h>
@@ -97,11 +99,21 @@ void meteradapter_on_flow(float watts) {
     canonical_state_notify(CSTATE_EVT_ENERGY);
 }
 
+/* A notify with a flow or a meter reading, from any device on the bus. The
+ * watchdog thread asks happ_pwrusage within a second or two. Only while that
+ * does not answer at all is the notify's own value better than nothing. */
+static volatile int g_poke, g_silent;
+static long g_asked_at;             /* watchdog thread */
+void meteradapter_on_notify(float watts) {
+    g_poke = 1;
+    if (g_silent && !isnan(watts) && ENERGY_SOURCE_OF(ENERGY_VAL_POWER) == ENERGY_SRC_ADAPTER) meteradapter_on_flow(watts);
+}
+
 /* Probe happ_pwrusage on 127.0.0.1:10080 for live meter wattage and diagnostics.
  * Supports both smart meters (instantaneous 'value') and analog pulse meters
  * (where 'value' is often null, but 'avgValue' holds the calculated wattage).
  * Also subtracts powerProduction if solar power is being generated. */
-void probe_happ_pwrusage(void) {
+static void probe_happ_pwrusage(void) {
     char buf[512] = {0};
     static int log_budget = 5;
     static int last_status = -1; /* 1 = got usage, 0 = null, -2 = fetch error */
@@ -110,6 +122,7 @@ void probe_happ_pwrusage(void) {
      * feeds meter_state; there is no happ_pwrusage to ask (#121) */
     if (zwave_own_driver()) return;
     if (http_fetch_to("http://127.0.0.1:10080/happ_pwrusage?action=GetCurrentUsage", buf, sizeof(buf), 2) == 0) {
+        g_silent = 0;
         float usage_w = 0.0f;
         int got_usage = 0;
         int is_avg = 0;
@@ -203,6 +216,7 @@ void probe_happ_pwrusage(void) {
             last_status = 0;
         }
     } else {
+        g_silent = 1;
         if (log_budget > 0 || last_status != -2) {
             if (log_budget > 0) log_budget--;
             fprintf(stderr, "[meteradapter] GetCurrentUsage: HTTP fetch to 127.0.0.1:10080 failed\n");
@@ -265,11 +279,24 @@ float meteradapter_power_w(void) {
     return meter_state.power_w;
 }
 
+/* 1 = a notify came in, the power is taken from this adapter, and the last question was not just now */
+static int poke_due(long now) {
+    if (!g_poke || settings.client_mode || ENERGY_SOURCE_OF(ENERGY_VAL_POWER) != ENERGY_SRC_ADAPTER) return 0;
+    if (now >= g_asked_at && now - g_asked_at < 2) return 0;
+    g_poke = 0;
+    g_asked_at = now;
+    return 1;
+}
+
 static void *watchdog_thread(void *arg) {
     (void)arg;
     int rrd_tick = 11; /* trigger RRD gas query on first loop after 5s */
     for (;;) {
-        sleep(5);
+        /* a round every 5 s; in between, a notify asks for the power, at most every 2 s */
+        for (int s = 0; s < 5; s++) {
+            sleep(1);
+            if (poke_due((long)time(NULL))) probe_happ_pwrusage();
+        }
         time_t now = time(NULL);
 
         /* Solar meter on the adapter (any energy source: the S0 sensor can sit
@@ -279,8 +306,8 @@ static void *watchdog_thread(void *arg) {
             poll_solar();
 
         /* On standalone/master with native meteradapter:
-         * If BoxTalk flow notifies haven't arrived in the last 4 seconds,
-         * poll happ_pwrusage (enables analog pulse meters and acts as failsafe). */
+         * no value in the last 4 seconds (no notifies: an analog pulse meter
+         * between pulses): ask happ_pwrusage. */
         int from_power = ENERGY_SOURCE_OF(ENERGY_VAL_POWER) == ENERGY_SRC_ADAPTER;
         int from_elec  = ENERGY_SOURCE_OF(ENERGY_VAL_ELEC)  == ENERGY_SRC_ADAPTER;
         int from_gas   = ENERGY_SOURCE_OF(ENERGY_VAL_GAS)   == ENERGY_SRC_ADAPTER;

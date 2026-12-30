@@ -629,11 +629,13 @@ static void enqueue(const ep_job_t * j) {
 }
 
 /* ------------------------------------------------------------------------ */
-/* Public API (UI thread)                                                   */
+/* Public API (UI thread; lookups and requests also from a web thread)      */
 /* ------------------------------------------------------------------------ */
 void ep_start(void) {
-    if (g_started) return;
-    g_started = 1;
+    static pthread_mutex_t once = PTHREAD_MUTEX_INITIALIZER;    /* the UI and the web page /maand */
+    if (__atomic_load_n(&g_started, __ATOMIC_ACQUIRE)) return;
+    pthread_mutex_lock(&once);
+    if (g_started) { pthread_mutex_unlock(&once); return; }
     load_all();
     g_unsaved = 0;
     dirty_clear();
@@ -645,6 +647,8 @@ void ep_start(void) {
     if (pthread_create(&th, &at, worker, NULL) != 0)
         fprintf(stderr, "[prices] worker thread failed\n");
     pthread_attr_destroy(&at);
+    __atomic_store_n(&g_started, 1, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&once);
 }
 
 int ep_dynamic(int com) { return com == EP_GAS ? settings.dyn_gas : settings.dyn_elec; }

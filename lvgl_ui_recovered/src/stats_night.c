@@ -73,6 +73,8 @@ static int read_nights(int from, int n, int until, short * w, int * still) {
     free(r);
     return rc;
 }
+int snight_until(void) { return has_sun() ? 5 : 6; }
+int snight_read(int from, int n, int until, short * w) { return read_nights(from, n, until, w, NULL); }
 
 static void publish(const snight_t * d) {
     pthread_mutex_lock(&g_mtx);
@@ -93,7 +95,7 @@ static void work(int all) {
         pthread_mutex_lock(&g_mtx);
         *d = D;
         pthread_mutex_unlock(&g_mtx);
-        int until = has_sun() ? 5 : 6, last = last_night(until), day0 = last - (SNI_MAX - 1);
+        int until = snight_until(), last = last_night(until), day0 = last - (SNI_MAX - 1);
         int fresh = !d->done || d->until != until || last < d->last || last - d->last > 30;
         int from = last - (fresh ? RECENT : last - d->last + 2) + 1;
         if (fresh) {

@@ -733,6 +733,20 @@ Voor een **Homey Pro (2023)**.
 - **Opslaan:** binnen enkele seconden leest de app de omvormer opnieuw uit. De pagina ververst tot de eerste meting er is.
 - **Twee installaties:** heb je twee omvormers, bijvoorbeeld een SolarEdge en een GoodWe? Open onderaan **Omvormer 2 (tweede installatie)** en stel de tweede daar in, met hetzelfde formulier. FreeToon telt de opbrengst van beide op (Zon-tegel, dimscherm, statistieken); de tegel van de app toont de som. Kies niet twee keer dezelfde omvormer, en geen HomeWizard kWh-meter die dezelfde panelen meet: dan telt de opbrengst dubbel. Vanaf FreeToon 1.0.26 en Omvormers 0.7.0.
 
+#### `/maand`: maandoverzicht
+
+Eén maand op één A4: wat je huis gebruikte, wat het kostte en wat er opviel. Je opent het met het tandwiel op de webpagina → **Maandoverzicht**, of via `http://<toon>:10081/maand`.
+- **Welke maand:** de laatste hele maand. Met de knoppen bovenaan ga je naar een andere maand. De lopende maand telt tot en met gisteren, naast evenveel dagen van de andere maanden.
+- **In het kort:** kouder of warmer dan vorig jaar, en of je meer of minder gas en stroom gebruikte. Bij gas is het weer eruit gehaald.
+- **De tabel:** gas, stroom, zonnepanelen, teruglevering en water, naast de maand ervoor en dezelfde maand vorig jaar. Je ziet alleen wat je Toon meet.
+- **Kosten:** met de tarieven die nu op je Toon staan. Heb je een **dynamisch contract** ingesteld, dan telt elke dag met de prijzen van die dag, naar de uren waarin je verbruikte; je ziet dan ook wat je gemiddeld betaalde. De eerste keer kan het ophalen van de prijzen even duren: de pagina ververst dan vanzelf. Vaste kosten en je vergoeding voor teruglevering zitten er niet in.
+- **Per dag:** staafjes voor gas en stroom, met de buitentemperatuur.
+- **Wat opviel:** de dagen met het meeste en het minste verbruik, je sluipverbruik, het weer en je gasverbruik per graaddag.
+- **Meterstanden:** aan het begin en het eind van de maand.
+- **Afdrukken:** de knop rechtsboven. Kies als printer *Opslaan als PDF* om het te bewaren.
+
+Een maand loopt hier net als bij Statistieken van 1 uur in de nacht tot 1 uur in de nacht (in de zomer 2 uur).
+
 #### `/schema`: schakelschema
 
 Zet stekkers en lampen op vaste tijden aan of uit. Dit is hetzelfde schema als **Apparaten → Schakelschema** op de Toon.

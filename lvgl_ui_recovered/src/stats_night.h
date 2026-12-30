@@ -25,6 +25,11 @@ void     snight_get(snight_t * out);
 unsigned snight_version(void);          /* changes when snight_get() may give something else */
 nu_nights_t snight_nights(const snight_t * s);
 
+/* For the monthly report (month_report.h), on its own thread: the nights of the mornings from .. from + n - 1 into w;
+ * waits for the history. until: snight_until(). 0 = ok, -1 = the history cannot be read. */
+int      snight_until(void);
+int      snight_read(int from, int n, int until, short * w);
+
 /* Every morning after seven: a message in Berichten when the house uses more at night than it did
  * (settings.night_check). Not on a client: its master tells it. main.c / sim.c. */
 void     snight_start(void);

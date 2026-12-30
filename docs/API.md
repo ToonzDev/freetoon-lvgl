@@ -454,6 +454,7 @@ These are meant for a browser, not for scripts:
 | Path | What |
 |---|---|
 | `/` | the web remote |
+| `/maand`, `/maand?m=2026-11` | the monthly report, a page to read and print (`month_report.c`); Dutch or English as the Toon |
 | `/ha`, `/homey`, `/client`, `/agenda`, `/postnl`, `/solar`, `/schema` | setting pages; their forms post back to the same path, and only from the same origin |
 | `/logs` | log viewer |
 | `/log?file=...` | raw log: `toonui.log`, `toonui.log.1`, `ui_launcher.log`, or `integration-<id>.log` for a marketplace app |

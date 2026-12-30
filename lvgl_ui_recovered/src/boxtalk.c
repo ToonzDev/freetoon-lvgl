@@ -586,9 +586,8 @@ static void handle_notify(const char* xml) {
         }
     } else if (strcasecmp(tail, "ElectricityFlowMeter") == 0 ||
                strcasecmp(tail, "PowerUsage") == 0) {
-        /* Official energy source: happ_pwrusage publishes the live smart-meter
-         * power here (W). Drives the Energy tile when energy_source=meteradapter
-         * and the Adapters tile's online/offline state. */
+        /* Every channel of the meter adapter and every smart plug sends its
+         * power here (W): a sign to ask happ_pwrusage what the house uses. */
         float v = 0.0f;
         int got = 0;
         if (elem_text_float(xml, "CurrentElectricityFlow", &v) ||
@@ -599,8 +598,8 @@ static void handle_notify(const char* xml) {
         }
         if (got) {
             static int n_flow = 0;
-            if (n_flow < 3 && ++n_flow) fprintf(stderr, "[bxt-meter] flow accepted: %.1f W (svc='%s' uuid='%s')\n", (double)v, tail, src_uuid);
-            meteradapter_on_flow(v);
+            if (n_flow < 3 && ++n_flow) fprintf(stderr, "[bxt-meter] flow notify: %.1f W (svc='%s' uuid='%s')\n", (double)v, tail, src_uuid);
+            meteradapter_on_notify(v);
             toon_state.msg_count++;
         } else {
             static int n_warn = 0;
@@ -619,8 +618,7 @@ static void handle_notify(const char* xml) {
             static int n_pulse = 0;
             if (n_pulse < 3 && ++n_pulse) fprintf(stderr, "[bxt-meter] analog pulse notify: quantity=%.3f kWh (svc='%s')\n", (double)q, tail);
             toon_state.msg_count++;
-            extern void probe_happ_pwrusage(void);
-            probe_happ_pwrusage();
+            meteradapter_on_notify(NAN);
         }
     } else if (tile_slots_integration_by_service(tail) != NULL) {
         /* Marketplace integration — dispatched via the manifest's value_field
@@ -1528,8 +1526,8 @@ static void send_initial_handshake(void) {
         OUR_UUID);
     send_msg(buf);
 
-    /* subscribe to ElectricityFlowMeter — happ_pwrusage publishes the live
-     * smart-meter power (the official "meteradapter" energy source). */
+    /* subscribe to ElectricityFlowMeter: the meter adapter's channels and the
+     * smart plugs send their power (meteradapter_on_notify). */
     snprintf(buf, sizeof(buf),
         "<subscribe uuid=\"%s\" destuuid=\"\"><target uuid=\"\" serviceid=\"urn:hcb-hae-com:serviceId:ElectricityFlowMeter\"></target></subscribe>",
         OUR_UUID);

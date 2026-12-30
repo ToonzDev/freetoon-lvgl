@@ -1408,13 +1408,15 @@
 - Changed in the merge: opened again while a fetch runs that then fails, Marktplaats was empty; the kept list is there at once and no longer shares its buffer with the running fetch; a choice builds the list once. The question says again that holding the top right works while the Original Toon starts; "Bezig met overschakelen" has no button that does nothing.
 - **Status**: done, in 1.0.51.
 
-### 164. Idea: print from the Toon (a screen, or a monthly report)
-- **Request** (user, 2026-12-30): send a print of the screen to a network printer. Only an idea, nothing decided.
-- **How**: most network printers since about 2010 speak IPP (AirPrint): an HTTP POST with a picture, no driver. PWG raster is simple enough to write without a library, line by line. A field for the printer's IP address in Settings.
-- **Cost, estimated**: one screen in memory while printing (about 2.4 MB on a Toon 2, 1.5 MB on a Toon 1), a second of work in the background, nothing on flash.
-- **Watch out**: always print in the light theme (ink); printers without IPP; the button must not be in the way.
-- **Perhaps better**: a monthly report on one A4 (gas, electricity, solar, degree days) by the same way.
-- **Status**: idea.
+### 164. A monthly report on one A4
+- **Request** (user, 2026-12-30): first "send a print of the screen to a network printer", then a monthly report instead. Printing from the Toon itself is dropped: the browser prints.
+- **Page** `/maand` on the Toon's web server (`month_report.c`), in the gear menu of the web page: use and costs next to the month before and the same month last year, gas corrected for the weather, bars per day with the outdoor temperature, what stood out, meter readings, and a Print button. One A4, also with everything on it.
+- Nothing is stored: it reads what the Toon keeps (`hist.h`, `daytemp.h`, `energy_prices.h`, `stats_night.h`). A month runs from 00:00 UTC, as in Statistieken: the same numbers.
+- **Dynamic contract**: each day at the prices of that day, weighted by the hours of use. Prices come in on their own thread; the page waits 5 s at most, then shows what there is and refreshes itself (12 times at most).
+- **Not in it**: how long the boiler ran and the room temperature (the Toon keeps those for a day only), fixed charges, the payment for delivering back.
+- Test: `make test-month-report` (made-up house; `MONTH_HTML=<folder>` keeps the pages to look at).
+- **Perhaps later**: a message on the 1st, "Je maandoverzicht staat klaar", with a switch.
+- **Status**: done, in 1.0.51.
 
 ### 165. Idea: a picture behind the dim screen (a gallery on GitHub, or your own photo)
 - **Request** (user, 2026-12-30): choose wallpapers from GitHub for the dim screen and / or the home screen. Only an idea, nothing decided.
@@ -1423,3 +1425,12 @@
 - **Cost, estimated**: the decoded picture in memory while it is in use (about 2.4 MB on a Toon 2, 1.5 MB on a Toon 1; `LV_IMG_CACHE_DEF_SIZE` is 0, so decode it once ourselves), 100 to 200 KB on flash per picture.
 - **Watch out**: only our own pictures or ones with a free licence in a public gallery.
 - **Status**: idea.
+
+### 166. "Verbruik nu" drops from 250 W to under 10 W and back
+- **Report** (forum, 2026-12-30): the use now jumps far more than on the original software: steady at 250 W there, on FreeToon often under 10 W.
+- **Cause**: on the original software with a meter adapter FreeToon took every `ElectricityFlowMeter` notify as the power of the house. Every channel of the adapter sends one (normal, low, the two for delivering back; the one not in use says 0) and so does every smart plug that measures. The stock tile shows happ_pwrusage's combined value.
+- **Fix**: a notify only says that there is something new; the value comes from happ_pwrusage's `GetCurrentUsage`, asked at most every 2 s. Only while that does not answer at all does the notify's own value count (`meteradapter_on_notify()`). No filter or average: a kettle still shows at once.
+- The history was right all along: the Toon's own logger listens to one channel.
+- Test: `make test-meter-notify`.
+- **Status**: done, in 1.0.51; found in the code, no such meter here: waits for the user's test.
+

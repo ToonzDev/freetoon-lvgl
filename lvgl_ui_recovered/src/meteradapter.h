@@ -69,11 +69,10 @@ typedef struct {
 extern meter_state_t meter_state;
 
 int  meteradapter_start(void);
-/* Called from the BoxTalk notify handler when an ElectricityFlowMeter
- * CurrentElectricityFlow value arrives. */
+/* The power of the house, in W. */
 void meteradapter_on_flow(float watts);
-/* Query happ_pwrusage via local HTTP daemon (fallback / analog pulse meters) */
-void probe_happ_pwrusage(void);
+/* BoxTalk: some device sent a flow (W) or a meter reading (NAN). Not the power of the house: see meteradapter.c. */
+void meteradapter_on_notify(float watts);
 /* 1 while a solar meter on the adapter delivers readings (master only). */
 int  meteradapter_have_solar(void);
 /* "Verbruik nu" as the stock tile: house use with a solar meter, else the grid draw. */
