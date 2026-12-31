@@ -214,7 +214,7 @@ Met **Instellingen → Weergave → Dim indeling** stel je het dimscherm net als
 
 ### Een foto achter het dimscherm
 
-Zet een foto achter de klok: walvissen, het noorderlicht, de aarde vanuit de ruimte, of een foto van jezelf. Standaard staat er geen foto.
+Zet een foto achter de klok: dieren, natuur, de ruimte, een beroemd schilderij, of een foto van jezelf. Standaard staat er geen foto.
 
 ![Dimscherm met een foto](handleiding/31-dimscherm-foto.jpg)
 
