@@ -5,6 +5,7 @@
  * tile_slots: tile_slots_init() rebuilds the registry the UI thread reads, so
  * it must not be called from this background check.
  */
+#include "data_dir.h"
 #include "app_updates.h"
 #include "bgjob.h"
 #include "update_check.h"   /* BUILD_VERSION */
@@ -57,8 +58,7 @@ static char        s_prog_name[48];
 static const char * data_dir(void) {
     const char * d = getenv("TOONUI_DATA_DIR");
     if (d && *d) return d;
-    if (access("/mnt/data", W_OK) == 0) return "/mnt/data";
-    return ".";
+    return data_dir_default();
 }
 
 static const char * integ_root(void) {

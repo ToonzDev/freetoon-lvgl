@@ -105,8 +105,8 @@ Hetzelfde bericht of dezelfde melding klinkt maar één keer, en hetzelfde soort
 
 ## 4. Overstappen: Naar FreeToon op ReToon
 
-1. Open **Instellingen → UI-modus**.
-2. Kies **Naar FreeToon op ReToon...**. Je ziet eerst een scherm met uitleg: wat er gebeurt, wat het op jouw Toon oplevert en waar je op moet letten. Kies **Verder**.
+1. Open **Instellingen → Systeem → Stijl en systeem**.
+2. Kies **Start ReToon (beta)**. Je ziet eerst een scherm met uitleg: wat er gebeurt, wat het op jouw Toon oplevert en waar je op moet letten. Kies **Verder**.
 3. Je ziet **ReToon installeren?**. Kies **Installeren**.
 4. **De statistieken.** FreeToon controleert eerst of al je geschiedenis in de eigen opslag staat.
    - Is dat zo, dan gaat hij meteen door.
@@ -115,7 +115,7 @@ Hetzelfde bericht of dezelfde melding klinkt maar één keer, en hetzelfde soort
 5. **ReToon wordt geïnstalleerd.** Je ziet de voortgang in stappen, bijvoorbeeld *"Stap 2 van 7: ..."* (in het Engels: ze komen van het installatieprogramma van ReToon). De eerste keer wordt ReToon opgehaald; dat duurt enkele minuten. **Haal in die tijd de stroom er niet af.**
 6. **De Toon herstart vanzelf.** Je ziet eerst het logo van ReToon. Daarna verschijnt FreeToon, met je eigen hoofdscherm. Op een Toon 1 staat het logo ongeveer 10 seconden.
 7. **Controleer na de overstap:**
-   - **Instellingen → UI-modus** toont *Huidige UI: FreeToon op ReToon*.
+   - **Instellingen → Systeem → Stijl en systeem** toont *ReToon (beta) draait nu*.
    - De **kamertemperatuur** en de **gewenste temperatuur** kloppen.
    - **Staat de verwarming aan?** ReToon laat de verwarming na de installatie **uit** tot je die zelf aanzet. Dan krijgt de ketel geen warmtevraag, ook al zie je een gewone gewenste temperatuur. FreeToon toont dan een rode melding **Verwarming staat uit in ReToon** op de thermostaat (hoofdscherm en thermostaatscherm). Kies **Verwarming aanzetten** en bevestig. Je kunt de verwarming ook aan- en uitzetten via **Instellingen → Verwarming → Verwarming (ReToon)**. Warm water werkt ook als de verwarming uit staat.
    - ReToon heeft een **eigen thermostaatregeling**, die zelf leert hoe snel je huis opwarmt. De eerste dagen kan je huis daardoor wat te vroeg of te laat op temperatuur zijn.
@@ -142,7 +142,7 @@ Er zijn twee manieren om terug te gaan. Ze zijn niet hetzelfde.
 
 ### Terug naar ReToon (het scherm van ReToon zelf)
 
-**Instellingen → UI-modus → Terug naar ReToon...**
+**Instellingen → Systeem → Stijl en systeem**, dan **Kies dit scherm** onder **ReToon-scherm**
 - FreeToon sluit af en **het eigen scherm van ReToon** neemt het over.
 - ReToon blijft de ketel regelen.
 - FreeToon's Z-Wave gaat uit; staat in ReToon Z-Wave aan, dan krijgt ReToon de chip weer.
@@ -154,9 +154,13 @@ Het eigen scherm van ReToon is handig om de **webinterface van ReToon** te opene
 
 ### Terug naar de originele software
 
-- **Herstart de Toon** (**Instellingen → Herstarten → Toon herstarten**, of even de stroom eraf). Een herstart start de **originele software**, met FreeToon zoals voor de overstap.
+- **Herstart de Toon** (**Terug naar Eneco (Originele Toon)** in **Instellingen → Systeem → Stijl en systeem**, of even de stroom eraf). Een herstart start de **originele software**, met FreeToon zoals voor de overstap.
 - **Behalve** als **Always start ReToon** aan staat in de webinterface van ReToon (Settings → System → Starting up). Dan start de Toon na een herstart weer ReToon, met FreeToon. Wil je terug naar de originele software, zet die schakelaar dan eerst uit en herstart.
-- **Weer naar ReToon:** gewoon opnieuw **Naar FreeToon op ReToon**. Dan wordt meteen de nieuwste ReToon geïnstalleerd.
+- **Weer naar ReToon:** **Instellingen → Systeem → Stijl en systeem → Start ReToon (beta)**. ReToon staat dan al op je Toon, dus je krijgt een korte vraag:
+  - **Starten**: de Toon herstart met de ReToon die er al op staat. Er wordt niets gedownload of bijgewerkt.
+  - **Bijwerken en starten**: eerst de nieuwste ReToon, daarna herstarten. Dat duurt enkele minuten. Je instellingen in ReToon blijven bewaard.
+
+  (Tot en met FreeToon 1.0.53 werd altijd de nieuwste ReToon geïnstalleerd.)
 
 **Let op als je heen en weer gaat:**
 - Wat je op ReToon verandert aan het **weekprogramma** en de **voorkeurstemperaturen**, gaat niet mee terug naar de originele software. Bij een nieuwe overstap neemt het installatieprogramma van ReToon die van de originele software alleen over als ReToon er zelf nog geen heeft.
@@ -164,7 +168,7 @@ Het eigen scherm van ReToon is handig om de **webinterface van ReToon** te opene
 
 ### Terug naar de Eneco-interface
 
-Eerst terug naar de originele software (zie hierboven). Daarna, zoals altijd: **Instellingen → UI-modus → Naar standaard qt-gui...** (zie [hoofdstuk 1 van de handleiding](HANDLEIDING.md#terug-naar-de-originele-eneco-interface)).
+Eerst terug naar de originele software (zie hierboven). Daarna, zoals altijd: **Instellingen → Systeem → Stijl en systeem**, dan **Kies dit scherm** onder **Originele Toon** (zie [hoofdstuk 1 van de handleiding](HANDLEIDING.md#terug-naar-de-originele-eneco-interface)).
 
 ### FreeToon op ReToon uitzetten
 
@@ -174,7 +178,7 @@ Wil je ReToon gebruiken **zonder** FreeToon, en FreeToon op de originele softwar
 chmod -x /mnt/data/toon-os/bootscripts/99-freetoon.sh
 ```
 
-Na een herstart start ReToon zijn eigen scherm. FreeToon laat dat zo, ook na een update. Alleen een nieuwe **Naar FreeToon op ReToon** zet FreeToon op ReToon weer aan. Het bestand weggooien (`rm` in plaats van `chmod -x`) werkt ook.
+Na een herstart start ReToon zijn eigen scherm. FreeToon laat dat zo, ook na een update. Alleen **Start ReToon (beta)** in FreeToon zet FreeToon op ReToon weer aan. Het bestand weggooien (`rm` in plaats van `chmod -x`) werkt ook.
 
 ---
 
@@ -187,7 +191,7 @@ Dat gaat zoals je gewend bent:
 
 FreeToon werkt dan alleen zijn eigen bestanden bij en herstart. ReToon zelf en de originele software blijven ongemoeid.
 
-**ReToon zelf bijwerken.** "Naar FreeToon op ReToon" installeert altijd de nieuwste ReToon. Daarna werkt ReToon zich alleen vanzelf bij als je dat in ReToon aanzet (automatisch bijwerken staat standaard uit). Laat dat voorlopig uit: ReToon laat vóór zo'n update 30 seconden een aftelling zien op zijn eigen scherm, en dat scherm is uit zolang FreeToon draait. De Toon zou dan zonder waarschuwing herstarten (FreeToon komt daarna vanzelf terug). Een nieuwe ReToon-versie installeer je door in de originele software nog eens **Naar FreeToon op ReToon** te kiezen, of via de webpagina van ReToon.
+**ReToon zelf bijwerken.** Dat doe je op ReToon in **Instellingen → Update** met **Update ReToon**, of in de originele software met **Bijwerken en starten** (zie [hoofdstuk 5](#terug-naar-de-originele-software)). Verder werkt ReToon zich alleen vanzelf bij als je dat in ReToon aanzet (automatisch bijwerken staat standaard uit). Laat dat voorlopig uit: ReToon laat vóór zo'n update 30 seconden een aftelling zien op zijn eigen scherm, en dat scherm is uit zolang FreeToon draait. De Toon zou dan zonder waarschuwing herstarten (FreeToon komt daarna vanzelf terug).
 
 ---
 
@@ -206,9 +210,9 @@ FreeToon werkt dan alleen zijn eigen bestanden bij en herstart. ReToon zelf en d
 
 ## Vragen
 
-**Waarom zie ik geen "Naar FreeToon op ReToon"?**
+**Waarom zie ik geen "Start ReToon (beta)"?**
 - De knop zit in FreeToon 1.0.38 en nieuwer. Werk eerst bij.
-- Op ReToon zelf zie je **Terug naar ReToon** in plaats daarvan.
+- Op ReToon zelf zie je **Terug naar Eneco (Originele Toon)** in plaats daarvan.
 
 **Wat levert het op?**
 - **Toon 2:** FreeToon kan de kleine speaker gebruiken (zie [Geluid](#geluid)) en Bluetooth-sensoren koppelen. Dat kan alleen op ReToon.

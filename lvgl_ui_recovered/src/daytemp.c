@@ -8,6 +8,7 @@
  *   freetoon-daytemp 1 <station> <lat> <lon> <name>      the station, and the place it was picked for
  *   daytemp 1 260 20160101 4012 ... end                  the server's file as it came
  */
+#include "data_dir.h"
 #include "daytemp.h"
 #include "bgjob.h"
 #include "http.h"
@@ -97,7 +98,7 @@ int daytemp_pick(const char * list, double lat, double lon, int keep, int * stat
 /* ---- the copy on flash ---- */
 static void copy_path(char * out, size_t sz, const char * ext) {
     const char * d = getenv("TOONUI_DATA_DIR");
-    if (!d || !*d) d = access("/mnt/data", W_OK) == 0 ? "/mnt/data" : ".";
+    if (!d || !*d) d = data_dir_default();
     snprintf(out, sz, "%s/freetoon_daytemp.txt%s", d, ext);
 }
 

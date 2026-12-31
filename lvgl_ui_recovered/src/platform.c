@@ -58,7 +58,17 @@ int platform_retoon_install_available(void) {
 #endif
 }
 
-int platform_start_retoon(void) {
+int platform_retoon_present(void) {
+#ifdef SIM
+    return getenv("SIM_RETOON_PRESENT") != NULL;
+#elif defined(TOON1)
+    return access("/mnt/data/toon-os/rootfs.squashfs", R_OK) == 0 && access("/mnt/data/toon-os/uImage-toon1-flash", R_OK) == 0;
+#else
+    return access("/mnt/data/toon-os/rootfs.squashfs", R_OK) == 0 && access("/mnt/data/toon-os/boot.scr", R_OK) == 0;
+#endif
+}
+
+int platform_start_retoon(int update) {
     if (!platform_retoon_install_available()) return -1;
     /* the statistics must be in FreeToon's own store first: ReToon has no
      * hcb_rrd (backlog #121; the screen shows hist_ready_for_retoon's text) */
@@ -77,12 +87,12 @@ int platform_start_retoon(void) {
         fprintf(stderr, "[platform] sim: boot script not placed (%s)\n", simfail);
         return atoi(simfail) == 4 ? -4 : -3;
     }
-    fprintf(stderr, "[platform] sim: would place the boot script and start the ReToon installer now\n");
+    fprintf(stderr, "[platform] sim: would place the boot script and %s now\n", update ? "start the ReToon installer" : "start the ReToon that is here");
     return 0;
 #else
-    /* a helper from before install-retoon (it comes with FreeToon's update) */
+    /* a helper from before start-retoon (it comes with FreeToon's update) */
     if (access(PLATFORM_RETOON_HELPER, R_OK) != 0 ||
-        system("grep -q install-retoon " PLATFORM_RETOON_HELPER) != 0) {
+        system("grep -q start-retoon " PLATFORM_RETOON_HELPER) != 0) {
         fprintf(stderr, "[platform] ReToon not started: %s missing or too old (update FreeToon)\n",
                 PLATFORM_RETOON_HELPER);
         return -3;
@@ -105,14 +115,16 @@ int platform_start_retoon(void) {
     /* In the background: the download and the install take minutes and end
      * in a restart. The helper writes /tmp/retoon.status from its first
      * step on (retoon.sh carries on there); the dialog polls it. */
-    int irc = system("sh " PLATFORM_RETOON_HELPER " install-retoon " RETOON_BOARD
-                     " < /dev/null >> /var/volatile/tmp/toonui_retoon.log 2>&1 &");
+    int irc = update ? system("sh " PLATFORM_RETOON_HELPER " install-retoon " RETOON_BOARD
+                              " < /dev/null >> /var/volatile/tmp/toonui_retoon.log 2>&1 &")
+                     : system("sh " PLATFORM_RETOON_HELPER " start-retoon " RETOON_BOARD
+                              " < /dev/null >> /var/volatile/tmp/toonui_retoon.log 2>&1 &");
     if (irc != 0) {
         fprintf(stderr, "[platform] could not start the ReToon installer (rc %d)\n", irc);
         return -1;
     }
-    fprintf(stderr, "[platform] ReToon installer started (%s, log /var/volatile/tmp/toonui_retoon.log)\n",
-            RETOON_BOARD);
+    fprintf(stderr, "[platform] %s (%s, log /var/volatile/tmp/toonui_retoon.log)\n",
+            update ? "ReToon installer started" : "starting the ReToon that is here", RETOON_BOARD);
     return 0;
 }
 

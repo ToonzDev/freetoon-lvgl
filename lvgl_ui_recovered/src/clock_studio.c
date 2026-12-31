@@ -2,6 +2,7 @@
  * clock_studio.c — Klok Studio (#55): configurable clock faces.
  * See clock_studio.h for the overview.
  */
+#include "data_dir.h"
 #include "clock_studio.h"
 #include "strutil.h"
 #include "screens.h"
@@ -63,8 +64,7 @@ const char * cs_face_name(int face) {
 static const char * cs_dir(void) {
     const char * d = getenv("TOONUI_DATA_DIR");
     if (d && *d) return d;
-    if (access("/mnt/data", W_OK) == 0) return "/mnt/data";
-    return ".";
+    return data_dir_default();
 }
 
 static void cs_defaults(int which, cs_cfg_t * c) {

@@ -18,6 +18,7 @@
  * through the telegram_* accessors.
  */
 #define _GNU_SOURCE
+#include "data_dir.h"
 #include "notify_ext.h"
 #include "sonos_say.h"
 #include "telegram.h"
@@ -75,8 +76,7 @@ static time_t g_last_ok;
 static const char * data_dir(void) {
     const char * d = getenv("TOONUI_DATA_DIR");
     if (d && *d) return d;
-    if (access("/mnt/data", W_OK) == 0) return "/mnt/data";
-    return ".";
+    return data_dir_default();
 }
 
 static void chats_path(char * out, size_t n) {

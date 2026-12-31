@@ -6315,6 +6315,30 @@ static int sim_formstest(const char * dir) {
         fo_check(settings.boot_picker_enabled && strstr(lv_label_get_text(settings_uimode_sim_obj(1)), "10") != NULL,
                  "uimode: switched on again, the text is back", "uimode");
     } else fo_check(0, "uimode: the boot picker switch exists", "uimode");
+    {   /* "Start ReToon": the explanation and the install when it is not on the Toon, else one question (#179) */
+        extern void settings_uimode_sim_os(void);
+        settings_uimode_sim_os(); pump(10);
+        fo_check(settings_uimode_sim_obj(7) && !settings_uimode_sim_obj(2), "uimode: no ReToon here yet: the explanation first", "uimode");
+        setenv("SIM_RETOON_PRESENT", "1", 1);
+        fo_open(open_uimode_modal);
+        settings_uimode_sim_os(); pump(10);
+        lv_obj_t * mid = settings_uimode_sim_obj(5), * yes = settings_uimode_sim_obj(6), * no = settings_uimode_sim_obj(4);
+        fo_check(mid && yes && no, "uimode: ReToon is here: Annuleren, Bijwerken en starten, Starten", "uimode");
+        if (mid && yes && no) {
+            char ov[160]; int bad = sim_overlaps(lv_obj_get_parent(mid), ov, sizeof ov);
+            fo_check(!bad, bad ? ov : "uimode: no button over the text of the question", "uimode");
+            lv_area_t a, b, c; lv_obj_update_layout(mid);
+            lv_obj_get_coords(no, &a); lv_obj_get_coords(mid, &b); lv_obj_get_coords(yes, &c);
+            fo_check(a.x2 < b.x1 && b.x2 < c.x1, "uimode: the three buttons stand next to each other", "uimode");
+            fo_cut_check("uimode, start ReToon");
+            if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_uimode_start.ppm", dir); dump_ppm(p); }
+            lv_event_send(yes, LV_EVENT_CLICKED, NULL); pump(10);
+            fo_check(lv_obj_has_flag(yes, LV_OBJ_FLAG_HIDDEN) && lv_obj_has_flag(mid, LV_OBJ_FLAG_HIDDEN), "uimode: Starten takes the buttons away", "uimode");
+            fo_check(!strstr(lv_label_get_text(settings_uimode_sim_obj(2)), tr("installeren", "Installing")), "uimode: ... and does not say it installs", "uimode");
+            if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_uimode_start2.ppm", dir); dump_ppm(p); }
+        }
+        unsetenv("SIM_RETOON_PRESENT");
+    }
     unsetenv("SIM_RETOON_APP");
     setenv("SIM_RETOON", "1", 1);
     fo_open(open_uimode_modal);        fo_layout("uimode, on ReToon");

@@ -6,6 +6,7 @@
  * UI thread only does short lookups. New results set g_dirty, which
  * ep_tick() (UI thread) turns into listener calls.
  */
+#include "data_dir.h"
 #include "energy_prices.h"
 #include "settings.h"
 #include "http.h"
@@ -85,8 +86,7 @@ static long fail_last(void) {
 static const char * data_dir(void) {
     const char * d = getenv("TOONUI_DATA_DIR");
     if (d && *d) return d;
-    if (access("/mnt/data", W_OK) == 0) return "/mnt/data";
-    return ".";
+    return data_dir_default();
 }
 
 /* days <-> civil (Howard Hinnant), no timegm() in the Toon ABI baseline */

@@ -61,7 +61,10 @@ void platform_retoon_client_set(int on);
  * the Toon into ReToon.
  * platform_retoon_install_available(): the original software on a Toon (not
  * ReToon, not the sim unless SIM_RETOON_APP).
- * platform_start_retoon(): 0 = installer started; -2 = not yet: the
+ * platform_retoon_present(): ReToon was installed on this Toon before (#179).
+ * platform_start_retoon(update): update 1 = install-retoon, which brings the
+ * newest ReToon; 0 = start-retoon, which restarts into the one that is here
+ * and downloads or updates nothing. 0 = installer started; -2 = not yet: the
  * statistics are not all in FreeToon's own store (ReToon has no hcb_rrd);
  * hist_ready_for_retoon() (hist.h) gives the Dutch text to show and starts
  * the import when needed. -1 = the installer could not be started. Right
@@ -73,7 +76,8 @@ void platform_retoon_client_set(int on);
  * first. */
 #define PLATFORM_RETOON_HELPER "/mnt/data/freetoon-retoon/freetoon-retoon.sh"
 int platform_retoon_install_available(void);
-int platform_start_retoon(void);
+int platform_retoon_present(void);
+int platform_start_retoon(int update);
 /* /tmp/retoon.status: {"state":..,"step":..,"steps":..,"text":..}.
  * 1 = read; state e.g. "busy", "ready", "error", "restarting". */
 int platform_retoon_status(char * state, size_t sn, int * step, int * steps, char * text, size_t tn);

@@ -524,6 +524,18 @@ test-touch-tap:
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -o ../build-test/touch_tap_test ../tests/touch_tap_test.c touch_tap.c
 	../build-test/touch_tap_test
 
+# scripts/retoon/freetoon-retoon.sh: start the ReToon that is on the Toon, or install the newest (#179).
+.PHONY: test-retoon-start
+test-retoon-start:
+	sh ../tests/retoon_start_test.sh
+
+# data_dir.h: /mnt/data stays the data folder while it is read-only for a moment (#180).
+.PHONY: test-data-dir
+test-data-dir:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -o ../build-test/data_dir_test ../tests/data_dir_test.c
+	../build-test/data_dir_test
+
 # setpoint_hold.c: quick taps on + and - while the reports of earlier taps still come in (#151).
 .PHONY: test-setpoint-hold
 test-setpoint-hold:
@@ -784,4 +796,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-quby-otm test-otgw-api test-thermo-sunday test-humidity test-waterpress test-preset-temps test-degday test-nightuse test-month-report test-meter-notify test-stats-night test-stats-night-tsan test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-waste test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-ha-gone test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-setpoint-hold test-touch-tap test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-camera test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove
+test: test-quby-otm test-otgw-api test-thermo-sunday test-humidity test-waterpress test-preset-temps test-degday test-nightuse test-month-report test-meter-notify test-stats-night test-stats-night-tsan test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-waste test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-ha-gone test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-setpoint-hold test-touch-tap test-retoon-start test-data-dir test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-camera test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove

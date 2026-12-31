@@ -1550,3 +1550,17 @@
 - **Built** (`touch_tap.c`, `toon2_touch.c`): reading stops at each press and each release, the rest follows on the next pass. Also in the boot picker. At the start the last position is asked from the kernel: it only sends a position that changed, so the first tap after a restart, at the same place as the last one, landed in the top left corner.
 - Test: `make test-touch-tap`. On .16 with a VNC client that sends press and release together: 0 of 15 clicks before, 15 of 15 now (held for 0.2 s: 15 of 15 in both).
 - **Status**: built, for 1.0.54.
+
+### 179. Back to ReToon without installing it again
+- **Question** (forum user, 2026-12-31): why does going from FreeToon on the Eneco software to ReToon install ReToon again, when it is on the Toon already?
+- **Cause**: FreeToon always ran ReToon's installer, which replaces every file that differs from the newest release. ReToon has a new release every few days (15 since 21 December) and does not update itself under FreeToon, so that was nearly always a full download.
+- **Built**: when ReToon is on the Toon, "Start ReToon (beta)" asks one question: **Starten** (restart into the one that is here, nothing downloaded or updated), **Bijwerken en starten** (as before) or Annuleren. The first time: the explanation and the install, as before. `freetoon-retoon.sh start-retoon`, see docs/RETOON.md.
+- Tests: `make test-retoon-start`, formstest.
+- On the test Toons (2026-12-31), from the tap on Starten to FreeToon on ReToon: Toon 2 53 s, Toon 1 about 2 minutes. The ReToon image on both was unchanged (same SHA-256), nothing was downloaded, and a restart went back to the Eneco software.
+- **Status**: built, for 1.0.54.
+
+### 180. ReToon, Toon 1: the default home screen after a start
+- **Found** while testing #179 on .24: FreeToon came up on ReToon with the default home screen instead of the own one. The layout file was there and complete.
+- **Cause**: a ReToon daemon makes `/mnt/data` read-only after it saved its state; the boot script makes it writable again at most 20 s later. FreeToon took `/mnt/data` as its folder only when it was writable at that moment. The settings were not affected (`settings.c` had its own check), but the home and dim layouts, the clock style, energy prices, Telegram chats, Z-Wave names, day temperatures and the app update notes were.
+- **Fixed**: `data_dir.h`, used in all these places: read-only for now is still the data folder. Test: `make test-data-dir`.
+- **Status**: built, for 1.0.54.

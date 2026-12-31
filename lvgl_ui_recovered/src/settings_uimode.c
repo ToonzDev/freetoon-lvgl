@@ -85,13 +85,16 @@
  * ReToon" shows an information screen (beta; what it brings on this Toon),
  * then the confirm dialog; that checks the history can go along
  * (hist_ready_for_retoon), places FreeToon's boot script and starts ReToon's
- * installer (platform_start_retoon), and shows its progress. */
+ * installer (platform_start_retoon), and shows its progress. When ReToon is
+ * on this Toon already (#179) the button asks one question: start that one
+ * (nothing downloaded or updated), or update first. */
 #define UI_CHOICE_PATH "/mnt/data/ui_choice"
 
 static lv_obj_t * sw_uimode_picker;
 static lv_obj_t * confirm_uimode = NULL;
 static lv_obj_t * b_uimode_no = NULL;
 static lv_obj_t * b_uimode_yes = NULL;
+static lv_obj_t * b_uimode_mid = NULL;   /* UIM_START_RETOON: "Bijwerken en starten" */
 static lv_obj_t * lbl_uimode_body = NULL;
 static lv_obj_t * lbl_uimode_no = NULL;
 static lv_obj_t * lbl_uimode_title = NULL;
@@ -134,6 +137,7 @@ static void uimode_confirm_dismiss(void) {
     if (confirm_uimode) { lv_obj_del_async(confirm_uimode); confirm_uimode = NULL; }
     b_uimode_no = NULL;
     b_uimode_yes = NULL;
+    b_uimode_mid = NULL;
     lbl_uimode_body = NULL;
     lbl_uimode_no = NULL;
     lbl_uimode_title = NULL;
@@ -202,9 +206,10 @@ static void retoon_status_cb(lv_timer_t * t) {
     else snprintf(line, sizeof line, "%s", text[0] ? text : state);
     if (!strcmp(state, "error")) {
         uimode_body(line, 0xff8866, 1);
+        if (b_uimode_mid) lv_obj_clear_flag(b_uimode_mid, LV_OBJ_FLAG_HIDDEN);   /* the one here did not start: installing may help */
         lv_timer_del(g_retoon_timer);
         g_retoon_timer = NULL;
-    } else {
+    } else if (g_uimode_kind == UIM_TO_RETOON) {    /* its steps read as an installation: not shown for a plain start */
         uimode_body(line, 0xffcc66, 0);
     }
 }
@@ -234,6 +239,7 @@ static void uimode_yes_to_retoon(void) {
     if (why) {
         char msg[800];   /* hist_ready_for_retoon can name the series that failed */
         if (b_uimode_yes) lv_obj_add_flag(b_uimode_yes, LV_OBJ_FLAG_HIDDEN);
+        if (b_uimode_mid) lv_obj_add_flag(b_uimode_mid, LV_OBJ_FLAG_HIDDEN);
         if (hist_ready_transient() && g_retoon_ready_tries < RETOON_READY_MAX) {
             /* waiting helps: show it, keep "Annuleren", try again by itself */
             snprintf(msg, sizeof msg, "%s\n%s", why,
@@ -257,6 +263,7 @@ static void uimode_yes_to_retoon(void) {
     if (g_retoon_ready_tries) fprintf(stderr, "[uimode] statistics ready after %d check(s): ReToon starts\n", g_retoon_ready_tries);
     g_retoon_ready_tries = 0;
     if (b_uimode_yes) lv_obj_add_flag(b_uimode_yes, LV_OBJ_FLAG_HIDDEN);
+    if (b_uimode_mid) lv_obj_add_flag(b_uimode_mid, LV_OBJ_FLAG_HIDDEN);
     if (b_uimode_no)  lv_obj_add_flag(b_uimode_no, LV_OBJ_FLAG_HIDDEN);
     settings_save();
     /* a client stays a client on ReToon (platform_retoon_startup reads this file) */
@@ -270,7 +277,8 @@ static void uimode_yes_to_retoon(void) {
                 settings.master_host, PLATFORM_RETOON_CLIENT_FLAG);
 #endif
     }
-    int src = platform_start_retoon();
+    const int update = g_uimode_kind == UIM_TO_RETOON;
+    int src = platform_start_retoon(update);
     if (src == -3 || src == -4) {
         /* FreeToon's boot script for ReToon (or its Z-Wave driver) is not in
          * place: ReToon would come up with its own screen instead of FreeToon */
@@ -291,8 +299,10 @@ static void uimode_yes_to_retoon(void) {
                        "Could not start ReToon's installer."), 0xff8866, 1);
         return;
     }
-    if (lbl_uimode_title) lv_label_set_text(lbl_uimode_title, tr("ReToon installeren", "Installing ReToon"));
-    uimode_body(tr("Bezig met installeren van ReToon...\nDe Toon herstart vanzelf. Haal de stroom er niet af.",
+    if (lbl_uimode_title) lv_label_set_text(lbl_uimode_title, update ? tr("ReToon installeren", "Installing ReToon") : tr("ReToon starten", "Starting ReToon"));
+    if (!update) uimode_body(tr("De Toon herstart zo met ReToon. Haal de stroom er niet af.",
+                                "The Toon restarts into ReToon in a moment. Do not unplug it."), 0xffcc66, 0);
+    else uimode_body(tr("Bezig met installeren van ReToon...\nDe Toon herstart vanzelf. Haal de stroom er niet af.",
                    "Installing ReToon...\nThe Toon restarts by itself. Do not unplug it."), 0xffcc66, 0);
     g_retoon_wait = 0;
     if (!g_retoon_timer) g_retoon_timer = lv_timer_create(retoon_status_cb, RETOON_POLL_MS, NULL);
@@ -305,7 +315,7 @@ static void uimode_yes_to_retoon(void) {
  * the launcher then exec's /qmf/sbin/qt-gui. */
 void on_uimode_confirm_yes(lv_event_t * e) {
     (void)e;
-    if (g_uimode_kind == UIM_TO_RETOON) { uimode_yes_to_retoon(); return; }
+    if (g_uimode_kind == UIM_TO_RETOON || g_uimode_kind == UIM_START_RETOON) { uimode_yes_to_retoon(); return; }
     if (g_uimode_kind == UIM_BACK_TO_RETOON) {
         /* No inittab, quby_bridge or qt-gui on ReToon: the boot script sees
          * the marker when toonui exits and starts ReToon's own UI. */
@@ -375,6 +385,13 @@ void on_uimode_confirm_yes(lv_event_t * e) {
     fprintf(stderr, "[uimode] switching to qt-gui (quby_bridge disabled in inittab) — exiting\n");
     fflush(NULL);
     _exit(0);
+}
+
+/* "Bijwerken en starten": the newest ReToon, as the first time. */
+static void on_uimode_update_first(lv_event_t * e) {
+    (void)e;
+    g_uimode_kind = UIM_TO_RETOON;
+    uimode_yes_to_retoon();
 }
 
 static void on_uimode_confirm_no(lv_event_t * e) {
@@ -451,6 +468,7 @@ void uimode_dialog_open(int kind) {
     lv_obj_set_style_text_color(dt, lv_color_hex(0xffcc66), 0);
     lv_label_set_text(dt, kind == UIM_BACK_TO_RETOON ? tr("Terug naar ReToon?", "Back to ReToon?")
                         : kind == UIM_TO_RETOON ? tr("ReToon installeren?", "Install ReToon?")
+                        : kind == UIM_START_RETOON ? tr("ReToon starten?", "Start ReToon?")
                         : tr("Overschakelen naar de Originele Toon?", "Switch to the Original Toon?"));
     lv_obj_align(dt, LV_ALIGN_TOP_LEFT, 0, 0);
 
@@ -471,6 +489,15 @@ void uimode_dialog_open(int kind) {
            "FreeToon fetches ReToon's installer and installs the newest ReToon (the first "
            "time this takes a few minutes). Then the Toon restarts and FreeToon starts on "
            "ReToon. Do not unplug the Toon meanwhile."));
+    else if (kind == UIM_START_RETOON) lv_label_set_text(lbl_uimode_body,
+        tr("De Toon herstart met de ReToon die er al op staat, met FreeToon erop. Er wordt niets "
+           "gedownload of bijgewerkt.\n\n"
+           "Wil je eerst de nieuwste ReToon? Kies dan Bijwerken en starten; dat duurt enkele minuten. "
+           "Je instellingen in ReToon blijven bewaard.",
+           "The Toon restarts into the ReToon that is on it already, with FreeToon on top. Nothing is "
+           "downloaded or updated.\n\n"
+           "Want the newest ReToon first? Choose Update and start; that takes a few minutes. "
+           "Your settings in ReToon are kept."));
     lv_obj_align(lbl_uimode_body, LV_ALIGN_TOP_LEFT, 0, SY(56));
 
     b_uimode_no = lv_btn_create(dlg);
@@ -491,9 +518,24 @@ void uimode_dialog_open(int kind) {
     lv_obj_set_style_radius(b_uimode_yes, 12, 0);
     lv_obj_add_event_cb(b_uimode_yes, on_uimode_confirm_yes, LV_EVENT_CLICKED, NULL);
     lv_obj_t * b_yes_l = lv_label_create(b_uimode_yes);
-    lv_label_set_text(b_yes_l, kind == UIM_TO_RETOON ? tr("Installeren", "Install") : tr("Naar ReToon", "To ReToon"));
+    lv_label_set_text(b_yes_l, kind == UIM_TO_RETOON ? tr("Installeren", "Install") :
+                               kind == UIM_START_RETOON ? tr("Starten", "Start") : tr("Naar ReToon", "To ReToon"));
     lv_obj_set_style_text_font(b_yes_l, SF(22), 0);
     lv_obj_center(b_yes_l);
+    if (kind == UIM_START_RETOON) {      /* three buttons: Annuleren, Bijwerken en starten, Starten */
+        lv_obj_set_width(b_uimode_no, SX(190));
+        lv_obj_set_width(b_uimode_yes, SX(190));
+        b_uimode_mid = lv_btn_create(dlg);
+        lv_obj_set_size(b_uimode_mid, SX(290), SY(64));
+        lv_obj_align(b_uimode_mid, LV_ALIGN_BOTTOM_MID, 0, 0);
+        lv_obj_set_style_bg_color(b_uimode_mid, lv_color_hex(0x44556a), 0);
+        lv_obj_set_style_radius(b_uimode_mid, 12, 0);
+        lv_obj_add_event_cb(b_uimode_mid, on_uimode_update_first, LV_EVENT_CLICKED, NULL);
+        lv_obj_t * ml = lv_label_create(b_uimode_mid);
+        lv_label_set_text(ml, tr("Bijwerken en starten", "Update and start"));
+        lv_obj_set_style_text_font(ml, SF(22), 0);
+        lv_obj_center(ml);
+    }
     ui_page_raise_header(cur_modal);    /* the X of the window still closes it (STYLEGUIDE "The X always closes") */
 }
 
@@ -797,7 +839,10 @@ static void view_card(ui_form_t * f, const lv_img_dsc_t * img, const char * titl
 /* The operating system: a green box says which one runs now, the button next to it starts the other one. */
 static void on_os_action(lv_event_t * e) {
     (void)e;
-    if (!platform_is_retoon()) { uimode_retoon_info_open(); return; }
+    if (!platform_is_retoon()) {
+        if (platform_retoon_present()) uimode_dialog_open(UIM_START_RETOON); else uimode_retoon_info_open();
+        return;
+    }
     ui_form_dialog(cur_modal, tr("Terug naar Eneco?", "Back to Eneco?"),
                    tr("Terug naar Eneco (origineel) herstart de Toon met het Eneco besturingssysteem. "
                       "Kies vervolgens in het keuzescherm de scherm-stijl.",
@@ -896,6 +941,14 @@ void open_uimode_modal(lv_event_t * e) {
 }
 
 #ifdef SIM
-/* The sim test (sim.c, `formstest`) reaches the choice screen switch (0) and the text under it (1). */
-lv_obj_t * settings_uimode_sim_obj(int which) { return which == 0 ? sw_uimode_picker : boot_note_obj; }
+/* The sim test (sim.c, `formstest`) reaches the choice screen switch (0), the text under it (1) and the ReToon question:
+ * its title (2), text (3), Annuleren (4), Bijwerken en starten (5), Starten (6), the explanation of a first install (7). */
+lv_obj_t * settings_uimode_sim_obj(int which) {
+    switch (which) {
+    case 0: return sw_uimode_picker;  case 1: return boot_note_obj;  case 2: return lbl_uimode_title;  case 3: return lbl_uimode_body;
+    case 4: return b_uimode_no;       case 5: return b_uimode_mid;   case 6: return b_uimode_yes;      case 7: return g_rtinfo;
+    }
+    return NULL;
+}
+void settings_uimode_sim_os(void) { on_os_action(NULL); }      /* a tap on "Start ReToon (beta)" */
 #endif

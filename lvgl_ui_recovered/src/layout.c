@@ -5,6 +5,7 @@
  * g_layout (Phase 1); the "Indeling" editor mutates + saves it (Phase 2).
  */
 #define _GNU_SOURCE
+#include "data_dir.h"
 #include "layout.h"
 #include "i18n.h"
 #include "tile_slots.h"   /* TILE_SLOT_* ids for layout_tile_slot() */
@@ -27,8 +28,7 @@
 static const char * layout_dir(void) {
     const char * d = getenv("TOONUI_DATA_DIR");
     if (d && *d) return d;
-    if (access("/mnt/data", W_OK) == 0) return "/mnt/data";
-    return ".";
+    return data_dir_default();
 }
 
 #define LAYOUT_PREFIX "toonui_layout"   /* default: toonui_layout.cfg; named: …_<name>.cfg */

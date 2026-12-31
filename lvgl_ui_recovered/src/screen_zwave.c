@@ -12,6 +12,7 @@
  * and "Verbinding verbeteren" / "Verbinding testen"). Every action that does something asks or explains in a popup.
  * There is no lock any more: settings.enable_zwave stays in the settings (plugin ABI) but nothing reads it.
  */
+#include "data_dir.h"
 #include "screens.h"
 #include "strutil.h"
 #include "display.h"
@@ -154,8 +155,7 @@ int zwave_is_switch_device(const char * type, const char * name, const char * cc
 static const char * zwave_names_dir(void) {
     const char * d = getenv("TOONUI_DATA_DIR");
     if (d && *d) return d;
-    if (access("/mnt/data", W_OK) == 0) return "/mnt/data";
-    return ".";
+    return data_dir_default();
 }
 
 int zwave_get_custom_name(const char * uuid, int node_id, char * out, size_t outsz) {
