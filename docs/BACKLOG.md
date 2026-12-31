@@ -1500,7 +1500,8 @@
   - The four places now go to the kinds that come first, not to the first four in the file: with five or more kinds one could be missing until the others had gone by.
   - A fetch that gives no dates to come no longer empties the screens, and after a failed fetch the days that went by drop out.
   - Tests: `tests/waste_kinds_test.c`, `tests/waste_calendar_test.c` (`make test-waste`, now also part of `make test`), formstest.
-- **Status**: FreeToon built, for 1.0.54. Open: the ToonStore app.
+- **Built in the ToonStore app** (2026-12-31, version 5.6.0, based on 5.5.3): screen "Welke bakken heb je?" behind a button on the configuration screen. The filter sits where the dates file is read (`readCollectedWasteDates`), so it covers the tile, the icons and the list; stored as `VerborgenSoorten` in wastecollection.userSettings.json. The ICS file for the calendar app is written by the provider scripts and still holds all types. Tested in Qt with stand-ins for the Toon's own components, not yet on a Toon.
+- **Status**: FreeToon built, for 1.0.54. ToonStore app: to be tried on a Toon, then published (ToonRepo.xml still says 5.5).
 
 ### 174. Matter Bridge: the marketplace app installs the bridge itself
 - **Reported** (2026-12-30, .16 with ReToon): app installed, tile placed, "Matter Bridge niet gevonden". The app was only the screen; the bridge came from the ToonStore app, which cannot be installed on ReToon. A forum user has the ToonStore bridge and sees "Matter Bridge staat uit": version 0.2.1 stops by itself (their log not seen).
