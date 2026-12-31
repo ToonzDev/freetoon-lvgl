@@ -1542,3 +1542,10 @@
 - Not shown when a day is missing, when nothing at all was delivered in the month (more likely a meter that does not tell), or when more was delivered than made (panels that are not measured). With a home battery the charging counts as used at home.
 - Test: `make test-month-report`. Still one A4.
 - **Status**: built, for 1.0.54.
+
+### 178. Clicks over VNC are missed (Toon 2)
+- **Report** (forum user, 2026-12-31): over VNC the picture is fine, but many clicks do nothing.
+- **Cause**: x11vnc handles the mouse events that came in while it was reading the screen all at once, so press and release often arrive together. The touchscreen is read every 30 ms and LVGL's own reader keeps only the last state of what is waiting: released, so no click. A finger is slower than that. The Toon 1 had this fixed already (`toon1_touch.c`).
+- **Built** (`touch_tap.c`, `toon2_touch.c`): reading stops at each press and each release, the rest follows on the next pass. Also in the boot picker. At the start the last position is asked from the kernel: it only sends a position that changed, so the first tap after a restart, at the same place as the last one, landed in the top left corner.
+- Test: `make test-touch-tap`. On .16 with a VNC client that sends press and release together: 0 of 15 clicks before, 15 of 15 now (held for 0.2 s: 15 of 15 in both).
+- **Status**: built, for 1.0.54.

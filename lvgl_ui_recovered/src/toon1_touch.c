@@ -33,7 +33,7 @@
 
 #define TOUCH_DEVICE "/dev/input/event0"
 
-/* Mirrors evdev_read_with_activity in main.c: any press marks activity so
+/* Mirrors toon2_touch.c: any press marks activity so
  * the idle/dim timers reset. Defined in ui_stack.c; declared inline here to
  * avoid pulling another header through main.c. */
 extern void ui_mark_activity(void);

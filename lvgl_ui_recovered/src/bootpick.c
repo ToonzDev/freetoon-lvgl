@@ -435,7 +435,8 @@ int bootpick_run(void) {
         fprintf(stderr, "[touch] %s\n", tdev);
         evdev_set_file(tdev);
     }
-    indev_drv.read_cb = evdev_read;
+    extern void toon2_touch_read(lv_indev_drv_t *, lv_indev_data_t *);
+    indev_drv.read_cb = toon2_touch_read;
 #endif
     lv_indev_drv_register(&indev_drv);
 

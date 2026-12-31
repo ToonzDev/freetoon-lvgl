@@ -43,16 +43,6 @@
 #include <signal.h>
 #include <poll.h>
 
-/* Wrap evdev_read so any PR event marks activity for the idle timer. */
-static void evdev_read_with_activity(lv_indev_drv_t * drv, lv_indev_data_t * data) {
-    evdev_read(drv, data);
-    static int was_pressed = 0;
-    if (data->state == LV_INDEV_STATE_PR) ui_mark_activity();
-    if (data->state == LV_INDEV_STATE_PR && !was_pressed)   /* only the press itself, as toon1_touch.c */
-        tile_slots_rot_touch_at(data->point.x, data->point.y);   /* a tile must not change under the finger */
-    was_pressed = data->state == LV_INDEV_STATE_PR;
-}
-
 /* DISP_HOR / DISP_VER come from display.h (per-target geometry).
  *
  * FULL-SCREEN draw buffer: each changed area is drawn off-screen whole and
@@ -116,7 +106,8 @@ static void init_display_and_input(void) {
         fprintf(stderr, "[touch] %s\n", tdev);
         evdev_set_file(tdev);
     }
-    indev_drv.read_cb = evdev_read_with_activity;
+    extern void toon2_touch_read(lv_indev_drv_t *, lv_indev_data_t *);
+    indev_drv.read_cb = toon2_touch_read;
 #endif
     g_touch_indev = lv_indev_drv_register(&indev_drv);
 }
