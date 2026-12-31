@@ -6994,6 +6994,23 @@ static int sim_ingangtest(const char * dir) {
     ig_choose(0, 1);                                        /* Stroom: back to Slimme meter */
     ig_check(!ui_form_is_off(ig(4, 0)), "Stroom back to the smart meter: Opslaan is on again");
 
+    {   /* real taps: the pencil, the number, just beside the pencil (a finger that is a bit off), and not the choices */
+        lv_area_t p, n, b; lv_obj_update_layout(ig(9, 0));
+        lv_obj_get_coords(ig(3, 3), &p); lv_obj_get_coords(ig(2, 3), &n); lv_obj_get_coords(ig(0, 3), &b);
+        const struct { int x, y, open; const char * what; } T[] = {
+            { (p.x1 + p.x2) / 2, (p.y1 + p.y2) / 2, 1, "a tap on the pencil opens the number pad" },
+            { n.x1 + SX(30), (n.y1 + n.y2) / 2, 1, "a tap on the number opens it too" },
+            { (p.x1 + p.x2) / 2, p.y1 - SY(4), 1, "... and just above the pencil" },
+            { (p.x1 + p.x2) / 2, p.y2 + SY(4), 1, "... and just below it" },
+            { p.x2 + SX(4), (p.y1 + p.y2) / 2, 1, "... and right of it" },
+            { (n.x1 + b.x2) / 2 - SX(8), (p.y1 + p.y2) / 2, 0, "left of the number nothing opens" },
+        };
+        for (unsigned i = 0; i < sizeof T / sizeof T[0]; i++) {
+            sim_tap(T[i].x, T[i].y);
+            ig_check(ig_shown(ig(7, 0)) == T[i].open, T[i].what);
+            if (ig_shown(ig(7, 0))) { lv_event_send(ig(13, 0), LV_EVENT_CLICKED, NULL); pump(5); }
+        }
+    }
     lv_event_send(ig(3, 3), LV_EVENT_CLICKED, NULL); pump(10);   /* the pencil */
     ig_check(ig_shown(ig(7, 0)), "the pencil opens the number pad");
     ig_type("5");

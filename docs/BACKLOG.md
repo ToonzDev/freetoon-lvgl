@@ -1382,7 +1382,8 @@
 - **Energie tile**: a text in the place of the watts gets a size that fits.
 - **Old Toon style**: the radiator in the header is lit while the boiler heats (it was a fixed grey picture), the arrow points up when it has to get warmer, down when the room is warmer, and to the right when the two are the same, as on the Original Toon (it follows the temperatures, not the boiler). The heating itself was never different: both styles send the same commands.
 - Tests: `make test-zwave-own`, `home-switch-test`.
-- **Status**: done, in 1.0.51; waits for the user's test on a real pulse meter.
+- **The pencil** (Ingangen instellen): the user could not open the number pad on a Toon 1 whose touchscreen is a bit off (2026-12-31). It works in the sim, but it is 40 px big there, at the edge of the screen. Now the whole cell opens it: the number, the pencil and what is next to it. `ingangtest` taps it for real. In the light theme the choices and the number pad had dark text on dark buttons: white now. For 1.0.54.
+- **Status**: done, in 1.0.51; works on the user's real pulse meter (2026-12-31). A change shows after about 14 s: the adapter reports every ~10 s and FreeToon looks every 10 s; fine for the user.
 
 ### 159. "Tegel toevoegen": a window with the free places, five tabs and pictures of the real tiles
 - Made by Hein-Jan (pull request 157): `ui_tile_add.c` (map of the free places, five tabs, step 2 "Kies de grootte"), `tile_preview.c` (a small picture of each tile, drawn by the tile's own code, nothing stored in the binary) and the test `tiletest` (every tile at every size, and the home screen stays whole).

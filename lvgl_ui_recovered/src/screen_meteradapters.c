@@ -213,6 +213,7 @@ static ui_page_t g_pg;
 static lv_obj_t * cfg, * cfg_card, * cfg_status, * cfg_save, * cfg_back, * cfg_pe, * cfg_load;
 static int g_load_failed;
 static lv_obj_t * g_cr_dot[NRES], * g_cr_live[NRES], * g_cr_pul[NRES], * g_cr_pen[NRES];
+static lv_obj_t * g_cr_cell[NRES];     /* the tap area of the pulses and the pencil: the whole cell */
 static int    g_saved_sel[NRES], g_saved_pu[NRES], g_pu[NRES];
 static double g_saved_pv[NRES], g_pv[NRES];
 static int    g_cfg_saved_once, g_ck_asked;
@@ -291,7 +292,11 @@ static void cfg_refresh(void) {
             char p[48]; pulse_str(r, p, sizeof p);
             lv_label_set_text(g_cr_pul[r], p);
             lv_obj_clear_flag(g_cr_pul[r], LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(g_cr_pen[r], LV_OBJ_FLAG_HIDDEN);
-        } else { lv_obj_add_flag(g_cr_pul[r], LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(g_cr_pen[r], LV_OBJ_FLAG_HIDDEN); }
+            lv_obj_clear_flag(g_cr_cell[r], LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(g_cr_pul[r], LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(g_cr_pen[r], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(g_cr_cell[r], LV_OBJ_FLAG_HIDDEN);
+        }
         uint32_t pc = d ? UI_AMBER : THEME_TEXT_HI;
         lv_obj_set_style_text_color(g_cr_pul[r], lv_color_hex(pc), 0);
         lv_obj_set_style_bg_color(g_cr_pen[r], lv_color_hex(d ? UI_AMBER_BG : UI_FORM_BTN_SEC), 0);
@@ -413,7 +418,7 @@ static void on_pen(lv_event_t * e) {
     lv_obj_set_style_bg_opa(pe_unit, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(pe_unit, 0, LV_PART_MAIN);
     lv_obj_set_style_bg_color(pe_unit, lv_color_hex(UI_FORM_BTN_SEC), LV_PART_ITEMS);
-    lv_obj_set_style_text_color(pe_unit, lv_color_hex(THEME_TEXT_HI), LV_PART_ITEMS);
+    lv_obj_set_style_text_color(pe_unit, lv_color_hex(theme_text_on(UI_FORM_BTN_SEC)), LV_PART_ITEMS);
     lv_obj_set_style_bg_color(pe_unit, lv_color_hex(0x2a7ad8), LV_PART_ITEMS | LV_STATE_CHECKED);
     lv_obj_set_style_text_color(pe_unit, lv_color_hex(0xffffff), LV_PART_ITEMS | LV_STATE_CHECKED);
     lv_obj_add_event_cb(pe_unit, on_pe_unit, LV_EVENT_VALUE_CHANGED, NULL);
@@ -434,7 +439,7 @@ static void on_pen(lv_event_t * e) {
     lv_obj_set_style_bg_opa(kp, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(kp, 0, LV_PART_MAIN);
     lv_obj_set_style_bg_color(kp, lv_color_hex(UI_FORM_BTN_SEC), LV_PART_ITEMS);
-    lv_obj_set_style_text_color(kp, lv_color_hex(THEME_TEXT_HI), LV_PART_ITEMS);
+    lv_obj_set_style_text_color(kp, lv_color_hex(theme_text_on(UI_FORM_BTN_SEC)), LV_PART_ITEMS);
     lv_obj_add_event_cb(kp, on_pe_key, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_t * ok = pe_ok = ui_form_button(cfg_pe, tr("Klaar", "Done"), 200, UI_FORM_BTN_DO, on_pe_done, NULL);
     lv_obj_align(ok, LV_ALIGN_BOTTOM_RIGHT, -SX(16), -SY(12));
@@ -506,7 +511,7 @@ static void cfg_build(void) {
     g_cfg_saved_once = 0; g_ck_asked = 0;
     cfg_heads();
     int y = 44;
-    for (int r = 0; r < NRES; r++) { g_bm[r] = NULL; g_cr_dot[r] = g_cr_live[r] = g_cr_pul[r] = g_cr_pen[r] = NULL; g_sel[r] = 0; }
+    for (int r = 0; r < NRES; r++) { g_bm[r] = NULL; g_cr_dot[r] = g_cr_live[r] = g_cr_pul[r] = g_cr_pen[r] = g_cr_cell[r] = NULL; g_sel[r] = 0; }
     for (int ii = 0; ii < NRES; ii++) {
         int r = CFG_ORDER[ii];
         if (!res_managed(r)) continue;
@@ -559,11 +564,20 @@ static void cfg_build(void) {
         lv_obj_set_style_bg_opa(bm, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_set_style_border_width(bm, 0, LV_PART_MAIN);
         lv_obj_set_style_bg_color(bm, lv_color_hex(UI_FORM_BTN_SEC), LV_PART_ITEMS);
-        lv_obj_set_style_text_color(bm, lv_color_hex(THEME_TEXT_HI), LV_PART_ITEMS);
+        lv_obj_set_style_text_color(bm, lv_color_hex(theme_text_on(UI_FORM_BTN_SEC)), LV_PART_ITEMS);
         lv_obj_set_style_bg_color(bm, lv_color_hex(0x2a7ad8), LV_PART_ITEMS | LV_STATE_CHECKED);
         lv_obj_set_style_text_color(bm, lv_color_hex(0xffffff), LV_PART_ITEMS | LV_STATE_CHECKED);
         lv_obj_add_event_cb(bm, on_bm, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)r);
         g_bm[r] = bm;
+
+        /* A Toon 1 draws the pencil 40 px big at the edge of the screen: easy to miss (#158). A tap on the number or
+         * next to the pencil opens the pad too. */
+        lv_obj_t * cell = g_cr_cell[r] = lv_obj_create(cfg_card);
+        lv_obj_remove_style_all(cell);
+        lv_obj_set_size(cell, SX(992 - 780), SY(64));
+        lv_obj_set_pos(cell, SX(780), SY(y - 6));
+        lv_obj_clear_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_event_cb(cell, on_pen, LV_EVENT_CLICKED, (void *)(intptr_t)r);
 
         g_cr_pul[r] = lv_label_create(cfg_card);
         lv_obj_set_style_text_font(g_cr_pul[r], SF(12), 0);
@@ -585,7 +599,7 @@ static void cfg_build(void) {
 static void cfg_loading(void) {
     g_flow = F_CFG_LOADING; g_load_failed = 0;
     lv_obj_add_flag(ov, LV_OBJ_FLAG_HIDDEN);
-    for (int r = 0; r < NRES; r++) { g_bm[r] = NULL; g_cr_dot[r] = g_cr_live[r] = g_cr_pul[r] = g_cr_pen[r] = NULL; }
+    for (int r = 0; r < NRES; r++) { g_bm[r] = NULL; g_cr_dot[r] = g_cr_live[r] = g_cr_pul[r] = g_cr_pen[r] = g_cr_cell[r] = NULL; }
     lv_obj_clean(cfg_card);
     cfg_heads();
     lv_obj_set_height(cfg_card, SY(44 + 2 * 64 + 8));
