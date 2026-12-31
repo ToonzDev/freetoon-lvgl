@@ -799,6 +799,7 @@ Eén maand op één A4: wat je huis gebruikte, wat het kostte en wat er opviel. 
 - **Welke maand:** de laatste hele maand. Met de knoppen bovenaan ga je naar een andere maand. De lopende maand telt tot en met gisteren, naast evenveel dagen van de andere maanden.
 - **In het kort:** kouder of warmer dan vorig jaar, en of je meer of minder gas en stroom gebruikte. Bij gas is het weer eruit gehaald.
 - **De tabel:** gas, stroom, zonnepanelen, teruglevering en water, naast de maand ervoor en dezelfde maand vorig jaar. Je ziet alleen wat je Toon meet.
+- **Zonnestroom zelf gebruikt:** wat je panelen maakten, min wat je hebt teruggeleverd, uit de meterstanden. Bovenaan staat welk deel dat is, met vorig jaar ernaast. Heb je een thuisbatterij, dan telt het laden mee als zelf gebruikt. Zonder teruglevering in die maand staat het er niet.
 - **Kosten:** met de tarieven die nu op je Toon staan. Heb je een **dynamisch contract** ingesteld, dan telt elke dag met de prijzen van die dag, naar de uren waarin je verbruikte; je ziet dan ook wat je gemiddeld betaalde. De eerste keer kan het ophalen van de prijzen even duren: de pagina ververst dan vanzelf. Vaste kosten en je vergoeding voor teruglevering zitten er niet in.
 - **Per dag:** staafjes voor gas en stroom, met de buitentemperatuur.
 - **Wat opviel:** de dagen met het meeste en het minste verbruik, je sluipverbruik, het weer en je gasverbruik per graaddag.

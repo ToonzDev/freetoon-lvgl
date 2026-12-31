@@ -13,7 +13,8 @@ static int g_slept;                                     /* ms */
 int fake_usleep(unsigned us) { g_slept += (int)(us / 1000); return 0; }
 
 /* ---- the house ---- */
-static int H_sun, H_water, H_fail, H_no_gas, H_first, H_gap0, H_gap1, H_new_meter, H_no_temp, H_busy;
+static double H_out;                                                                    /* > 0: this part of the solar power is delivered */
+static int H_sun, H_no_out, H_water, H_fail, H_no_gas, H_first, H_gap0, H_gap1, H_new_meter, H_no_temp, H_busy;
 static int wave(int day, int mod) { return (day * 7919 % 101) * mod / 101; }            /* the same every run */
 static int H_frost;                                                                     /* a made-up November with frost */
 static int temp_of(int day) {                                                           /* 0.1 degrees */
@@ -33,7 +34,7 @@ static double sun_of(int day) {                                                 
     double y = cos((day - dd_day(2026, 12, 21)) / 365.25 * 2 * 3.14159265);
     return (9000 - 8000 * y) * (0.3 + wave(day, 70) / 100.0);
 }
-static double out_of(int day) { return sun_of(day) * 0.6; }
+static double out_of(int day) { return H_no_out ? 0 : H_out > 0 ? sun_of(day) * H_out : sun_of(day) * (day >= 20650 ? 0.6 : 0.7); }     /* from 16 July 2026 on more used at home */
 static double in_of(int day)  { return 7000 + wave(day + 9, 5000) + (day % 7 == 2 ? 3000 : 0) - (H_sun ? sun_of(day) * 0.2 : 0); }
 static double water_of(int day) { return 250 + wave(day + 1, 200); }
 
@@ -118,7 +119,8 @@ int snight_read(int from, int n, int until, short * w) {
 
 /* ---- helpers ---- */
 static void house(void) {
-    H_sun = H_water = H_fail = H_no_gas = H_gap0 = H_gap1 = H_new_meter = H_no_temp = H_busy = 0;
+    H_out = 0;
+    H_sun = H_no_out = H_water = H_fail = H_no_gas = H_gap0 = H_gap1 = H_new_meter = H_no_temp = H_busy = 0;
     P_dyn_e = P_dyn_g = P_after = P_never = P_rough = P_asked = 0;
     H_first = dd_day(2024, 6, 1);
     memset(&settings, 0, sizeof settings);
@@ -230,6 +232,9 @@ int main(void) {
     has_row(h, "Zonnepanelen", sun, 0, "kWh");
     has_row(h, "Teruggeleverd", back, 0, "kWh");
     has_row(h, "In huis gebruikt", in + sun - back, 0, "kWh");
+    has_row(h, "Zonnestroom zelf gebruikt", sun - back, 0, "kWh");
+    snprintf(t, sizeof t, "Van je zonnestroom gebruikte je <b>40%% zelf</b> (vorig jaar 30%%). Dat was %d%% van alle stroom in huis.</p>", pct_part(sun - back, in + sun - back));
+    HAS(h, t);
     has_row(h, "Water", sum_of(water_of, 2026, 9, 30), 1, "m&sup3;");
     HAS(h, "en zonder wat je voor teruglevering krijgt");
     snprintf(t, sizeof t, "<td>Water</td><td>%s</td>", num(meter("water_quantity", dd_day(2026, 9, 1)) / 1000 + 500, 1).s);
@@ -237,6 +242,30 @@ int main(void) {
     HAS(h, "Standen van 2 uur in de nacht");                /* summer time */
     free(h);
     h = get(NULL, "alles_nov");
+    HAS(h, "<b>40% zelf</b>");
+    free(h);
+    H_no_out = 1;                                           /* a meter that does not tell what is delivered: no 100 % */
+    h = get("m=2026-09", "geen_teruglevering");
+    HAS(h, "Zonnepanelen");
+    HASNT(h, "zelf gebruikt");
+    HASNT(h, "zonnestroom");
+    free(h);
+    H_no_out = 0;
+    static const struct { double out; int shown; } O[] = {
+        { 1.0, 1 },                                         /* sun from 11 to 14, all use from 15 to 23: all of it delivered, 0 used at home */
+        { 1.01, 1 },                                        /* two meters that differ a little */
+        { 1.3, 0 } };                                       /* more delivered than made: panels that are not measured */
+    for (int i = 0; i < 3; i++) {
+        H_out = O[i].out;
+        h = get("m=2026-09", "alles_terug");
+        if (O[i].shown) { has_row(h, "Zonnestroom zelf gebruikt", 0, 0, "kWh"); HAS(h, "<b>0% zelf</b>"); HAS(h, "Dat was 0% van"); }
+        else HASNT(h, "zelf gebruikt");
+        free(h);
+    }
+    H_out = 0;
+    H_first = dd_day(2026, 8, 1);                           /* panels and meter since the summer: this month without last year */
+    h = get("m=2026-09", "eerste_jaar");
+    HAS(h, "<b>40% zelf</b>. Dat was ");
     free(h);
 
     /* a dynamic contract: each day at its own price */
@@ -392,6 +421,8 @@ int main(void) {
     HAS(h, "less gas</b>.");
     HASNT(h, "Stroom");
     HASNT(h, "gemiddeld");
+    HAS(h, "You used <b>40% of your solar power yourself</b> (last year 30%). That was ");
+    HAS(h, "Solar power used yourself");
     free(h);
 
     printf("month_report: %d checks, %d failed\n", checks, fails);

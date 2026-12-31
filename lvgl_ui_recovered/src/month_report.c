@@ -32,6 +32,7 @@ typedef struct {
     int    have[U_N];                   /* days with a value */
     double sum[U_N];
     double house;                       /* bought + made - delivered, kWh; NaN = not known */
+    double own;                         /* made - delivered: solar power used in the house itself, kWh; NaN = not known */
     double eur[2];                      /* [EP_ELEC], [EP_GAS]; NaN = not known */
     dd_sum_t dd;                        /* gas and degree days, over the same days */
     double fig;                         /* m3 per degree day without hot water; NaN = none */
@@ -90,6 +91,7 @@ static txt_t num(double v, int dec) {
     t.s[o] = 0;
     return t;
 }
+static int pct_part(double part, double all) { return all > 0 ? (int)floor(part / all * 100.0 + 0.5) : 0; }
 static int pct_of(double now, double then) { return (int)floor((now - then) / then * 100.0 + 0.5); }
 
 /* ---- readings ---- */
@@ -142,6 +144,11 @@ static void total(mon_t * m) {
     int all = m->have[U_IN] == m->cnt && m->have[U_SUN] == m->cnt && m->have[U_OUT] == m->cnt && m->cnt > 0;
     m->house = all && m->sum[U_SUN] > 0 ? m->sum[U_IN] + m->sum[U_SUN] - m->sum[U_OUT] : NAN;
     if (m->house < 0) m->house = NAN;
+    /* The delivered counter only runs while there is power left over, so this is right whatever the hours of the use.
+     * Nothing delivered at all in a month: more likely a meter that does not tell than a house that used everything.
+     * A little more delivered than made: two meters that differ slightly, so 0; much more: not all panels are measured. */
+    m->own = !isnan(m->house) && m->sum[U_OUT] > 0 && m->sum[U_OUT] <= m->sum[U_SUN] * 1.02 ? m->sum[U_SUN] - m->sum[U_OUT] : NAN;
+    if (m->own < 0) m->own = 0;
 }
 /* Enough of the days there to compare two months? */
 static int whole(const mon_t * m, int u) { return m->cnt > 0 && m->have[u] * 100 >= m->cnt * 95; }
@@ -161,7 +168,7 @@ static void month_set(mon_t * m, int year, int month) {
     m->days = dd_day(month == 12 ? year + 1 : year, month == 12 ? 1 : month + 1, 1) - m->first;
     m->cnt = m->days;
     for (int u = 0; u < U_N; u++) for (int k = 0; k < 31; k++) m->use[u][k] = NAN;
-    m->eur[0] = m->eur[1] = m->fig = m->temp = m->house = NAN;
+    m->eur[0] = m->eur[1] = m->fig = m->temp = m->house = m->own = NAN;
     m->gd = -1;
     m->night = NU_NONE;
 }
@@ -394,6 +401,11 @@ static void in_short(sb_t * b, const mon_t * m) {
     }
     if (b->n == start) put(b, "<p>%s</p>", tr("Er is nog geen vergelijking met vorig jaar: de Toon heeft daar geen meterstanden van.",
                                               "There is no comparison with last year yet: the Toon has no meter readings of it."));
+    if (!isnan(a->own)) {                                       /* the panels: how much of it was used at home, and how far that goes */
+        put(b, tr("<p>Van je zonnestroom gebruikte je <b>%d%% zelf</b>", "<p>You used <b>%d%% of your solar power yourself</b>"), pct_part(a->own, a->sum[U_SUN]));
+        if (!isnan(y->own)) put(b, tr(" (vorig jaar %d%%)", " (last year %d%%)"), pct_part(y->own, y->sum[U_SUN]));
+        put(b, tr(". Dat was %d%% van alle stroom in huis.</p>", ". That was %d%% of all electricity in the house.</p>"), pct_part(a->own, a->house));
+    }
     put(b, "</div>");
 }
 
@@ -459,6 +471,12 @@ static void page(sb_t * b, const mon_t * m, const hist_pt_t * const * r, const i
     row_use(b, m, U_GAS, "Gas", "m&sup3;", &star);
     row_use(b, m, U_IN, sun ? tr("Stroom van het net", "Electricity from the grid") : tr("Stroom", "Electricity"), "kWh", &star);
     if (sun) row_use(b, m, U_SUN, tr("Zonnepanelen", "Solar panels"), "kWh", &star);
+    if (!isnan(a->own)) {
+        double v[M_N];
+        int ok[M_N] = { 1, 1, 1 };
+        for (int k = 0; k < M_N; k++) v[k] = m[k].own;
+        row(b, tr("Zonnestroom zelf gebruikt", "Solar power used yourself"), "kWh", v, ok, 0, 0);
+    }
     if (a->sum[U_OUT] > 0) row_use(b, m, U_OUT, tr("Teruggeleverd", "Delivered back"), "kWh", &star);
     if (!isnan(a->house)) {
         double v[M_N];

@@ -1528,3 +1528,10 @@
 - **Built** (`tile_news.c`): the news screen shows one source at a time, its name as the title; it was one long list with a small heading per source. The button has the same place and width for every source, so tapping on goes through them all. A source without articles is skipped; with one source there is no button. The article page has it too: the first article of the next source, and the list behind it follows. "Bijgewerkt" moved from the right of the header to the line under the title of the list.
 - **Test**: `formstest` (news); scenes `news_src`, `news_long`, `news_artsrc`.
 - **Status**: built, for 1.0.53.
+
+### 177. Monthly report: how much of your own solar power you used yourself
+- **Request** (forum user, 2026-12-31): the own use of the solar power in the monthly report, "that is what you want to encourage".
+- **Built** (`month_report.c`): a row "Zonnestroom zelf gebruikt" in the table, and a sentence at the top: the share of the solar power that was used at home (last year next to it) and the share of all electricity in the house. Production minus delivered, from the meter readings of the month: exact, no five-minute values needed.
+- Not shown when a day is missing, when nothing at all was delivered in the month (more likely a meter that does not tell), or when more was delivered than made (panels that are not measured). With a home battery the charging counts as used at home.
+- Test: `make test-month-report`. Still one A4.
+- **Status**: built, for 1.0.54.
