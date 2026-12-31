@@ -2565,19 +2565,19 @@ static lv_obj_t * sim_inbox_overlay(void) {
 
 /* SIM_DIM_WALL=<id>: with this photo of the gallery (TOONUI_WALL_URL=file:///...) behind it */
 static lv_obj_t * sim_dim_create(void) {
-    extern void wallpaper_choose(const char * id, const char * name);
+    extern void wallpaper_choose(int slot, const char * id, const char * name);
     extern void wallpaper_poll(void);
-    extern int wallpaper_state(void);
+    extern int wallpaper_state(int slot);
     if (getenv("SIM_DIM_WALL")) {
-        wallpaper_choose(getenv("SIM_DIM_WALL"), "");
-        for (int i = 0; i < 1500 && wallpaper_state() == 1; i++) { usleep(20000); wallpaper_poll(); }
+        wallpaper_choose(0, getenv("SIM_DIM_WALL"), "");
+        for (int i = 0; i < 1500 && wallpaper_state(0) == 1; i++) { usleep(20000); wallpaper_poll(); }
     }
     return screen_dim_create();
 }
 static lv_obj_t * sim_win_wallpaper(void) {
-    extern void open_wallpaper_modal(void (*closed)(void));
+    extern void open_wallpaper_modal(int slot, void (*closed)(void));
     lv_obj_t * s = screen_settings_create();
-    open_wallpaper_modal(NULL);
+    open_wallpaper_modal(0, NULL);
     sim_win_scroll();
     return s;
 }
@@ -7762,7 +7762,8 @@ extern lv_obj_t * settings_wallpaper_sim_obj(int which);
 extern lv_obj_t * settings_display_sim_wall(int which);
 extern lv_obj_t * screen_dim_sim_wall(void);
 extern int pwa_sim_connect(void);
-extern const char * settings_wallpaper_name(void);
+extern const char * wallpaper_sim_have(void);
+extern const char * settings_wallpaper_name(int slot);
 extern void settings_display_sim_tab(int i);
 static int wp_n, wp_fail;
 static void wp_check(int ok, const char * what) {
@@ -7777,7 +7778,7 @@ static int wp_until(int (*done)(void), int ms) {      /* the jobs run on the rea
     return 0;
 }
 static int wp_gal_done(void)   { return wallpaper_gallery_state() != WALL_BUSY; }
-static int wp_photo_done(void) { return wallpaper_state() != WALL_BUSY; }
+static int wp_photo_done(void) { return wallpaper_state(0) != WALL_BUSY && wallpaper_state(1) != WALL_BUSY; }
 static int wp_there(void)      { return wallpaper_img() != NULL; }
 static int wp_gone(void)       { return wallpaper_img() == NULL; }
 static lv_obj_t * wp_cell(int i) { return settings_wallpaper_sim_obj(10 + i); }
@@ -7822,7 +7823,7 @@ static int sim_dimphototest(const char * dir) {
     settings.dim_wall[0] = settings.dim_wall_name[0] = 0;
     settings.dim_wall_light = 1;
     ui_init(); pump(40);
-    wp_check(!wallpaper_img() && !strcmp(settings_wallpaper_name(), tr("Geen", "None")), "at first there is no photo");
+    wp_check(!wallpaper_img() && !strcmp(settings_wallpaper_name(0), tr("Geen", "None")), "at first there is no photo");
     wp_check(wallpaper_id_ok("aarde-maan") && !wallpaper_id_ok("../x") && !wallpaper_id_ok("a b") && !wallpaper_id_ok("A") &&
              !wallpaper_id_ok("a.jpg") && !wallpaper_id_ok("a'b") && !wallpaper_id_ok("abcdefghijklmnopqrstuvwxyz-012345"), "names that may go into a path");
 
@@ -7832,7 +7833,7 @@ static int sim_dimphototest(const char * dir) {
     fo_layout("display, dim screen, no photo");
     wp_check(settings_display_sim_wall(0) && fo_off(lv_obj_get_parent(settings_display_sim_wall(1))), "no photo: its brightness is greyed");
     wp_shot(dir, "scherm_geen");
-    { extern void settings_wallpaper_sim_shown(void); extern void open_wallpaper_modal(void (*)(void)); open_wallpaper_modal(settings_wallpaper_sim_shown); }
+    { extern void settings_wallpaper_sim_shown(void); extern void open_wallpaper_modal(int, void (*)(void)); open_wallpaper_modal(0, settings_wallpaper_sim_shown); }
     wp_check(wallpaper_gallery_state() == WALL_BUSY, "the window fetches the previews");
     wp_check(wp_cell(1) && !wp_cell(2), "meanwhile: Geen and Eigen foto are there");
     wp_check(wp_until(wp_gal_done, 20000) && wallpaper_gallery_state() == WALL_FAILED, "no internet: that is noticed");
@@ -7852,7 +7853,7 @@ static int sim_dimphototest(const char * dir) {
     wp_shot(dir, "venster");
     wp_check(wallpaper_gallery_get(0)->thumb.px && wallpaper_gallery_get(2)->thumb.px, "with previews");
     lv_event_send(wp_cell(2), LV_EVENT_CLICKED, NULL);
-    wp_check(wallpaper_state() == WALL_BUSY && !settings.dim_wall[0] && wp_marked(2), "a tap: it is fetched, marked at once, not stored yet");
+    wp_check(wallpaper_state(0) == WALL_BUSY && !settings.dim_wall[0] && wp_marked(2), "a tap: it is fetched, marked at once, not stored yet");
     wp_check(wp_until(wp_photo_done, 30000) && !strcmp(settings.dim_wall, "tuin") && wp_there(), "there: stored");
     wp_check(wallpaper_img() && wallpaper_img()->header.w == DISP_HOR && wallpaper_img()->header.h == DISP_VER, "as large as the screen");
     wp_check(wp_file("tuin.jpg"), "it is kept on the Toon");
@@ -7860,7 +7861,7 @@ static int sim_dimphototest(const char * dir) {
     wp_check(normal > 5 && normal < 80, "darkened");
 
     lv_event_send(wp_cell(4), LV_EVENT_CLICKED, NULL);
-    wp_check(wp_until(wp_photo_done, 30000) && wallpaper_state() == WALL_FAILED, "a photo that cannot be fetched");
+    wp_check(wp_until(wp_photo_done, 30000) && wallpaper_state(0) == WALL_FAILED, "a photo that cannot be fetched");
     pump(60);
     wp_check(!strcmp(settings.dim_wall, "tuin") && wp_there() && wp_marked(2) && !wp_marked(4), "the previous one stays");
     lv_event_send(wp_cell(3), LV_EVENT_CLICKED, NULL);
@@ -7927,18 +7928,18 @@ static int sim_dimphototest(const char * dir) {
 
     /* ---- again: the previews come from RAM, only what changed is fetched ---- */
     {
-        extern void open_wallpaper_modal(void (*)(void));
+        extern void open_wallpaper_modal(int, void (*)(void));
         const char * gal = getenv("SIM_WALL_GALLERY") ? getenv("SIM_WALL_GALLERY") + 7 : ".";
         char p[400], q[400];
         screen_settings_close_modals(); pump(20);
         snprintf(p, sizeof p, "%s/thumb/kleuren.jpg", gal); snprintf(q, sizeof q, "%s/thumb/kleuren.away", gal);
         rename(p, q);                                                /* fetching it again would fail now */
-        open_wallpaper_modal(NULL);
+        open_wallpaper_modal(0, NULL);
         wp_check(wp_until(wp_gal_done, 5000) && wallpaper_gallery_count() == 3 && wallpaper_gallery_get(1)->thumb.px, "again: all previews from RAM");
         wp_live(1000);
         wp_check(!wallpaper_gallery_newer() && wallpaper_gallery_state() == WALL_IDLE && wallpaper_gallery_own()->px, "nothing new: nothing changes");
         setenv("TOONUI_WALL_URL", "file:///nowhere", 1);
-        screen_settings_close_modals(); pump(20); open_wallpaper_modal(NULL);
+        screen_settings_close_modals(); pump(20); open_wallpaper_modal(0, NULL);
         wp_check(wp_until(wp_gal_done, 5000) && wallpaper_gallery_state() == WALL_IDLE && wallpaper_gallery_count() == 3, "no internet: they are still there");
         wp_live(800);
         wp_check(wallpaper_gallery_state() == WALL_IDLE && !fo_find_text(cur_modal, tr("Opnieuw", "Again")), "and no complaint");
@@ -7950,7 +7951,7 @@ static int sim_dimphototest(const char * dir) {
         snprintf(p, sizeof p, "%s/index.json", gal);
         FILE * f = fopen(p, "w");
         if (f) { fputs("{\"photos\":[{\"id\":\"nieuw\",\"nl\":\"Nieuw\",\"en\":\"New\"},{\"id\":\"tuin\",\"nl\":\"Tuin\",\"en\":\"Garden\",\"v\":2}]}", f); fclose(f); }
-        screen_settings_close_modals(); pump(20); open_wallpaper_modal(NULL);
+        screen_settings_close_modals(); pump(20); open_wallpaper_modal(0, NULL);
         wp_check(wp_until(wp_gal_done, 5000) && wallpaper_gallery_count() >= 2, "the list changed: previews show at once");   /* the old ones; here the new ones follow within a moment */
         for (int t = 0; t < 10000 && wallpaper_gallery_count() == 3; t += 20) wp_live(20);
         pump(60);
@@ -7963,6 +7964,55 @@ static int sim_dimphototest(const char * dir) {
         wp_check(!access(p, R_OK) && access(q, R_OK) != 0, "the new picture of tuin is fetched, the old one removed");
         snprintf(q, sizeof q, "%s/wall_cache/kleuren_0.jpg", d);
         wp_check(access(q, R_OK) != 0, "a photo that left the list leaves the RAM");
+    }
+
+    /* ---- another photo after sunset ---- */
+    {
+        extern void open_wallpaper_modal(int, void (*)(void));
+        extern void settings_wallpaper_sim_shown(void);
+        setenv("SIM_EVENING", "0", 1);
+        fo_open(open_display_modal); settings_display_sim_tab(2); pump(20);
+        lv_obj_t * c = settings_display_sim_wall(2), * sw = NULL;
+        wp_check(c && fo_off(c), "off: the photo after sunset is greyed");
+        for (uint32_t i = 0; c && i < lv_obj_get_child_cnt(lv_obj_get_parent(c)); i++) {
+            lv_obj_t * o = lv_obj_get_child(lv_obj_get_parent(c), i);
+            if (lv_obj_check_type(o, &lv_switch_class)) sw = o;
+            else if (lv_obj_get_child_cnt(o) == 2 && lv_obj_check_type(lv_obj_get_child(o, 1), &lv_switch_class)) sw = lv_obj_get_child(o, 1);
+        }
+        wp_check(sw != NULL, "a switch");
+        if (sw) { lv_obj_add_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL); }
+        pump(10);
+        wp_check(settings.dim_wall_eve_on && !fo_off(c), "on: it can be chosen");
+        fo_layout("display, dim screen, after sunset");
+        open_wallpaper_modal(1, settings_wallpaper_sim_shown);
+        wp_check(wp_until(wp_gal_done, 5000) && wp_marked(0), "its window: nothing chosen yet");
+        wp_live(600); pump(40);
+        long day = wp_light();
+        lv_event_send(wp_cell(3), LV_EVENT_CLICKED, NULL);           /* tuin, the four colours look the same as before */
+        wp_check(wp_until(wp_photo_done, 30000) && !strcmp(settings.dim_wall_eve, "tuin") && !strcmp(settings.dim_wall, "own") &&
+                 wp_file("tuin.jpg"), "chosen by day: fetched beforehand, the photo by day stays");
+        wp_check(wp_light() == day && !strcmp(wallpaper_sim_have(), "own"), "it is day: nothing changes on the screen");
+        screen_settings_close_modals(); pump(20);
+        setenv("TOONUI_WALL_URL", "file:///nowhere", 1);             /* no internet at sunset */
+        setenv("SIM_EVENING", "1", 1);
+        wp_live(1500);
+        wp_check(!strcmp(wallpaper_sim_have(), "tuin"), "after sunset: the other photo, without internet");
+        setenv("SIM_EVENING", "0", 1);
+        wp_live(1500);
+        wp_check(!strcmp(wallpaper_sim_have(), "own"), "after sunrise: the first one");
+        fo_open(open_display_modal); settings_display_sim_tab(2); pump(20);
+        wp_check(fo_find_text(settings_display_sim_wall(2), tr("Tuin", "Garden")), "Scherm shows both");
+        wp_shot(dir, "scherm_zonsondergang");
+        fo_layout("display, dim screen, two photos");
+        open_wallpaper_modal(1, NULL); wp_until(wp_gal_done, 5000);
+        lv_event_send(wp_cell(0), LV_EVENT_CLICKED, NULL); wp_live(200);
+        wp_check(!settings.dim_wall_eve[0] && !wp_file("tuin.jpg") && !strcmp(settings.dim_wall, "own"), "Geen after sunset: its photo leaves the Toon");
+        setenv("SIM_EVENING", "1", 1); wp_live(300);
+        wp_check(wp_gone(), "after sunset: black");
+        setenv("SIM_EVENING", "0", 1); wp_live(1500);
+        wp_check(wp_there(), "by day: the photo again");
+        settings.dim_wall_eve_on = 0;
+        unsetenv("SIM_EVENING");
     }
 
     /* ---- the dim screen ---- */

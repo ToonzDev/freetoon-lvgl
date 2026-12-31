@@ -222,7 +222,9 @@ Zet een foto achter de klok: walvissen, het noorderlicht, de aarde vanuit de rui
 2. Tik op een foto. De Toon haalt hem op en zet hem meteen klaar. De foto's komen van NASA en NOAA en zijn vrij te gebruiken.
 3. Vind je de foto te licht of te donker? Kies bij **Helderheid van de foto** Donker, Normaal of Licht. De Toon maakt elke foto donkerder, zodat je de klok goed kunt lezen.
 
-**Je eigen foto:** tik op **Eigen foto...** en scan de QR-code met je telefoon, of open `http://<toon>:10081/foto` op je computer. Kies een foto, versleep hem of maak hem groter tot hij goed staat, en tik op **Naar de Toon sturen**. De foto gaat rechtstreeks naar je Toon en blijft daar. Met **Verwijderen** op dezelfde pagina haal je hem weer weg.
+**Je eigen foto:** tik op **Eigen foto...** en scan de QR-code met je telefoon, of open `http://<toon>:10081/foto` op je computer. Kies een foto, versleep hem of maak hem groter tot hij goed staat, en tik op **Naar de Toon sturen**. De foto gaat rechtstreeks naar je Toon en blijft daar. Met **Verwijderen** op dezelfde pagina haal je hem weer weg. De grootte van je foto maakt niet uit: de pagina maakt hem passend voor het scherm van je Toon. Een liggende foto past het best.
+
+**Een andere foto na zonsondergang:** zet **Andere foto na zonsondergang** aan en kies daarnaast bij **Foto na zonsondergang** een tweede foto, bijvoorbeeld Europa bij nacht. Kies je daar **Geen**, dan is het dimscherm 's avonds en 's nachts zwart. De Toon wisselt vanzelf bij zonsondergang en zonsopkomst, ook zonder internet.
 
 De foto staat alleen achter het dimscherm, niet achter het hoofdscherm. Staat het scherm bij Slapen of Weg helemaal uit, dan zie je ook geen foto. Met **Ook op dimscherm** (Kleurthema) schijnt de foto door de gekleurde vlakken heen.
 
@@ -254,7 +256,7 @@ Het venster heeft vijf tabbladen.
 - **Dunne letters:** een dunnere letter voor de klok en de temperatuur.
 - **Getallen in het midden:** de cijfers van de klok en de temperatuur staan precies in het midden. Staat dit uit, dan blijft de dubbele punt of de komma in het midden.
 - **Nachttemperatuur in voorspelling**, bijvoorbeeld "22°/12°".
-- **Foto achter het dimscherm** en **Helderheid van de foto:** zie [Een foto achter het dimscherm](#een-foto-achter-het-dimscherm).
+- **Foto achter het dimscherm**, **Helderheid van de foto** en **Andere foto na zonsondergang:** zie [Een foto achter het dimscherm](#een-foto-achter-het-dimscherm).
 
 ![Scherm, tabblad Dimscherm](handleiding/30-inst-scherm-dimscherm.png)
 

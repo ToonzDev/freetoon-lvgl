@@ -1431,7 +1431,7 @@
 - **The previews stay in RAM** (about 60 KB) until the Toon restarts (user, 2026-12-31): the next time the window shows them at once, and fetches only the list; only new and changed photos (`"v"` in the index) are fetched, removed ones go. Without internet they still show.
 - **A new photo in the gallery**: `freetoon-integrations/wallpapers/README.md`; no new FreeToon version is needed.
 - Tests: `scripts/dim_photo_test.sh` (window, gallery, failures, upload, dim screen in the four themes), `make test-camera`, `make test-backup`.
-- **Later** (user, 2026-12-31): another photo after sunset, and the weather over the photo, see 181.
+- Another photo after sunset, and the weather over the photo: see 181.
 - **Status**: done, for 1.0.54.
 
 ### 166. "Verbruik nu" drops from 250 W to under 10 W and back
@@ -1573,7 +1573,7 @@
 
 ### 181. Dim screen photo: another one after sunset, and the weather over it
 - **Request** (user, 2026-12-31): different photos after sunset; the current weather moving over the photo (clouds, fog, wind, sun, moon, snow). "Maybe I am getting too excited."
-- **After sunset**: small. A second choice in the same window ("Overdag" and "Na zonsondergang"), with the sunrise and sunset the Toon already knows; the second photo is fetched beforehand and swapped at that moment.
+- **After sunset**: built (2026-12-31). A switch "Andere foto na zonsondergang" with a choice of its own, "Geen" (black) too; the brightness and the own photo are shared. Both photos are on the Toon, so the swap needs no internet. Sunrise and sunset: `is_daytime_now()`, for the middle of the Netherlands. Test: `scripts/dim_photo_test.sh`.
 - **Weather, the cheap way**: the photo follows the weather: a snow photo when it snows, a misty one in fog. Needs photos per kind of weather in the gallery (a `weather` field in `index.json`), no drawing time.
 - **Weather, moving**: a trial first. `anim_overlay.c` already draws snow and rain, but the dim screen is on all day and every moving part means that a piece of the full-screen photo is copied again. Measure the CPU use on a Toon 2 and a Toon 1 with a few large, slow clouds; stop when it is more than a few percent. Perhaps only for a minute now and then.
-- **Status**: idea.
+- **Status**: after sunset done, for 1.0.54; the weather is an idea (user, 2026-12-31: do not build the weather effects yet).

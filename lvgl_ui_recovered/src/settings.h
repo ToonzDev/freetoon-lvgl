@@ -686,6 +686,10 @@ typedef struct {
     char dim_wall[32];
     char dim_wall_name[40];      /* its name, for the settings window */
     int  dim_wall_light;
+    /* another photo from sunset to sunrise: the switch, and that photo (the same kinds of values; "" none: black) */
+    int  dim_wall_eve_on;
+    char dim_wall_eve[32];
+    char dim_wall_eve_name[40];
 } settings_t;
 
 #define FORECAST_AUTO   0

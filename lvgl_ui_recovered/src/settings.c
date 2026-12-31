@@ -581,6 +581,9 @@ void settings_load(void) {
         else if (strcmp(k, "dim_inbox_icon")        == 0) settings.dim_inbox_icon = iv ? 1 : 0;
         else if (strcmp(k, "dim_wall")              == 0) snprintf(settings.dim_wall, sizeof settings.dim_wall, "%s", wallpaper_id_ok(v) ? v : "");
         else if (strcmp(k, "dim_wall_name")         == 0) snprintf(settings.dim_wall_name, sizeof settings.dim_wall_name, "%s", v);
+        else if (strcmp(k, "dim_wall_eve_on")       == 0) settings.dim_wall_eve_on = iv != 0;
+        else if (strcmp(k, "dim_wall_eve")          == 0) snprintf(settings.dim_wall_eve, sizeof settings.dim_wall_eve, "%s", wallpaper_id_ok(v) ? v : "");
+        else if (strcmp(k, "dim_wall_eve_name")     == 0) snprintf(settings.dim_wall_eve_name, sizeof settings.dim_wall_eve_name, "%s", v);
         else if (strcmp(k, "dim_wall_light")        == 0) settings.dim_wall_light = iv < 0 || iv > 2 ? 1 : iv;
         else if (strcmp(k, "tile_ext_color") == 0) snprintf(settings.tile_ext_color, sizeof settings.tile_ext_color, "%s", v);
         else if (strcmp(k, "dim_integ_only_on") == 0) settings.dim_integ_only_on = iv ? 1 : 0;
@@ -1426,6 +1429,9 @@ static void settings_write_file(void) {
     fprintf(f, "dim_wall=%s\n", settings.dim_wall);
     fprintf(f, "dim_wall_name=%s\n", settings.dim_wall_name);
     fprintf(f, "dim_wall_light=%d\n", settings.dim_wall_light);
+    fprintf(f, "dim_wall_eve_on=%d\n", settings.dim_wall_eve_on);
+    fprintf(f, "dim_wall_eve=%s\n", settings.dim_wall_eve);
+    fprintf(f, "dim_wall_eve_name=%s\n", settings.dim_wall_eve_name);
     if (settings.tile_ext_color[0]) fprintf(f, "tile_ext_color=%s\n", settings.tile_ext_color);
     fprintf(f, "dim_integ_only_on=%d\n", settings.dim_integ_only_on);
     fprintf(f, "anim_duration_sec=%d\n", settings.anim_duration_sec);

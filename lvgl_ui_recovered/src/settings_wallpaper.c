@@ -22,7 +22,7 @@ static lv_obj_t * w_body, * w_grid, * w_status, * w_popup;
 static lv_obj_t * w_cell[WALL_MAX + 2], * w_tick[WALL_MAX + 2];
 static lv_img_dsc_t w_dsc[WALL_MAX + 1];
 static lv_timer_t * w_timer;
-static int w_n, w_gal, w_state, w_pic_w, w_pic_h, w_cell_w, w_W;
+static int w_slot, w_n, w_gal, w_state, w_pic_w, w_pic_h, w_cell_w, w_W;
 static unsigned w_own_ver;
 static void (*w_closed)(void);
 
@@ -33,15 +33,17 @@ static const char * cell_id(int k) {
     return p ? p->id : "";
 }
 
-const char * settings_wallpaper_name(void) {
-    if (!settings.dim_wall[0]) return tr("Geen", "None");
-    if (!strcmp(settings.dim_wall, WALL_OWN)) return tr("Eigen foto", "Your own photo");
-    return settings.dim_wall_name[0] ? settings.dim_wall_name : settings.dim_wall;
+const char * settings_wallpaper_name(int slot) {
+    const char * id = slot == WALL_EVE ? settings.dim_wall_eve : settings.dim_wall;
+    const char * name = slot == WALL_EVE ? settings.dim_wall_eve_name : settings.dim_wall_name;
+    if (!id[0]) return tr("Geen", "None");
+    if (!strcmp(id, WALL_OWN)) return tr("Eigen foto", "Your own photo");
+    return name[0] ? name : id;
 }
 
 /* The choice has a green frame and a tick. */
 static void marks(void) {
-    const char * id = wallpaper_shown_id();
+    const char * id = wallpaper_shown_id(w_slot);
     for (int i = 0; i < w_n; i++) {
         int on = strcmp(cell_id(i - 2), id) == 0;
         lv_obj_set_style_border_color(w_cell[i], lv_color_hex(on ? UI_OK : THEME_ROW_BG), 0);
@@ -54,7 +56,7 @@ static void popup_close(void) {
 }
 static void on_popup_close(lv_event_t * e) { (void)e; popup_close(); }
 static void on_popup_gone(lv_event_t * e) { if (lv_event_get_target(e) == w_popup) w_popup = NULL; }
-static void on_own_use(lv_event_t * e) { (void)e; popup_close(); wallpaper_choose(WALL_OWN, ""); marks(); }
+static void on_own_use(lv_event_t * e) { (void)e; popup_close(); wallpaper_choose(w_slot, WALL_OWN, ""); marks(); }
 
 /* The own photo comes from a phone or computer: the QR code of /foto. */
 static void own_popup(void) {
@@ -90,7 +92,7 @@ static void on_cell(lv_event_t * e) {
     int k = (int)(intptr_t)lv_event_get_user_data(e);
     if (k == CELL_OWN) { own_popup(); return; }
     const wall_photo_t * p = wallpaper_gallery_get(k);
-    wallpaper_choose(cell_id(k), p ? tr(p->nl, p->en) : "");
+    wallpaper_choose(w_slot, cell_id(k), p ? tr(p->nl, p->en) : "");
     marks();
 }
 
@@ -196,7 +198,7 @@ static void build(void) {
 }
 
 static void status(void) {
-    if (wallpaper_state() == WALL_BUSY) ui_page_status_set(w_status, tr("Foto ophalen...", "Fetching the photo..."), THEME_TEXT_DIM, 1);
+    if (wallpaper_state(w_slot) == WALL_BUSY) ui_page_status_set(w_status, tr("Foto ophalen...", "Fetching the photo..."), THEME_TEXT_DIM, 1);
     else if (w_gal == WALL_BUSY)        ui_page_status_set(w_status, tr("Voorbeelden ophalen...", "Fetching the previews..."), THEME_TEXT_DIM, 1);
     else if (w_gal == WALL_FAILED)      ui_page_status_set(w_status, tr("Geen verbinding", "No connection"), UI_BAD, 0);
     else                                ui_page_status_set(w_status, "", THEME_TEXT_DIM, 0);
@@ -205,7 +207,7 @@ static void status(void) {
 static void tick(lv_timer_t * t) {
     (void)t;
     wallpaper_poll();
-    int gal = wallpaper_gallery_state(), st = wallpaper_state();
+    int gal = wallpaper_gallery_state(), st = wallpaper_state(w_slot);
     if (wallpaper_own_ver() != w_own_ver) {          /* it came in on the web page, or was removed there */
         w_own_ver = wallpaper_own_ver();
         popup_close();
@@ -241,14 +243,18 @@ static void on_gone(lv_event_t * e) {
     w_body = w_grid = w_status = w_popup = NULL;
     w_n = 0;
     wallpaper_gallery_close();
+    wallpaper_own_for(WALL_DAY);
     if (w_closed) w_closed();
 }
 
 /* `closed` runs when the window goes: the window under it shows the new choice. */
-void open_wallpaper_modal(void (*closed)(void)) {
+void open_wallpaper_modal(int slot, void (*closed)(void)) {
+    w_slot = slot;
+    wallpaper_own_for(slot);
     g_modal_wide = 1;
     w_closed = closed;
-    w_body = modal_open(tr("Achtergrond van het dimscherm", "Background of the dim screen"), 560);
+    w_body = modal_open(slot == WALL_EVE ? tr("Achtergrond na zonsondergang", "Background after sunset")
+                                         : tr("Achtergrond van het dimscherm", "Background of the dim screen"), 560);
     w_status = modal_status_create();
     w_W = modal_form_w();
     w_cell_w = (w_W - (COLS - 1) * GAP) / COLS;
@@ -261,7 +267,7 @@ void open_wallpaper_modal(void (*closed)(void)) {
     lv_obj_set_width(w_grid, SX(w_W));
     lv_obj_add_event_cb(w_grid, on_gone, LV_EVENT_DELETE, NULL);
     w_own_ver = wallpaper_own_ver();
-    w_state = wallpaper_state();
+    w_state = wallpaper_state(w_slot);
     fetch();
     w_timer = lv_timer_create(tick, 300, NULL);
 }

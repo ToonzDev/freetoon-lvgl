@@ -3,6 +3,7 @@
  * options, theme, light mode, VNC), "Weer" (place, forecast), the WiFi QR tile and "Afval".
  * Moved out of screen_settings.c (#104); the shared window helpers are in settings_internal.h.
  */
+#include "wallpaper.h"
 #include "screens.h"
 #include "strutil.h"
 #include "shell_util.h"
@@ -748,18 +749,25 @@ static void disp_page_dim(lv_obj_t * pg, int W) {
 }
 
 /* The photo behind the dim screen: the choice opens a window of its own (settings_wallpaper.c). */
-static lv_obj_t * d_wall, * d_wall_light;
+static lv_obj_t * d_wall, * d_wall_light, * d_wall_eve;
 static void wall_show(void) {
     if (!d_wall) return;
-    ui_form_card_pick_set(d_wall, settings_wallpaper_name(), "", NULL);
-    ui_form_enable(lv_obj_get_parent(d_wall_light), settings.dim_wall[0] != 0);
+    ui_form_card_pick_set(d_wall, settings_wallpaper_name(WALL_DAY), "", NULL);
+    ui_form_card_pick_set(d_wall_eve, settings_wallpaper_name(WALL_EVE), "", NULL);
+    ui_form_enable(lv_obj_get_parent(d_wall_light), settings.dim_wall[0] || (settings.dim_wall_eve_on && settings.dim_wall_eve[0]));
+    ui_form_enable(d_wall_eve, settings.dim_wall_eve_on);
 }
-static void on_wall_open(lv_event_t * e) { (void)e; open_wallpaper_modal(wall_show); }
+static void on_wall_open(lv_event_t * e) { open_wallpaper_modal((int)(intptr_t)lv_event_get_user_data(e), wall_show); }
+static void on_wall_eve(lv_event_t * e) {
+    settings.dim_wall_eve_on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+    wall_show();
+}
 static void on_wall_light(lv_event_t * e) {
     int i = ui_form_modes_get(lv_event_get_target(e));
     if (i >= 0 && i <= 2) { settings.dim_wall_light = i; settings_save(); }
 }
-static void on_wall_gone(lv_event_t * e) { if (lv_event_get_target(e) == d_wall) d_wall = d_wall_light = NULL; }
+static void on_wall_gone(lv_event_t * e) { if (lv_event_get_target(e) == d_wall) d_wall = d_wall_light = d_wall_eve = NULL; }
 
 static void disp_page_dimscreen(lv_obj_t * pg, int W) {
     ui_form_t f = ui_form_begin(pg, 0, 0, W);
@@ -782,10 +790,13 @@ static void disp_page_dimscreen(lv_obj_t * pg, int W) {
     ui_form_cols(&g3, 2);
     static const char * ln[3];
     ln[0] = tr("Donker", "Dark"); ln[1] = tr("Normaal", "Normal"); ln[2] = tr("Licht", "Light");
-    d_wall = ui_form_card_pick(&g3, 1, tr("Foto achter het dimscherm", "Photo behind the dim screen"), settings_wallpaper_name(), "", NULL,
-                               tr("Wijzigen", "Change"), on_wall_open, NULL);
+    d_wall = ui_form_card_pick(&g3, 1, tr("Foto achter het dimscherm", "Photo behind the dim screen"), "", "", NULL,
+                               tr("Wijzigen", "Change"), on_wall_open, (void *)(intptr_t)WALL_DAY);
     lv_obj_add_event_cb(d_wall, on_wall_gone, LV_EVENT_DELETE, NULL);
     d_wall_light = ui_form_choice(&g3, 1, tr("Helderheid van de foto", "Brightness of the photo"), ln, 3, settings.dim_wall_light, on_wall_light, NULL);
+    ui_form_toggle(&g3, 1, tr("Andere foto na zonsondergang", "Another photo after sunset"), settings.dim_wall_eve_on, on_wall_eve, NULL, 0);
+    d_wall_eve = ui_form_card_pick(&g3, 1, tr("Foto na zonsondergang", "Photo after sunset"), "", "", NULL,
+                                   tr("Wijzigen", "Change"), on_wall_open, (void *)(intptr_t)WALL_EVE);
     wall_show();
     ui_form_group_end(&g3);
     ui_form_end(&f);
@@ -1078,7 +1089,7 @@ lv_obj_t * settings_display_sim_obj(int which) {
     }
     return NULL;
 }
-lv_obj_t * settings_display_sim_wall(int which) { return which ? d_wall_light : d_wall; }
+lv_obj_t * settings_display_sim_wall(int which) { return which == 2 ? d_wall_eve : which ? d_wall_light : d_wall; }
 void settings_wallpaper_sim_shown(void) { wall_show(); }
 void settings_display_sim_tab(int i) { ui_tabs_select(&g_disp_tabs, i); }
 void settings_display_sim_click(int which) {                 /* a tap on a switch */

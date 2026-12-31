@@ -2,7 +2,8 @@
 #define TOON_WALLPAPER_H
 /* wallpaper.h - the photo behind the dim screen (#165).
  *
- * The choice is settings.dim_wall: "" none, "own" the user's own photo (sent from the web page /foto), else the id of a
+ * There can be a second one for after sunset (settings.dim_wall_eve_on, dim_wall_eve); it swaps by itself, both are kept
+ * on the Toon. The choice is settings.dim_wall: "" none, "own" the user's own photo (sent from the web page /foto), else the id of a
  * photo in the gallery (freetoon-integrations/wallpapers). One background job at a time fetches the photo when it is not on
  * the Toon yet, decodes and darkens it; the UI thread takes the result with wallpaper_poll(). A new choice is only stored
  * once its photo is there, so a failed download leaves the old one in place. */
@@ -21,11 +22,14 @@ int wallpaper_id_ok(const char * id);
 void wallpaper_poll(void);          /* every second or so: starts what is needed, takes what is ready */
 const lv_img_dsc_t * wallpaper_img(void);   /* the photo, as large as the screen; NULL = none */
 void wallpaper_on_change(void (*fn)(void));  /* called when wallpaper_img() changes, before the old pixels are freed */
-void wallpaper_choose(const char * id, const char * name);   /* "", "own" or an id: see above; name: for the settings window */
+enum { WALL_DAY = 0, WALL_EVE };    /* which choice: the photo by day (or always), the one after sunset */
+void wallpaper_choose(int slot, const char * id, const char * name);   /* "", "own" or an id: see above; name: for the settings window */
 void wallpaper_start(void);         /* once: polls every second, from 10 s after the start */
 enum { WALL_IDLE = 0, WALL_BUSY, WALL_FAILED };
-int  wallpaper_state(void);         /* of the last wallpaper_choose() */
-const char * wallpaper_shown_id(void);      /* the choice being fetched, else the stored one */
+int  wallpaper_state(int slot);         /* of the last wallpaper_choose() */
+const char * wallpaper_shown_id(int slot);      /* the choice being fetched, else the stored one */
+
+void wallpaper_own_for(int slot);   /* a new own photo becomes this choice */
 
 /* ---- the gallery (the window of settings_wallpaper.c) ---- */
 typedef struct { char id[32], nl[40], en[40]; int v; cam_pic_t thumb; } wall_photo_t;   /* v: version of the picture; thumb.px NULL: no preview */
