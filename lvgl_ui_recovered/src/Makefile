@@ -150,7 +150,7 @@ APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen
                  screen_crypto_picker.c screen_crypto.c screen_ha_picker.c screen_ha_devices.c ui_page.c ui_state.c ui_form.c ui_thumbs.c hostparse.c layout_move.c \
                  screen_chart_24h.c screen_waste.c plugin_loader.c \
                  stats.c hist.c hist_eneco.c hist_store.c hist_shadow.c airhist.c degday.c daytemp.c stats_degday.c nightuse.c stats_night.c month_report.c preset_temps.c homewizard.c p1esphome.c energy_rrd.c energy.c meteradapter.c domoticz.c hue.c weather.c buienradar_rain.c otgw.c otgw_api.c http.c bgjob.c fetchcache.c inbox.c rrd_push.c rrd_repair.c energy_check.c templogger.c toonui_good.c \
-                 wastecollection.c ventilation.c homeassistant.c ha_mqtt.c efanlamp.c monocypher.c sha2.c \
+                 wastecollection.c waste_kinds.c ventilation.c homeassistant.c ha_mqtt.c efanlamp.c monocypher.c sha2.c \
                  notify.c healthcheck.c pwa_server.c stock_api.c canonical_state.c packages.c mqtt_client.c \
                  schedule.c icons.c backlight.c settings.c bootpick.c update_check.c app_updates.c telegram.c \
                  tile_slots.c tile_preview.c ui_tile_add.c tile_rot.c tile_ext.c client_link.c news.c doorbell.c calendar.c layout.c \
@@ -353,6 +353,10 @@ test-waste:
 	@mkdir -p ../build-test
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -o ../build-test/wastekind_test ../tests/wastekind_test.c wastekind.c
 	../build-test/wastekind_test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -o ../build-test/waste_kinds_test ../tests/waste_kinds_test.c waste_kinds.c
+	../build-test/waste_kinds_test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -o ../build-test/waste_calendar_test ../tests/waste_calendar_test.c waste_kinds.c -lpthread
+	../build-test/waste_calendar_test
 
 # Host-side test of wastefetch (headers, HTTP status, key/value store, POST body) and of the
 # Utrecht provider scripts in ../../plugins, with a fake curl and made-up fixtures (no network).
@@ -773,4 +777,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-quby-otm test-otgw-api test-thermo-sunday test-humidity test-waterpress test-preset-temps test-degday test-nightuse test-month-report test-meter-notify test-stats-night test-stats-night-tsan test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-ha-gone test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-setpoint-hold test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-camera test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove
+test: test-quby-otm test-otgw-api test-thermo-sunday test-humidity test-waterpress test-preset-temps test-degday test-nightuse test-month-report test-meter-notify test-stats-night test-stats-night-tsan test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-waste test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-ha-gone test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-setpoint-hold test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-camera test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove

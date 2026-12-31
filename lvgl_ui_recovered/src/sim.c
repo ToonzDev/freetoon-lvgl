@@ -1205,6 +1205,7 @@ static void mock_state(void) {
             strftime(ev->date, sizeof ev->date, "%Y-%m-%d", &tm);
             snprintf(ev->label, sizeof ev->label, "%s", (lng ? kinds_long : kinds)[i % 9]);
         }
+        waste_sim_calendar(waste_state.events, waste_state.event_count);     /* the bins in Settings > Apps > Waste */
     }
 
     /* HA devices so the Devices screen renders populated (one of each type). */
@@ -4039,6 +4040,7 @@ extern int  settings_integ_sim_rename(int slot, const char * name);
 extern void settings_integ_sim_remove_socket(int slot);
 extern lv_obj_t * settings_waste_sim_obj(int which);
 extern void       settings_waste_sim_tab(int i);
+extern lv_obj_t * settings_waste_sim_bin(int i);
 extern void       settings_waste_sim_apply(void);
 extern void       settings_waste_sim_picker(void);
 extern void       settings_waste_sim_choose(int idx);
@@ -5832,7 +5834,7 @@ static int sim_formstest(const char * dir) {
         fo_check(settings_waste_sim_obj(7) && !strcmp(fo_text(settings_waste_sim_obj(7)), "https://example.org/afval.ics"),
                  "reopened: plugin 0 shows the own link again", "waste");
 
-        settings_waste_sim_tab(1); pump(5);
+        settings_waste_sim_tab(2); pump(5);
         fo_layout("waste, tab Meldingen ophaaldag");
         fo_check(ui_form_modes_get(settings_waste_sim_obj(8)) == 2 && ui_form_modes_get(settings_waste_sim_obj(9)) == 1 &&
                  ui_form_stepper_get(settings_waste_sim_obj(10)) == 18, "2 days ahead, 18:00: Dagen vooraf, 2, the hour at 18", "waste");
@@ -5861,11 +5863,63 @@ static int sim_formstest(const char * dir) {
         fo_check(settings.dim_waste_hour == 23, "- past 00 wraps to 23", "waste");
         settings.dim_waste_hour = 20; ui_form_stepper_set(settings_waste_sim_obj(10), 20);
         g_dim_blocks[DB_WASTE].visible = 0;
-        fo_open(open_waste_modal); settings_waste_sim_tab(1); pump(5);
+        fo_open(open_waste_modal); settings_waste_sim_tab(2); pump(5);
         fo_layout("waste, tab Meldingen ophaaldag, block missing");
         fo_check(fo_off(settings_waste_sim_obj(8)) && fo_off(settings_waste_sim_obj(9)) && fo_off(settings_waste_sim_obj(10)),
                  "the Waste block is not on the dim screen: everything is dimmed, with a note and a button", "waste");
         g_dim_blocks[DB_WASTE].visible = 1;
+
+        /* tab Mijn bakken: the kinds of the calendar; off = gone from waste_state, so from every screen */
+        {
+            char d[4][16];
+            for (int i = 0; i < 4; i++) {
+                time_t t = time(NULL) + (i + 1) * 86400L;
+                struct tm tm; localtime_r(&t, &tm);
+                strftime(d[i], sizeof d[i], "%Y-%m-%d", &tm);
+            }
+            waste_event_t cal[6]; memset(cal, 0, sizeof cal);
+            static const struct { int day; const char * lbl; } c[6] = {
+                { 0, "Papier" }, { 0, "GFT" }, { 1, "Restafval" }, { 2, "PMD" }, { 3, "Kerstbomen" }, { 3, "GFT" } };
+            for (int i = 0; i < 6; i++) {
+                snprintf(cal[i].date, sizeof cal[i].date, "%s", d[c[i].day]);
+                snprintf(cal[i].label, sizeof cal[i].label, "%s", c[i].lbl);
+            }
+            settings.waste_hidden[0] = 0;
+            waste_sim_calendar(NULL, 0);
+            fo_open(open_waste_modal); settings_waste_sim_tab(1); pump(5);
+            fo_layout("waste, tab Mijn bakken, no calendar");
+            fo_check(!settings_waste_sim_bin(0), "no calendar: no bins, only a line of text", "waste");
+            waste_sim_calendar(cal, 6);
+            settings_waste_sim_poll(); pump(5);
+            fo_layout("waste, tab Mijn bakken");
+            fo_check(settings_waste_sim_bin(4) && !settings_waste_sim_bin(5), "the calendar comes in: five bins", "waste");
+            int on = 0;
+            for (int i = 0; i < 5; i++) on += lv_obj_has_state(settings_waste_sim_bin(i), LV_STATE_CHECKED) ? 1 : 0;
+            fo_check(on == 5, "all bins start on", "waste");
+            lv_obj_t * paper = settings_waste_sim_bin(3);              /* by name: GFT, Kerstbomen, PMD, Papier, Restafval */
+            lv_obj_clear_state(paper, LV_STATE_CHECKED); lv_event_send(paper, LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+            fo_check(!strcmp(settings.waste_hidden, "Papier"), "Papier off: stored by its name", "waste");
+            waste_pickup_t pk[WASTE_TYPES];
+            fo_check(waste_next_n_windowed(365, pk, WASTE_TYPES) == 4 && !strcmp(pk[0].labels, "GFT"),
+                     "tomorrow had Papier and GFT: only GFT is left", "waste");
+            fo_check(waste_get_dim_pickup(&pk[0], 0, 18) == 1 && !strcmp(pk[0].labels, "GFT"), "the dim screen: only GFT", "waste");
+            fo_check(waste_state.event_count == 5, "the Afval screen: one pickup less", "waste");
+            for (int i = 0; i < 5; i++) {
+                lv_obj_t * b = settings_waste_sim_bin(i);
+                lv_obj_clear_state(b, LV_STATE_CHECKED); lv_event_send(b, LV_EVENT_VALUE_CHANGED, NULL);
+            }
+            pump(5);
+            fo_layout("waste, tab Mijn bakken, all off");
+            fo_check(waste_get_dim_pickup(&pk[0], 0, 18) == 0 && waste_state.event_count == 0, "all off: no icon, no pickups", "waste");
+            fo_open(open_waste_modal); settings_waste_sim_tab(1); pump(5);
+            fo_check(settings_waste_sim_bin(4) && !lv_obj_has_state(settings_waste_sim_bin(4), LV_STATE_CHECKED),
+                     "opened again: the bins are still listed, and off", "waste");
+            for (int i = 0; i < 5; i++) {
+                lv_obj_t * b = settings_waste_sim_bin(i);
+                lv_obj_add_state(b, LV_STATE_CHECKED); lv_event_send(b, LV_EVENT_VALUE_CHANGED, NULL);
+            }
+            fo_check(!settings.waste_hidden[0] && waste_state.event_count == 6, "all on again: everything is back", "waste");
+        }
 
         snprintf(settings.waste_plugin, sizeof settings.waste_plugin, "33");
         waste_prov_parse("");                                      /* the list is not available */

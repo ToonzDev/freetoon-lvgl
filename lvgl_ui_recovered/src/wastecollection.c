@@ -7,6 +7,7 @@
  * config is reused without duplication.
  */
 #include "wastecollection.h"
+#include "waste_kinds.h"
 #include "bgjob.h"
 #include "shell_util.h"
 #include "http.h"
@@ -23,6 +24,82 @@
 waste_state_t waste_state = {0};
 
 static int waste_ev_cmp(const void * a, const void * b);
+static void ymd_today(char * out, int sz);
+
+/* Every pickup of this Toon's own calendar, sorted by date. waste_state is made from it with only the kinds that
+ * are on (waste_kinds.c), when a calendar came in and when a switch changes. The fetch thread and the settings
+ * window both do that, so under a lock. */
+static pthread_mutex_t s_raw_mtx = PTHREAD_MUTEX_INITIALIZER;
+static waste_event_t s_raw[WASTE_RAW_MAX];
+static int s_raw_n = 0;
+static volatile int s_kinds_gen = 0;
+/* What a fetch is collecting; only the fetch thread uses it. */
+static waste_event_t s_new[WASTE_RAW_MAX];
+static int s_new_n = 0;
+
+static void show_locked(void) {
+    static waste_event_t ev[WASTE_MAX_EVENTS];
+    waste_item_t it[WASTE_TYPES];
+    char today[16]; ymd_today(today, sizeof today);
+    int n = waste_filter(s_raw, s_raw_n, settings.waste_hidden, today, it, ev, WASTE_MAX_EVENTS);
+    memcpy(waste_state.items, it, sizeof waste_state.items);
+    if (n < waste_state.event_count) waste_state.event_count = n;      /* a screen may be reading the list */
+    memcpy(waste_state.events, ev, (size_t)n * sizeof ev[0]);
+    waste_state.event_count = n;
+}
+
+static void new_add(const char * date, const char * label) {
+    waste_event_t e;
+    snprintf(e.date, sizeof e.date, "%s", date);
+    snprintf(e.label, sizeof e.label, "%s", label);
+    waste_kind_clean(e.label);
+    if (!e.date[0] || !e.label[0] || s_new_n >= WASTE_RAW_MAX) return;
+    for (int i = 0; i < s_new_n; i++)
+        if (!strcmp(s_new[i].date, e.date) && !strcmp(s_new[i].label, e.label)) return;
+    s_new[s_new_n++] = e;
+}
+
+/* The fetch went well: its dates take the place of the ones from before. */
+static void new_done(void) {
+    if (s_new_n > 1) qsort(s_new, s_new_n, sizeof s_new[0], waste_ev_cmp);
+    pthread_mutex_lock(&s_raw_mtx);
+    memcpy(s_raw, s_new, (size_t)s_new_n * sizeof s_raw[0]);
+    s_raw_n = s_new_n;
+    show_locked();
+    s_kinds_gen++;
+    pthread_mutex_unlock(&s_raw_mtx);
+}
+
+int waste_kinds_gen(void) { return s_kinds_gen; }
+
+int waste_kinds(waste_kind_row_t * out, int max) {
+    char today[16]; ymd_today(today, sizeof today);
+    pthread_mutex_lock(&s_raw_mtx);
+    int n = waste_kinds_of(s_raw, s_raw_n, today, out, max);
+    pthread_mutex_unlock(&s_raw_mtx);
+    return n;
+}
+
+int waste_kind_on(const char * name) { return !waste_hidden_has(settings.waste_hidden, name); }
+
+void waste_kind_set(const char * name, int on) {
+    pthread_mutex_lock(&s_raw_mtx);
+    waste_hidden_set(settings.waste_hidden, sizeof settings.waste_hidden, name, !on);
+    if (s_raw_n) show_locked();                  /* without a calendar of its own the dates are the main Toon's */
+    pthread_mutex_unlock(&s_raw_mtx);
+}
+
+#ifdef SIM
+/* The simulator fills waste_state itself; this gives the settings window its kinds. */
+void waste_sim_calendar(const waste_event_t * ev, int n) {
+    s_new_n = 0;
+    for (int i = 0; i < n; i++) new_add(ev[i].date, ev[i].label);
+    if (s_new_n > 1) qsort(s_new, s_new_n, sizeof s_new[0], waste_ev_cmp);
+    memcpy(s_raw, s_new, (size_t)s_new_n * sizeof s_raw[0]);
+    s_raw_n = s_new_n;
+    s_kinds_gen++;
+}
+#endif
 
 #define CFG_PATH "/mnt/data/tsc/wastecollection.userSettings.json"
 
@@ -103,10 +180,9 @@ static int fetch_afvalstromen(void) {
     if (http_fetch(url, body, sizeof(body)) != 0) return -1;
 
     /* For each tracked id, find that "id":N entry's ophaaldatum. */
+    s_new_n = 0;
     for (int i = 0; i < WASTE_TYPES; i++) {
-        snprintf(waste_state.items[i].label, sizeof(waste_state.items[i].label),
-                 "%s", HVC_TYPES[i].label);
-        waste_state.items[i].date[0] = 0;
+        char date[16] = "";
 
         /* Walk every record looking for the matching id. */
         const char * p = body;
@@ -121,30 +197,19 @@ static int fetch_afvalstromen(void) {
                 if (dt && (!end || dt < end)) {
                     dt += strlen("\"ophaaldatum\":\"");
                     const char * dtend = strchr(dt, '"');
-                    if (dtend && dtend - dt < (long)sizeof(waste_state.items[i].date)) {
+                    if (dtend && dtend - dt < (long)sizeof date) {
                         size_t n = dtend - dt;
-                        memcpy(waste_state.items[i].date, dt, n);
-                        waste_state.items[i].date[n] = 0;
+                        memcpy(date, dt, n);
+                        date[n] = 0;
                     }
                 }
                 break;
             }
             p += 5;
         }
+        if (date[0]) new_add(date, HVC_TYPES[i].label);
     }
-    waste_state.event_count = 0;
-    for (int i = 0; i < WASTE_TYPES; i++) {
-        if (waste_state.items[i].date[0] && waste_state.items[i].label[0]) {
-            snprintf(waste_state.events[waste_state.event_count].date,
-                     sizeof waste_state.events[0].date, "%s", waste_state.items[i].date);
-            snprintf(waste_state.events[waste_state.event_count].label,
-                     sizeof waste_state.events[0].label, "%s", waste_state.items[i].label);
-            waste_state.event_count++;
-        }
-    }
-    if (waste_state.event_count > 1) {
-        qsort(waste_state.events, waste_state.event_count, sizeof(waste_event_t), waste_ev_cmp);
-    }
+    new_done();
     return 0;
 }
 
@@ -455,8 +520,8 @@ int waste_get_dim_pickup(waste_pickup_t * out, int lead_days, int alert_hour) {
 
 /* ---- generic ICS provider (prezero / cyclus / dar / cranendonck / katwijk /
  * any provider that exposes a downloadable .ics calendar). One parser handles
- * them all: walk VEVENTs, take DTSTART (date) + SUMMARY (waste type), and keep
- * the soonest upcoming date per type into the 4 fixed slots. ---- */
+ * them all: walk VEVENTs, take DTSTART (date) + SUMMARY (waste type); new_done()
+ * then shows the kinds that are on. ---- */
 static void ymd_today(char * out, int sz) {
     time_t now = time(NULL);
     struct tm tm; localtime_r(&now, &tm);
@@ -501,16 +566,11 @@ static int waste_ev_cmp(const void * a, const void * b) {
 
 /* Generic ICS parse: the calendar's own SUMMARY text is the waste-type label,
  * so it works for any municipality (HVC, mijnafvalwijzer, Ximmio, …) regardless
- * of how they name their streams. Each distinct SUMMARY claims one of the
- * WASTE_TYPES slots (first-seen), keeping its soonest upcoming date. */
+ * of how they name their streams. Without an upcoming date in it the dates from
+ * before stay. */
 static int parse_ics(const char * body) {
     char today[16]; ymd_today(today, sizeof today);
-    for (int i = 0; i < WASTE_TYPES; i++) {
-        waste_state.items[i].label[0] = 0;
-        waste_state.items[i].date[0]  = 0;
-    }
-    waste_state.event_count = 0;
-    int found = 0;
+    s_new_n = 0;
     const char * p = body;
     while ((p = strstr(p, "BEGIN:VEVENT")) != NULL) {
         const char * end = strstr(p, "END:VEVENT");
@@ -575,52 +635,12 @@ static int parse_ics(const char * body) {
             }
         }
 
-        if (date[0] && label[0] && strcmp(date, today) >= 0) {
-            /* Collect into full upcoming schedule for the big waste screen */
-            if (waste_state.event_count < WASTE_MAX_EVENTS) {
-                int dup = 0;
-                for (int e = 0; e < waste_state.event_count; e++) {
-                    if (strcmp(waste_state.events[e].date, date) == 0 &&
-                        strcmp(waste_state.events[e].label, label) == 0) {
-                        dup = 1; break;
-                    }
-                }
-                if (!dup) {
-                    snprintf(waste_state.events[waste_state.event_count].date,
-                             sizeof waste_state.events[0].date, "%s", date);
-                    snprintf(waste_state.events[waste_state.event_count].label,
-                             sizeof waste_state.events[0].label, "%s", label);
-                    waste_state.event_count++;
-                }
-            }
-
-            /* Find this label's slot, or claim the next free one. */
-            int slot = -1;
-            for (int i = 0; i < WASTE_TYPES; i++)
-                if (waste_state.items[i].label[0] &&
-                    strcmp(waste_state.items[i].label, label) == 0) { slot = i; break; }
-            if (slot < 0)
-                for (int i = 0; i < WASTE_TYPES; i++)
-                    if (!waste_state.items[i].label[0]) {
-                        slot = i;
-                        snprintf(waste_state.items[i].label,
-                                 sizeof waste_state.items[i].label, "%s", label);
-                        break;
-                    }
-            if (slot >= 0 &&
-                (waste_state.items[slot].date[0] == 0 ||
-                 strcmp(date, waste_state.items[slot].date) < 0)) {
-                snprintf(waste_state.items[slot].date,
-                         sizeof waste_state.items[slot].date, "%s", date);
-                found = 1;
-            }
-        }
+        if (strcmp(date, today) >= 0) new_add(date, label);
         p = evend + 1;
     }
-    if (waste_state.event_count > 1) {
-        qsort(waste_state.events, waste_state.event_count, sizeof(waste_event_t), waste_ev_cmp);
-    }
-    return found ? 0 : -1;
+    if (!s_new_n) return -1;
+    new_done();
+    return 0;
 }
 
 static int fetch_ics(void) {
@@ -749,6 +769,11 @@ static void * waste_thread(void * arg) {
             }
             waste_state.connected = 0;
             g_own_dates = 0;                 /* address cleared: a client shows the master's dates again */
+            if (s_raw_n) {
+                pthread_mutex_lock(&s_raw_mtx);
+                s_raw_n = 0; s_kinds_gen++;
+                pthread_mutex_unlock(&s_raw_mtx);
+            }
             for (int s = 0; s < 60 && !waste_state.wake_fetch; s++) sleep(1);
             waste_state.wake_fetch = 0;
             continue;
@@ -771,8 +796,13 @@ static void * waste_thread(void * arg) {
         /* A failed fetch (provider down, network not up yet) keeps the dates this Toon already
          * has (the saved answer, or the last fetch): the tile went to "..." while the dates were
          * still good and the waste screen still listed them (field report on 1.0.42). */
-        int have = 0;
-        for (int i = 0; i < WASTE_TYPES; i++) if (waste_state.items[i].date[0]) have = 1;
+        waste_kind_row_t kr[1];
+        int have = waste_kinds(kr, 1) > 0;       /* also with every kind switched off */
+        if (!ok && s_raw_n) {                    /* the days that went by drop out, the later ones come up */
+            pthread_mutex_lock(&s_raw_mtx);
+            show_locked();
+            pthread_mutex_unlock(&s_raw_mtx);
+        }
         waste_state.connected = ok || (g_own_dates && have);
         if (ok) g_own_dates = 1;
         waste_fetch_status.last_result = ok ? 1 : 2;

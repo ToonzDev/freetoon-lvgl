@@ -1013,7 +1013,7 @@ lv_obj_t * screen_settings_sim_badge(int apps) { return s_side_badge[apps ? SG_A
 void screen_settings_sim_modal(const char * which) {
     if (!strcmp(which, "venthomey"))    open_vent_homey_modal(NULL);
     else if (!strcmp(which, "anim"))    open_anim_modal(NULL);
-    else if (!strncmp(which, "waste", 5)) {            /* Afval: wasteics, wastecity, wasteown, wastefile, wastenone, wastenote, wastemissing, wastepick */
+    else if (!strncmp(which, "waste", 5)) {            /* Afval: wasteics, wastecity, wasteown, wastefile, wastenone, wastenote, wastemissing, wastepick, wastebins */
         extern void settings_waste_sim_tab(int);
         extern void settings_waste_sim_picker(void);
         extern void settings_waste_sim_demo_list(void);
@@ -1026,7 +1026,8 @@ void screen_settings_sim_modal(const char * which) {
         if (!strcmp(v, "load")) { extern int waste_prov_parse(const char *); extern void waste_prov_test_busy(int); waste_prov_parse(""); waste_prov_test_busy(1); }
         g_dim_blocks[DB_WASTE].visible = strcmp(v, "missing") != 0;
         open_waste_modal(NULL);
-        if (!strcmp(v, "note") || !strcmp(v, "missing")) settings_waste_sim_tab(1);
+        if (!strcmp(v, "note") || !strcmp(v, "missing")) settings_waste_sim_tab(2);
+        if (!strncmp(v, "bins", 4)) settings_waste_sim_tab(1);      /* wastebins; SIM_WASTE_LONG=1 for the long names */
         if (!strcmp(v, "pick") || !strcmp(v, "pickother")) settings_waste_sim_picker();
         if (!strcmp(v, "pickother")) { extern void settings_waste_sim_filter(int); settings_waste_sim_filter(3); }
     }

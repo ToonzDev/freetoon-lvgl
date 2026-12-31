@@ -1494,7 +1494,13 @@
   - a new kind in the calendar (Kerstbomen in January) starts on, so nothing is missed;
   - a client Toon that shows the dates of its main Toon follows the choice there.
 - **Also in the ToonStore app** (user, 2026-12-30): the same choice in the app `wastecollection` for the original screen (github.com/ToonSoftwareCollective/wastecollection, QML), with its own settings screen, a new version and its line in ToonRepo.xml. Not looked at yet; there is no local clone.
-- **Status**: open, both parts (FreeToon and the ToonStore app).
+- **Built in FreeToon** (2026-12-31): tab "Mijn bakken" in the Afval window, with every kind of the calendar, its icon, its next date and a switch.
+  - The whole calendar is kept in `wastecollection.c`; `waste_state` is made from it with only the kinds that are on (`waste_kinds.c`), so no screen needed a change. A switch works at once, without fetching again.
+  - Stored: the names that are off (`waste_hidden` in toonui.cfg). A client Toon without an address of its own shows a line that the choice is made on the main Toon.
+  - The four places now go to the kinds that come first, not to the first four in the file: with five or more kinds one could be missing until the others had gone by.
+  - A fetch that gives no dates to come no longer empties the screens, and after a failed fetch the days that went by drop out.
+  - Tests: `tests/waste_kinds_test.c`, `tests/waste_calendar_test.c` (`make test-waste`, now also part of `make test`), formstest.
+- **Status**: FreeToon built, for 1.0.54. Open: the ToonStore app.
 
 ### 174. Matter Bridge: the marketplace app installs the bridge itself
 - **Reported** (2026-12-30, .16 with ReToon): app installed, tile placed, "Matter Bridge niet gevonden". The app was only the screen; the bridge came from the ToonStore app, which cannot be installed on ReToon. A forum user has the ToonStore bridge and sees "Matter Bridge staat uit": version 0.2.1 stops by itself (their log not seen).

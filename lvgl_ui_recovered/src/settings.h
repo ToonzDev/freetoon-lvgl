@@ -677,6 +677,10 @@ typedef struct {
      * source (SOLAR_SRC_* in energy.h). 0 = all count, as before. The source is still read; it is only left out of the
      * sum (energy_solar_w(), solar_rrd.c). Appended at the end. */
     int  solar_off;
+
+    /* Settings > Apps > Waste, tab "Mijn bakken": the kinds of waste that are not shown, by their name in the calendar,
+     * separated by '|' (waste_kinds.h). A kind that is not in here is shown, so a new one is never missed. */
+    char waste_hidden[256];
 } settings_t;
 
 #define FORECAST_AUTO   0

@@ -678,11 +678,14 @@ Een lange link plak je makkelijker op je telefoon of pc: scan de QR-code, of ope
 
 ### Afval
 
-**Instellingen → Apps → Afval** heeft twee tabbladen.
+**Instellingen → Apps → Afval** heeft drie tabbladen.
 - **Afvalkalender:** kies met **Wijzigen** je afvalverwerker en vul in wat hij vraagt, meestal je postcode en huisnummer. Staat hij er niet bij, gebruik dan de link van je eigen kalender (.ics).
+- **Mijn bakken:** alle soorten afval uit je eigen kalender, met een schakelaar. Zet uit wat je niet hebt, bijvoorbeeld papier als je geen papierbak hebt. Die bak zie je dan nergens meer: niet op het dimscherm, de tegel Afval, het hoofdscherm, het scherm Afval en de webpagina. Alles staat eerst aan; ook iets nieuws in je kalender, zoals kerstbomen in januari, staat vanzelf aan. Haalt een tweede Toon de ophaaldagen van je hoofd-Toon, dan kies je je bakken op de hoofd-Toon.
 - **Meldingen ophaaldag:** wanneer de bak op het dimscherm staat. Kies **Nooit**, **Altijd** of **Dagen vooraf** (1 tot 7), en vanaf hoe laat. Het venster laat meteen zien wat dat betekent, bijvoorbeeld "Zichtbaar van zaterdag 18:00 tot dinsdag 18:00, voor een ophaaldag op dinsdag".
 
 ![Afvalkalender](handleiding/30-inst-afval.png)
+
+![Mijn bakken](handleiding/30-inst-afval-bakken.png)
 
 ![Meldingen ophaaldag](handleiding/30-inst-afval-meldingen.png)
 
@@ -877,7 +880,7 @@ Het tandwiel rechtsboven opent **Instellingen**. Links staan vijf groepen, recht
 
 | Tegel | Groep | Wat je er instelt | Zie |
 |---|---|---|---|
-| **Afval** | Apps | Afvalverwerker, ophaaldag op het dimscherm | [12](#afval) |
+| **Afval** | Apps | Afvalverwerker, welke bakken je hebt, ophaaldag op het dimscherm | [12](#afval) |
 | **Agenda** | Apps | Agenda's via een link of uit Home Assistant, herinneringen | [12](#agenda) |
 | **Animaties** | Weergave | Feestelijke effecten | [12](#animaties) |
 | **Camera's** | Smart home | Tot vier camera's, met een beeld op de tegel | [8](#cameras) |

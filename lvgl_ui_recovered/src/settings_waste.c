@@ -1,12 +1,14 @@
 /*
- * settings_waste.c - Settings window "Afval" (Waste): two tabs, "Afvalkalender" (where the pickup days come from) and
- * "Meldingen ophaaldag" (when the dim screen shows the next pickup). Built on ui_form (STYLEGUIDE section 9, "Afval").
+ * settings_waste.c - Settings window "Afval" (Waste): three tabs, "Afvalkalender" (where the pickup days come from),
+ * "Mijn bakken" (which kinds of waste are shown) and "Meldingen ophaaldag" (when the dim screen shows the next pickup). Built on ui_form (STYLEGUIDE section 9, "Afval").
  *
  * Tab Afvalkalender: a card with the chosen waste collector and a "Wijzigen" button that opens a chooser (search, filters,
  * the list of waste_providers.c, and a card for an own iCal / ICS link); under it only the fields that collector asks for
  * (postcode and house number, a calendar number with the steps to find it, place and street, or its own explanation).
  * "Opslaan" at the bottom right stores them and wakes the fetcher. A QR code to the web page /afval sits next to the
  * long inputs (a calendar number, an own link).
+ * Tab Mijn bakken: every kind of waste in this Toon's calendar with its icon and a switch (waste_kinds.h). Off = not shown
+ * anywhere, at once.
  * Tab Meldingen ophaaldag: Nooit / Altijd / Dagen vooraf, the days, and the hour the window starts and ends. These work
  * at once. Nooit is settings.show_dim_waste = 0, so there is no new setting.
  * The status at the top right (like the Update screen) shows "Ophalen...", "Bijgewerkt vandaag 13:42" or a failure.
@@ -20,7 +22,9 @@
 #include "calendar.h"
 #include "layout.h"
 #include "wastecollection.h"
+#include "waste_kinds.h"
 #include "waste_providers.h"
+#include "wasteicon.h"
 #include "update_view.h"
 #include "ui_form.h"
 #include "ui_style.h"
@@ -47,6 +51,7 @@ SW_STATIC lv_obj_t * w_card = NULL, * w_msg = NULL;
 SW_STATIC lv_obj_t * w_ta_zip = NULL, * w_ta_nr = NULL, * w_ta_icsid = NULL, * w_ta_street = NULL, * w_ta_city = NULL, * w_ta_ics = NULL;
 SW_STATIC lv_obj_t * w_ch_mode = NULL, * w_ch_days = NULL, * w_roller = NULL, * w_note = NULL;
 static lv_obj_t * w_hour_box = NULL;
+static int w_kinds_gen = -1;                   /* the calendar that tab Mijn bakken was built from */
 
 /* what is chosen but not saved yet, and what was typed (kept while the chooser is open) */
 static char w_sel[8];                          /* plugin id; "0" = an own iCal / ICS link */
@@ -86,6 +91,7 @@ static void status_refresh(void) {
     }
 }
 static void rebuild_tab1(void);
+static void build_bins(void);
 static void pick_fill(void);
 static lv_obj_t * p_list_ref(void);
 static lv_obj_t * p_status = NULL;
@@ -96,6 +102,7 @@ static void status_tick(lv_timer_t * t) {
         if (waste_prov_count() == 0 && waste_prov_busy()) ui_page_status_set(p_status, tr("Lijst laden...", "Loading the list..."), THEME_TEXT_DIM, 1);
         else ui_page_status_set(p_status, "", THEME_TEXT_DIM, 0);
     }
+    if (w_kinds_gen != waste_kinds_gen()) build_bins();        /* the calendar came in while the window is open */
     if (waste_prov_poll()) {                                   /* the list arrived: show it where it is open */
         rebuild_tab1();
         if (p_list_ref()) pick_fill();
@@ -460,6 +467,88 @@ static void open_picker(lv_event_t * e) {
     pick_fill();
 }
 
+/* ---- Tab Mijn bakken ---- */
+
+#define BIN_ROW_H 56
+#define BIN_ICON  48
+static waste_kind_row_t w_kinds[WASTE_KINDS_MAX];
+SW_STATIC lv_obj_t * w_bin_sw[WASTE_KINDS_MAX];
+static int w_kinds_n = 0;
+
+static void bin_look(int i) {                                  /* a bin that is off is greyed, its switch is not */
+    lv_obj_t * row = lv_obj_get_parent(w_bin_sw[i]);
+    lv_opa_t o = lv_obj_has_state(w_bin_sw[i], LV_STATE_CHECKED) ? LV_OPA_COVER : LV_OPA_40;
+    for (uint32_t k = 0; k < lv_obj_get_child_cnt(row); k++)
+        if (lv_obj_get_child(row, k) != w_bin_sw[i]) lv_obj_set_style_opa(lv_obj_get_child(row, k), o, 0);
+}
+
+static void on_bin(lv_event_t * e) {
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i < 0 || i >= w_kinds_n) return;
+    waste_kind_set(w_kinds[i].label, lv_obj_has_state(w_bin_sw[i], LV_STATE_CHECKED));   /* saved when the window closes */
+    bin_look(i);
+}
+
+static void bin_row(ui_form_t * f, int i) {
+    int x, w;
+    lv_obj_t * p = ui_form_custom(f, 1, BIN_ROW_H, &x, &w);
+    lv_obj_t * row = lv_obj_create(p);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, SX(w), SY(BIN_ROW_H));
+    lv_obj_align(row, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t * ic = wasteicon_create(row, SY(BIN_ICON));
+    wasteicon_set(ic, w_kinds[i].label, SY(BIN_ICON), 255);
+    lv_obj_align(ic, LV_ALIGN_LEFT_MID, 0, 0);
+    const int tx = BIN_ICON + 12, tw = w - tx - 80;
+    char fit[60], when[48], sub[80];
+    ui_text_fit(SF(18), SX(tw), w_kinds[i].label, fit, sizeof fit);
+    waste_when_text(w_kinds[i].date, when, sizeof when);
+    snprintf(sub, sizeof sub, tr("Volgende: %s", "Next: %s"), when);
+    for (int k = 0; k < 2; k++) {
+        lv_obj_t * l = lv_label_create(row);
+        lv_obj_set_style_text_color(l, lv_color_hex(k ? THEME_TEXT_DIM : THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_font(l, k ? SF(14) : SF(18), 0);
+        lv_label_set_text(l, k ? sub : fit);
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, SX(tx), k ? SY(12) : -SY(10));
+    }
+    lv_obj_t * sw = w_bin_sw[i] = lv_switch_create(row);
+    if (waste_kind_on(w_kinds[i].label)) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_add_event_cb(sw, on_bin, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
+    bin_look(i);
+}
+
+static void build_bins(void) {
+    lv_obj_t * page = g_w_tabs.page[1];
+    if (!page) return;
+    lv_obj_clean(page);
+    w_kinds_gen = waste_kinds_gen();
+    w_kinds_n = waste_kinds(w_kinds, WASTE_KINDS_MAX);
+    memset(w_bin_sw, 0, sizeof w_bin_sw);
+    /* ten bins fit; a calendar with more (rare) makes this page scroll */
+    if (w_kinds_n > 10) lv_obj_add_flag(page, LV_OBJ_FLAG_SCROLLABLE); else lv_obj_clear_flag(page, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(page, LV_DIR_VER);
+
+    ui_form_t f = ui_form_begin(page, 0, 0, g_w_W);
+    ui_form_t g = ui_form_group_begin(&f, 1, tr("WELKE BAKKEN HEB JE?", "WHICH BINS DO YOU HAVE?"));
+    if (w_kinds_n) {
+        ui_form_note(&g, tr("Een bak die je uitzet, zie je nergens meer op de Toon. Komt er iets nieuws in je kalender, dan staat dat vanzelf aan.",
+                            "A bin you switch off is not shown anywhere on the Toon. Something new in your calendar is on by itself."));
+        ui_form_cols(&g, 2);
+        for (int i = 0; i < w_kinds_n; i++) bin_row(&g, i);
+        ui_form_cols(&g, 1);
+    } else if (settings.client_mode && !waste_has_source()) {
+        ui_form_note(&g, tr("Deze Toon krijgt de ophaaldagen van je hoofd-Toon. Kies daar welke bakken je hebt.",
+                            "This Toon gets the pickup days from your main Toon. Choose there which bins you have."));
+    } else {
+        ui_form_note(&g, tr("Er zijn nog geen ophaaldagen. Vul eerst je gegevens in bij Afvalkalender; daarna staan je bakken hier.",
+                            "There are no pickup days yet. Fill in your details at Waste calendar first; your bins are listed here after that."));
+    }
+    ui_form_group_end(&g);
+    ui_form_end(&f);
+}
+
 /* ---- Tab Meldingen ophaaldag ---- */
 
 static int dim_block_on(void) { return g_dim_blocks[DB_WASTE].visible; }
@@ -524,7 +613,7 @@ static void on_hour(lv_event_t * e) {
     note_refresh();
 }
 
-static void build_tab2(lv_obj_t * page, int W) {
+static void build_alerts(lv_obj_t * page, int W) {
     ui_form_t f = ui_form_begin(page, 0, 0, W);
     ui_form_t g = ui_form_group_begin(&f, 1, tr("MELDINGEN OPHAALDAG", "PICKUP ALERTS"));
     if (!dim_block_on()) {
@@ -574,12 +663,13 @@ void open_waste_modal(lv_event_t * e) {
     snprintf(w_sel, sizeof w_sel, "%s", settings.waste_plugin[0] ? settings.waste_plugin : "33");
     load_typed_from_settings();
 
-    static const char * names[2];
-    names[0] = tr("Afvalkalender", "Waste calendar"); names[1] = tr("Meldingen ophaaldag", "Pickup alerts");
+    static const char * names[3];
+    names[0] = tr("Afvalkalender", "Waste calendar"); names[1] = tr("Mijn bakken", "My bins"); names[2] = tr("Meldingen ophaaldag", "Pickup alerts");
     w_card = w_msg = w_ch_mode = w_ch_days = w_roller = w_note = NULL;
-    ui_tabs_create(&g_w_tabs, p, 4, 70, W, DESIGN_VER - 70 - UI_TABS_OVER - 16, names, 2);   /* + the window's bottom room: no scrolling (as Scherm) */
+    ui_tabs_create(&g_w_tabs, p, 4, 70, W, DESIGN_VER - 70 - UI_TABS_OVER - 16, names, 3);   /* + the window's bottom room: no scrolling (as Scherm) */
     rebuild_tab1();
-    build_tab2(g_w_tabs.page[1], W);
+    build_bins();
+    build_alerts(g_w_tabs.page[2], W);
 
     status_refresh();
     if (w_timer) lv_timer_del(w_timer);
@@ -600,6 +690,7 @@ lv_obj_t * settings_waste_sim_obj(int which) {
     }
     return NULL;
 }
+lv_obj_t * settings_waste_sim_bin(int i) { return i >= 0 && i < w_kinds_n ? w_bin_sw[i] : NULL; }
 void settings_waste_sim_tab(int i) { ui_tabs_select(&g_w_tabs, i); }
 void settings_waste_sim_apply(void) { on_apply(NULL); }
 void settings_waste_sim_picker(void) { open_picker(NULL); }

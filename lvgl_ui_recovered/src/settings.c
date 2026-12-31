@@ -355,6 +355,8 @@ void settings_load(void) {
             snprintf(settings.waste_street, sizeof settings.waste_street, "%s", v);
         else if (strcmp(k, "waste_city")        == 0)
             snprintf(settings.waste_city, sizeof settings.waste_city, "%s", v);
+        else if (strcmp(k, "waste_hidden")      == 0)
+            snprintf(settings.waste_hidden, sizeof settings.waste_hidden, "%s", v);
         else if (strcmp(k, "show_dim_weather")  == 0) settings.show_dim_weather  = iv;
         else if (strcmp(k, "weather_location_id") == 0) settings.weather_location_id = iv;
         else if (strcmp(k, "forecast_mode")     == 0) settings.forecast_mode       = iv;
@@ -1106,7 +1108,7 @@ static void sanitize_all_strings(void) {
     char * fields[] = {
         settings.waste_postcode, settings.waste_housenr, settings.waste_ics_url,
         settings.waste_plugin, settings.waste_icsid, settings.waste_street,
-        settings.waste_city, settings.vnc_pass, settings.weather_location,
+        settings.waste_city, settings.waste_hidden, settings.vnc_pass, settings.weather_location,
         settings.weather_lat, settings.weather_lon,
         settings.ot_bridge_mode, settings.otgw_host, settings.otgw_user,
         settings.otgw_pass, settings.mqtt_host, settings.mqtt_user,
@@ -1250,6 +1252,7 @@ static void settings_write_file(void) {
     fprintf(f, "waste_icsid=%s\n",         settings.waste_icsid);
     fprintf(f, "waste_street=%s\n",        settings.waste_street);
     fprintf(f, "waste_city=%s\n",          settings.waste_city);
+    fprintf(f, "waste_hidden=%s\n",        settings.waste_hidden);
     fprintf(f, "vnc_enabled=%d\n",       settings.vnc_enabled);
     fprintf(f, "vnc_pass=%s\n",          settings.vnc_pass);
     fprintf(f, "weather_location=%s\n",    settings.weather_location);

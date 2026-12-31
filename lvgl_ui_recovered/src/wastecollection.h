@@ -47,6 +47,17 @@ typedef struct {
     volatile long last_ok_epoch;
 } waste_fetch_status_t;
 extern waste_fetch_status_t waste_fetch_status;
+/* The kinds of waste in this Toon's own calendar and which of them are shown (settings.waste_hidden, waste_kinds.h).
+ * waste_state only ever holds the kinds that are on, so no screen has to know about this. */
+struct waste_kind_row;
+int  waste_kinds(struct waste_kind_row * out, int max);   /* all kinds, also those that are off; 0 without a calendar */
+int  waste_kind_on(const char * name);
+void waste_kind_set(const char * name, int on);           /* works at once; the caller saves the settings */
+int  waste_kinds_gen(void);                               /* goes up when a calendar came in (or went) */
+#ifdef SIM
+void waste_sim_calendar(const waste_event_t * ev, int n);
+#endif
+
 /* 1 when there is something to fetch for (postcode, calendar number, street or an iCal link). */
 int waste_has_source(void);
 
