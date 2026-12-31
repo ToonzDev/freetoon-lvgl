@@ -1,0 +1,458 @@
+/* wallpaper.c - see wallpaper.h. */
+#include "wallpaper.h"
+#include "bgjob.h"
+#include "data_dir.h"
+#include "display.h"
+#include "minijson.h"
+#include "settings.h"
+#include <dirent.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#define WALL_URL   "https://raw.githubusercontent.com/ToonzDev/freetoon-integrations/main/wallpapers"
+#define WALL_CURL  "/usr/bin/curl -fsS --connect-timeout 8 "
+#define RETRY_S    600              /* a stored choice whose photo could not be fetched (no internet at the start) */
+#ifdef TOON1
+#define WALL_SIZE  "800x480"
+#else
+#define WALL_SIZE  "1024x600"
+#endif
+
+/* How light the photo stays: the light parts at most CAP (0..255), at most PCT of its light. Dark, normal, light. */
+static const int CAP[3] = { 50, 80, 120 }, PCT[3] = { 55, 80, 100 };
+
+int wallpaper_id_ok(const char * id) {
+    size_t n = strlen(id);
+    if (n > 31) return 0;
+    for (; *id; id++)
+        if (!((*id >= 'a' && *id <= 'z') || (*id >= '0' && *id <= '9') || *id == '-')) return 0;
+    return 1;
+}
+
+/* ---- files ---- */
+
+static const char * base_url(void) {
+#ifdef SIM
+    const char * u = getenv("TOONUI_WALL_URL");      /* file:///...; a simulator never goes to the internet by itself */
+    return u && *u ? u : "file:///nowhere";
+#else
+    return WALL_URL;
+#endif
+}
+
+static void wall_dir(char * out, size_t n) {
+    const char * d = getenv("TOONUI_DATA_DIR");
+    snprintf(out, n, "%s/freetoon_wall", d && *d ? d : data_dir_default());
+}
+
+static void photo_path(const char * id, char * out, size_t n) {
+    char d[200];
+    wall_dir(d, sizeof d);
+    snprintf(out, n, "%s/%s.jpg", d, id);
+}
+
+static void tmp_path(const char * name, char * out, size_t n) {
+#ifdef SIM
+    snprintf(out, n, "/tmp/toonui_wall_%d_%s", (int)getpid(), name);
+#else
+    snprintf(out, n, "/var/volatile/tmp/toonui_wall_%s", name);
+#endif
+}
+
+static int file_there(const char * p) {
+    struct stat st;
+    return stat(p, &st) == 0 && st.st_size > 0;
+}
+
+/* Into /mnt/data, whole or not at all. */
+static int copy_file(const char * from, const char * to) {
+    char tmp[300], buf[4096], dir[200];
+    size_t k;
+    wall_dir(dir, sizeof dir);
+    char cmd[240];
+    snprintf(cmd, sizeof cmd, "mkdir -p '%s'", dir);                 /* mkdir() itself would be a new import (abi-baseline) */
+    bg_system(cmd);
+    snprintf(tmp, sizeof tmp, "%s.new", to);
+    FILE * a = fopen(from, "rb"), * b = a ? fopen(tmp, "wb") : NULL;
+    int ok = b != NULL;
+    while (ok && (k = fread(buf, 1, sizeof buf, a)) > 0) ok = fwrite(buf, 1, k, b) == k;
+    if (a) { if (ferror(a)) ok = 0; fclose(a); }
+    if (b && fclose(b) != 0) ok = 0;
+    if (ok) ok = rename(tmp, to) == 0;
+    if (!ok) unlink(tmp);
+    return ok ? 0 : -1;
+}
+
+/* Only the photo in use stays on the Toon, and the own one. */
+static void drop_others(const char * keep) {
+    char dir[200], p[500], k[40];
+    wall_dir(dir, sizeof dir);
+    snprintf(k, sizeof k, "%s.jpg", keep);
+    DIR * d = opendir(dir);
+    struct dirent * e;
+    if (!d) return;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.' || !strcmp(e->d_name, k) || !strcmp(e->d_name, WALL_OWN ".jpg")) continue;
+        snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+        unlink(p);
+    }
+    closedir(d);
+}
+
+/* ---- the photo on the dim screen ---- */
+
+static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
+static struct {                     /* under g_mtx */
+    int busy, done, ok;             /* a job runs; its result waits for the UI thread */
+    char id[32];                    /* what it makes */
+    int light;
+    unsigned own_ver;
+    cam_pic_t pic;
+    unsigned own_now;               /* version of the own photo */
+    int ask_own;                    /* the web page stored one: 1 choose it, 2 it is gone */
+} g_job;
+
+/* UI thread only */
+static cam_pic_t    g_pic;
+static lv_img_dsc_t g_dsc;
+static unsigned     g_have_own;
+static void      (* g_changed)(void);
+static char         g_have[32], g_want[32], g_name[40];
+static int          g_have_light, g_pending, g_state;
+static time_t       g_retry;
+
+static int fetch_photo(const char * id, const char * to) {
+    char cmd[600];
+    snprintf(cmd, sizeof cmd, WALL_CURL "--max-time 60 -o '%s' '%s/" WALL_SIZE "/%s.jpg'", to, base_url(), id);
+    if (bg_system(cmd) == 0 && file_there(to)) return 0;
+    unlink(to);
+    return -1;
+}
+
+static void * job(void * arg) {
+    (void)arg;
+    char id[32], path[300], tmp[120];
+    cam_pic_t p = { 0 };
+    pthread_mutex_lock(&g_mtx);
+    snprintf(id, sizeof id, "%s", g_job.id);
+    int light = g_job.light;
+    pthread_mutex_unlock(&g_mtx);
+    bg_thread_begin(BG_PRIO_USER);
+    photo_path(id, path, sizeof path);
+    int ok = file_there(path) && cam_pic_load_wall(path, DISP_HOR, DISP_VER, CAP[light], PCT[light], &p) == 0;
+    if (!ok && strcmp(id, WALL_OWN) != 0) {
+        tmp_path("photo.jpg", tmp, sizeof tmp);
+        ok = fetch_photo(id, tmp) == 0 && cam_pic_load_wall(tmp, DISP_HOR, DISP_VER, CAP[light], PCT[light], &p) == 0;
+        if (ok && copy_file(tmp, path) != 0)
+            fprintf(stderr, "[wall] %s: shown, but not stored in /mnt/data\n", id);
+        unlink(tmp);
+    }
+    fprintf(stderr, "[wall] %s: %s\n", id, ok ? "ready" : "no photo");
+    pthread_mutex_lock(&g_mtx);
+    g_job.pic = p;
+    g_job.ok = ok;
+    g_job.done = 1;
+    pthread_mutex_unlock(&g_mtx);
+    return NULL;
+}
+
+static void take_away(void) {
+    lv_color_t * old = g_pic.px;
+    memset(&g_pic, 0, sizeof g_pic);
+    g_have[0] = 0;
+    if (g_changed) g_changed();                      /* off the screen first */
+    free(old);
+}
+
+static void store(const char * id) {
+    if (strcmp(settings.dim_wall, id) == 0) return;
+    snprintf(settings.dim_wall, sizeof settings.dim_wall, "%s", id);
+    snprintf(settings.dim_wall_name, sizeof settings.dim_wall_name, "%s", id[0] ? g_name : "");
+    settings_sanitize_str(settings.dim_wall_name);
+    settings_save();
+}
+
+static int light_now(void) { int l = settings.dim_wall_light; return l < 0 || l > 2 ? 1 : l; }
+
+void wallpaper_poll(void) {
+    cam_pic_t p = { 0 };
+    int done = 0, ok = 0, light = 0, ask;
+    unsigned own = 0, own_now;
+    char id[32] = "";
+    pthread_mutex_lock(&g_mtx);
+    if (g_job.done) {
+        done = 1; ok = g_job.ok; p = g_job.pic; light = g_job.light; own = g_job.own_ver;
+        snprintf(id, sizeof id, "%s", g_job.id);
+        memset(&g_job.pic, 0, sizeof g_job.pic);
+        g_job.done = g_job.busy = 0;
+    }
+    int busy = g_job.busy;
+    ask = g_job.ask_own; g_job.ask_own = 0;
+    own_now = g_job.own_now;
+    pthread_mutex_unlock(&g_mtx);
+
+    if (done) {
+        const char * want = wallpaper_shown_id();
+        if (strcmp(id, want) != 0) free(p.px);                       /* another choice was made meanwhile */
+        else if (ok) {
+            take_away();
+            g_pic = p;
+            memset(&g_dsc, 0, sizeof g_dsc);
+            g_dsc.header.cf = LV_IMG_CF_TRUE_COLOR;
+            g_dsc.header.w = (uint32_t)p.w;
+            g_dsc.header.h = (uint32_t)p.h;
+            g_dsc.data_size = (uint32_t)(p.w * p.h) * sizeof(lv_color_t);
+            g_dsc.data = (const uint8_t *)p.px;
+            snprintf(g_have, sizeof g_have, "%s", id);
+            g_have_light = light;
+            g_have_own = own;
+            g_retry = 0;
+            if (g_changed) g_changed();
+            if (g_pending) { g_pending = 0; g_state = WALL_IDLE; store(id); drop_others(id); }
+        } else {
+            if (g_pending) { g_pending = 0; g_state = WALL_FAILED; } /* the stored one stays */
+            else g_retry = time(NULL) + RETRY_S;
+        }
+    }
+    if (ask == 1) { wallpaper_choose(WALL_OWN, ""); return; }        /* that polls again: one job at a time */
+    if (ask == 2 && !strcmp(wallpaper_shown_id(), WALL_OWN)) { wallpaper_choose("", ""); return; }
+
+    const char * want = wallpaper_shown_id();
+    if (!want[0]) { if (g_pic.px) take_away(); return; }
+    int have = g_pic.px && !strcmp(g_have, want) && g_have_light == light_now() && (strcmp(want, WALL_OWN) || g_have_own == own_now);
+    if (have || busy) {
+        if (have && g_pending) { g_pending = 0; g_state = WALL_IDLE; store(want); drop_others(want); }
+        return;
+    }
+    time_t now = time(NULL);
+    if (!g_pending && g_retry && now < g_retry && g_retry - now <= RETRY_S) return;
+    pthread_t t;
+    pthread_mutex_lock(&g_mtx);
+    g_job.busy = 1;
+    g_job.done = 0;
+    snprintf(g_job.id, sizeof g_job.id, "%s", want);
+    g_job.light = light_now();
+    g_job.own_ver = own_now;
+    pthread_mutex_unlock(&g_mtx);
+    if (pthread_create(&t, NULL, job, NULL) == 0) pthread_detach(t);
+    else { pthread_mutex_lock(&g_mtx); g_job.busy = 0; pthread_mutex_unlock(&g_mtx); }
+}
+
+const lv_img_dsc_t * wallpaper_img(void) { return g_pic.px ? &g_dsc : NULL; }
+void wallpaper_on_change(void (*fn)(void)) { g_changed = fn; }
+int wallpaper_state(void) { return g_pending ? WALL_BUSY : g_state; }
+const char * wallpaper_shown_id(void) { return g_pending ? g_want : settings.dim_wall; }
+
+void wallpaper_choose(const char * id, const char * name) {
+    if (!wallpaper_id_ok(id)) return;
+    snprintf(g_name, sizeof g_name, "%s", name);
+    g_state = WALL_IDLE;
+    g_retry = 0;
+    if (!id[0] || !strcmp(id, settings.dim_wall)) {                  /* nothing to fetch */
+        g_pending = 0;
+        store(id);
+        if (!id[0]) drop_others("");
+    } else {
+        snprintf(g_want, sizeof g_want, "%s", id);
+        g_pending = 1;
+    }
+    wallpaper_poll();
+}
+
+static void on_tick(lv_timer_t * t) {
+    static int n;
+    (void)t;
+    if (n < 10) n++; else wallpaper_poll();          /* the start is busy enough */
+}
+void wallpaper_start(void) { lv_timer_create(on_tick, 1000, NULL); }
+
+/* ---- the own photo ---- */
+
+int wallpaper_own_path(char * out, size_t n) {
+    char p[300];
+    photo_path(WALL_OWN, p, sizeof p);
+    if (out) snprintf(out, n, "%s", p);
+    return file_there(p);
+}
+
+static void own_changed(int ask) {
+    pthread_mutex_lock(&g_mtx);
+    g_job.own_now++;
+    g_job.ask_own = ask;
+    pthread_mutex_unlock(&g_mtx);
+}
+
+int wallpaper_own_save(const char * tmp) {
+    char path[300];
+    cam_pic_t p;
+    int rc = cam_pic_load(tmp, 64, 48, &p) == 0 ? 0 : -1;            /* can the Toon read it? */
+    free(p.px);
+    photo_path(WALL_OWN, path, sizeof path);
+    if (rc == 0 && copy_file(tmp, path) != 0) rc = -2;
+    unlink(tmp);
+    if (rc == 0) own_changed(1);
+    return rc;
+}
+
+void wallpaper_own_delete(void) {
+    char path[300];
+    photo_path(WALL_OWN, path, sizeof path);
+    unlink(path);
+    own_changed(2);
+}
+
+unsigned wallpaper_own_ver(void) {
+    pthread_mutex_lock(&g_mtx);
+    unsigned v = g_job.own_now;
+    pthread_mutex_unlock(&g_mtx);
+    return v;
+}
+
+/* ---- the gallery ---- */
+
+typedef struct { wall_photo_t p[WALL_MAX]; int n; cam_pic_t own; int ok; } gal_t;
+static struct { gal_t * now; unsigned gen; int busy, w, h, radius; uint32_t bg; } g_gal;  /* under g_mtx; `now` is set once it is complete */
+
+static void gal_free(gal_t * g) {
+    if (!g) return;
+    for (int i = 0; i < g->n; i++) free(g->p[i].thumb.px);
+    free(g->own.px);
+    free(g);
+}
+
+/* A preview: as light as the photo is, with round corners. */
+static void gal_thumb(const char * path, cam_pic_t * out) {
+    if (cam_pic_load_wall(path, g_gal.w, g_gal.h, 255, 100, out) == 0) cam_pic_round(out, g_gal.radius, g_gal.bg, g_gal.bg, 0, 1);
+}
+
+static int gal_list(gal_t * g, const char * json) {
+    char path[32];
+    for (int i = 0; i < WALL_MAX; i++) {
+        wall_photo_t * p = &g->p[g->n];
+        snprintf(path, sizeof path, "photos[%d]", i);
+        const char * e = mj_find(json, path, NULL);
+        if (!e) break;
+        memset(p, 0, sizeof *p);
+        if (!mj_str(e, "id", p->id, sizeof p->id) || !p->id[0] || !wallpaper_id_ok(p->id) || !strcmp(p->id, WALL_OWN)) continue;
+        if (!mj_str(e, "nl", p->nl, sizeof p->nl)) snprintf(p->nl, sizeof p->nl, "%s", p->id);
+        if (!mj_str(e, "en", p->en, sizeof p->en)) snprintf(p->en, sizeof p->en, "%s", p->nl);
+        g->n++;
+    }
+    return g->n;
+}
+
+static char * read_text(const char * path, size_t max) {
+    FILE * f = fopen(path, "rb");
+    char * b = f ? malloc(max) : NULL;
+    if (b) b[fread(b, 1, max - 1, f)] = 0;
+    if (f) fclose(f);
+    return b;
+}
+
+static void * gal_job(void * arg) {
+    unsigned gen = (unsigned)(uintptr_t)arg;
+    char tmp[120], own[300];
+    gal_t * g = calloc(1, sizeof *g);
+    bg_thread_begin(BG_PRIO_USER);
+    if (g) {
+        if (wallpaper_own_path(own, sizeof own)) gal_thumb(own, &g->own);
+        char cmd[400];
+        tmp_path("list.json", tmp, sizeof tmp);
+        snprintf(cmd, sizeof cmd, WALL_CURL "--max-time 20 -o '%s' '%s/index.json'", tmp, base_url());
+        char * json = bg_system(cmd) == 0 ? read_text(tmp, 16384) : NULL;
+        unlink(tmp);
+        if (json) g->ok = gal_list(g, json) > 0;
+        free(json);
+    }
+    if (g && g->ok) {
+        /* all previews with one curl: one connection, so one TLS handshake (1 to 2 s on a Toon 1) */
+        size_t cap = 512 + (size_t)g->n * 420, o;
+        char * cmd = malloc(cap);
+        if (cmd) {
+            o = (size_t)snprintf(cmd, cap, WALL_CURL "--max-time 60");
+            for (int i = 0; i < g->n; i++) {
+                char name[48];
+                snprintf(name, sizeof name, "t%d.jpg", i);
+                tmp_path(name, tmp, sizeof tmp);
+                o += (size_t)snprintf(cmd + o, cap - o, " -o '%s' '%s/thumb/%s.jpg'", tmp, base_url(), g->p[i].id);
+                if (o >= cap) { cmd[0] = 0; break; }
+            }
+            if (cmd[0] && bg_system(cmd) != 0) fprintf(stderr, "[wall] not all previews could be fetched\n");
+            free(cmd);
+        }
+        for (int i = 0; i < g->n; i++) {
+            char name[48];
+            snprintf(name, sizeof name, "t%d.jpg", i);
+            tmp_path(name, tmp, sizeof tmp);
+            gal_thumb(tmp, &g->p[i].thumb);
+            unlink(tmp);
+        }
+    }
+    fprintf(stderr, "[wall] gallery: %d photos\n", g ? g->n : 0);
+    pthread_mutex_lock(&g_mtx);
+    if (gen == g_gal.gen) { g_gal.now = g; g_gal.busy = 0; g = NULL; }
+    pthread_mutex_unlock(&g_mtx);
+    gal_free(g);                                                     /* the window was closed meanwhile */
+    return NULL;
+}
+
+void wallpaper_gallery_open(int thumb_w, int thumb_h, int radius, uint32_t bg) {
+    wallpaper_gallery_close();
+    pthread_mutex_lock(&g_mtx);
+    g_gal.w = thumb_w;
+    g_gal.h = thumb_h;
+    g_gal.radius = radius;
+    g_gal.bg = bg;
+    g_gal.busy = 1;
+    unsigned gen = g_gal.gen;
+    pthread_mutex_unlock(&g_mtx);
+    pthread_t t;
+    if (pthread_create(&t, NULL, gal_job, (void *)(uintptr_t)gen) == 0) pthread_detach(t);
+    else { pthread_mutex_lock(&g_mtx); g_gal.busy = 0; pthread_mutex_unlock(&g_mtx); }
+}
+
+static gal_t * gal_now(void) {
+    pthread_mutex_lock(&g_mtx);
+    gal_t * g = g_gal.now;
+    pthread_mutex_unlock(&g_mtx);
+    return g;
+}
+
+int wallpaper_gallery_state(void) {
+    pthread_mutex_lock(&g_mtx);
+    int s = g_gal.busy ? WALL_BUSY : g_gal.now && g_gal.now->ok ? WALL_IDLE : WALL_FAILED;
+    pthread_mutex_unlock(&g_mtx);
+    return s;
+}
+
+int wallpaper_gallery_count(void) { gal_t * g = gal_now(); return g ? g->n : 0; }
+const wall_photo_t * wallpaper_gallery_get(int i) { gal_t * g = gal_now(); return g && i >= 0 && i < g->n ? &g->p[i] : NULL; }
+const cam_pic_t * wallpaper_gallery_own(void) {
+    static const cam_pic_t none;
+    gal_t * g = gal_now();
+    return g ? &g->own : &none;
+}
+
+void wallpaper_gallery_own_again(void) {
+    gal_t * g = gal_now();
+    char p[300];
+    if (!g) return;
+    free(g->own.px);
+    memset(&g->own, 0, sizeof g->own);
+    if (wallpaper_own_path(p, sizeof p)) gal_thumb(p, &g->own);
+}
+
+void wallpaper_gallery_close(void) {
+    pthread_mutex_lock(&g_mtx);
+    gal_t * g = g_gal.now;
+    g_gal.now = NULL;
+    g_gal.gen++;
+    g_gal.busy = 0;
+    pthread_mutex_unlock(&g_mtx);
+    gal_free(g);
+}

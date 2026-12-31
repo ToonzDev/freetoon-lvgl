@@ -464,6 +464,7 @@ static void open_add_modal(lv_event_t * e) {
     lv_obj_add_event_cb(b_close, on_chooser_close, LV_EVENT_CLICKED, NULL);
     lv_obj_t * cl = lv_label_create(b_close);
     lv_label_set_text(cl, LV_SYMBOL_CLOSE);
+    lv_obj_set_style_text_color(cl, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(cl, SF(16), 0);
     lv_obj_center(cl);
 
@@ -513,6 +514,9 @@ static void open_add_modal(lv_event_t * e) {
         lv_label_set_text(bl, dim_block_name(i));
         lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
         lv_obj_set_style_text_font(bl, SF(15), 0);
+        lv_obj_set_style_text_align(bl, LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_long_mode(bl, LV_LABEL_LONG_WRAP);        /* "Thermostat (round)" on a Toon 1: two lines */
+        lv_obj_set_width(bl, SX(152));
         lv_obj_center(bl);
     }
 

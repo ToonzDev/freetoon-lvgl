@@ -456,6 +456,7 @@ These are meant for a browser, not for scripts:
 | `/` | the web remote |
 | `/maand`, `/maand?m=2026-11` | the monthly report, a page to read and print (`month_report.c`); Dutch or English as the Toon |
 | `/ha`, `/homey`, `/client`, `/agenda`, `/postnl`, `/solar`, `/schema`, `/telegram` | setting pages; their forms post back to the same path, and only from the same origin |
+| `/foto` | the own photo for behind the dim screen: the browser cuts it to the size of the screen and sends it to `POST /api/dimphoto` (body: a JPEG of at most 2 MB; answers `{"ok":true}` or `{"ok":false,"error":"..."}`; only from the same origin). `GET /api/dimphoto` gives that photo back (404: there is none) |
 | `/logs` | log viewer |
 | `/log?file=...` | raw log: `toonui.log`, `toonui.log.1`, `ui_launcher.log`, or `integration-<id>.log` for a marketplace app |
 | `/diag` | diagnostics page |

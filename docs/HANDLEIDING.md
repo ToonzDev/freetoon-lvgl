@@ -212,6 +212,22 @@ Met **Instellingen → Weergave → Dim indeling** stel je het dimscherm net als
 
 ![Eigen dimscherm](handleiding/04-dimscherm-grid.png)
 
+### Een foto achter het dimscherm
+
+Zet een foto achter de klok: walvissen, het noorderlicht, de aarde vanuit de ruimte, of een foto van jezelf. Standaard staat er geen foto.
+
+![Dimscherm met een foto](handleiding/31-dimscherm-foto.jpg)
+
+1. Open **Instellingen → Weergave → Scherm**, tabblad **Dimscherm**, en tik bij **Foto achter het dimscherm** op **Wijzigen**.
+2. Tik op een foto. De Toon haalt hem op en zet hem meteen klaar. De foto's komen van NASA en NOAA en zijn vrij te gebruiken.
+3. Vind je de foto te licht of te donker? Kies bij **Helderheid van de foto** Donker, Normaal of Licht. De Toon maakt elke foto donkerder, zodat je de klok goed kunt lezen.
+
+**Je eigen foto:** tik op **Eigen foto...** en scan de QR-code met je telefoon, of open `http://<toon>:10081/foto` op je computer. Kies een foto, versleep hem of maak hem groter tot hij goed staat, en tik op **Naar de Toon sturen**. De foto gaat rechtstreeks naar je Toon en blijft daar. Met **Verwijderen** op dezelfde pagina haal je hem weer weg.
+
+De foto staat alleen achter het dimscherm, niet achter het hoofdscherm. Staat het scherm bij Slapen of Weg helemaal uit, dan zie je ook geen foto. Met **Ook op dimscherm** (Kleurthema) schijnt de foto door de gekleurde vlakken heen.
+
+![Achtergrond kiezen](handleiding/30-inst-achtergrond.jpg)
+
 ### Scherm en dimmen instellen (Instellingen → Weergave → Scherm)
 
 Het venster heeft vijf tabbladen.
@@ -238,6 +254,7 @@ Het venster heeft vijf tabbladen.
 - **Dunne letters:** een dunnere letter voor de klok en de temperatuur.
 - **Getallen in het midden:** de cijfers van de klok en de temperatuur staan precies in het midden. Staat dit uit, dan blijft de dubbele punt of de komma in het midden.
 - **Nachttemperatuur in voorspelling**, bijvoorbeeld "22°/12°".
+- **Foto achter het dimscherm** en **Helderheid van de foto:** zie [Een foto achter het dimscherm](#een-foto-achter-het-dimscherm).
 
 ![Scherm, tabblad Dimscherm](handleiding/30-inst-scherm-dimscherm.png)
 
@@ -831,6 +848,10 @@ Zet stekkers en lampen op vaste tijden aan of uit. Dit is hetzelfde schema als *
 
 Dezelfde keuzes als **Instellingen → Telegram** op de Toon: het bot-token, welke meldingen de bot stuurt, chats goedkeuren of weigeren, en een testmelding. Het token wordt nooit teruggestuurd: je ziet alleen het begin en de laatste vier tekens.
 
+#### `/foto`: je eigen foto achter het dimscherm
+
+Kies een foto op je telefoon of computer, schuif hem goed en stuur hem naar de Toon. Zie [Een foto achter het dimscherm](#een-foto-achter-het-dimscherm).
+
 #### `/logs`: logboeken en hulp bij problemen
 
 - **Logbestanden:** `toonui.log` (en de vorige, `toonui.log.1`), `ui_launcher.log`, `x11vnc.log` en de logs van je apps. Elk met **Bekijken** en **Download**.
@@ -899,7 +920,7 @@ Het tandwiel rechtsboven opent **Instellingen**. Links staan vijf groepen, recht
 | **Nieuwslezer** | Apps | Nieuwsticker en RSS-feeds | [12](#nieuws) |
 | **Philips Hue** | Smart home | Bridge koppelen, lampen bekijken | [schermafdruk](handleiding/30-inst-philips-hue.png) |
 | **Pincode** | Systeem | Een pincode van 4-6 cijfers voor instellingen, voorkeurstemperaturen, + en − en het programma | [schermafdruk](handleiding/30-inst-pincode.png) |
-| **Scherm** | Weergave | Kleurthema, taal, Klok Studio, dimmen, helderheid, scherm uit, verbruiksbalken | [4](#scherm-en-dimmen-instellen-instellingen--weergave--scherm) |
+| **Scherm** | Weergave | Kleurthema, taal, Klok Studio, dimmen, helderheid, foto achter het dimscherm, scherm uit, verbruiksbalken | [4](#scherm-en-dimmen-instellen-instellingen--weergave--scherm) |
 | **Schoonmaken** | Weergave | Het scherm 30 seconden op slot om het schoon te vegen | [schermafdruk](handleiding/30-inst-schoonmaken.png) |
 | **Stekkers**, **Ventilatie** | Smart home | HomeWizard-stekkers, Itho en Homey | [9](#9-energie-water-en-zon-koppelen) |
 | **Stijl en systeem** | Systeem | Tegel-stijl, Oude Toon-stijl of de originele Toon, keuzescherm bij het opstarten | [1](#terug-naar-de-originele-eneco-interface) |

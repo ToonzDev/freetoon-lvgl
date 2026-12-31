@@ -60,6 +60,7 @@ int main(void) {
     mk("/mnt/data/toonui_inbox.txt", 0);
     mk("/mnt/data/freetoon_hist/elec_flow.fth", 0);
     mk("/mnt/data/tsc/app.cfg", 0);
+    mk("/mnt/data/freetoon_wall/own.jpg", 0);
     mk("/mnt/data/toonui", 0);                       /* programs: not in it */
     mk("/mnt/data/toonui.prev", 0);
     mk("/mnt/data/wastefetch", 0);
@@ -79,12 +80,13 @@ int main(void) {
     CHECK(has(l, "mnt/data/toonui_prices.dat") && has(l, "mnt/data/wastedates.ics") && has(l, "mnt/data/integrations-catalog.ids"));
     CHECK(has(l, "mnt/data/ui_choice") && has(l, "mnt/data/toonui_inbox.txt"));
     CHECK(has(l, "mnt/data/freetoon_hist") && has(l, "mnt/data/tsc"));
+    CHECK(has(l, "mnt/data/freetoon_wall"));
     CHECK(has(l, "mnt/data/toon-os/config") && has(l, "mnt/data/system"));
     CHECK(has(l, "mnt/data/qmf/config") && has(l, "mnt/data/qmf/var"));
     CHECK(!strstr(l, "mnt/data/toonui\n") && !strstr(l, "toonui.prev") && !strstr(l, "wastefetch"));
     CHECK(!strstr(l, "rootfs.squashfs") && !strstr(l, "switch_to_freetoon.log") && !strstr(l, "qmf/log"));
     CHECK(!strstr(l, "/mnt/data") && l[0] != '/');   /* relative, for tar -C / */
-    CHECK(n == 16);                                  /* 8 data files, 4 named ones, 4 of ReToon */
+    CHECK(n == 17);                                  /* 8 data files, 5 named ones, 4 of ReToon */
 
     list(0, l, sizeof l, &n);                        /* Eneco: hcb_rrd and the qmf config, not ReToon's */
     CHECK(has(l, "mnt/data/qmf/config") && has(l, "mnt/data/qmf/var/hcb_rrd"));

@@ -1,0 +1,45 @@
+#ifndef TOON_WALLPAPER_H
+#define TOON_WALLPAPER_H
+/* wallpaper.h - the photo behind the dim screen (#165).
+ *
+ * The choice is settings.dim_wall: "" none, "own" the user's own photo (sent from the web page /foto), else the id of a
+ * photo in the gallery (freetoon-integrations/wallpapers). One background job at a time fetches the photo when it is not on
+ * the Toon yet, decodes and darkens it; the UI thread takes the result with wallpaper_poll(). A new choice is only stored
+ * once its photo is there, so a failed download leaves the old one in place. */
+#include "lvgl/lvgl.h"
+#include "cam_pic.h"
+#include <stddef.h>
+
+#define WALL_OWN     "own"
+#define WALL_MAX     40             /* photos in the gallery */
+#define WALL_OWN_MAX (2 * 1024 * 1024)   /* bytes of an own photo; the web page sends about 150 KB */
+
+/* A name that may go into a path or an address: "", or a-z, 0-9 and '-', at most 31. */
+int wallpaper_id_ok(const char * id);
+
+/* ---- UI thread ---- */
+void wallpaper_poll(void);          /* every second or so: starts what is needed, takes what is ready */
+const lv_img_dsc_t * wallpaper_img(void);   /* the photo, as large as the screen; NULL = none */
+void wallpaper_on_change(void (*fn)(void));  /* called when wallpaper_img() changes, before the old pixels are freed */
+void wallpaper_choose(const char * id, const char * name);   /* "", "own" or an id: see above; name: for the settings window */
+void wallpaper_start(void);         /* once: polls every second, from 10 s after the start */
+enum { WALL_IDLE = 0, WALL_BUSY, WALL_FAILED };
+int  wallpaper_state(void);         /* of the last wallpaper_choose() */
+const char * wallpaper_shown_id(void);      /* the choice being fetched, else the stored one */
+
+/* ---- the gallery (the window of settings_wallpaper.c) ---- */
+typedef struct { char id[32], nl[40], en[40]; cam_pic_t thumb; } wall_photo_t;   /* thumb.px NULL: no preview */
+void wallpaper_gallery_open(int thumb_w, int thumb_h, int radius, uint32_t bg);   /* fetch the list and the previews (px) */
+int  wallpaper_gallery_state(void);                       /* WALL_BUSY; WALL_IDLE: it is there; WALL_FAILED */
+int  wallpaper_gallery_count(void);                       /* 0 while busy */
+const wall_photo_t * wallpaper_gallery_get(int i);
+const cam_pic_t * wallpaper_gallery_own(void);            /* the preview of the own photo; px NULL: there is none */
+void wallpaper_gallery_own_again(void);                   /* read it again, after a new one; takes it off the screen first */
+void wallpaper_gallery_close(void);                       /* free the previews; take them off the screen first */
+
+/* ---- the own photo (any thread) ---- */
+int  wallpaper_own_path(char * out, size_t n);            /* 1 when there is one */
+int  wallpaper_own_save(const char * tmp);                /* a JPEG file, removed afterwards. 0 ok and chosen, -1 not a photo the Toon can read, -2 not stored */
+void wallpaper_own_delete(void);
+unsigned wallpaper_own_ver(void);                         /* goes up with every new own photo and when it is removed */
+#endif

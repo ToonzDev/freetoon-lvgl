@@ -16,7 +16,23 @@ void cam_pic_fit(int sw, int sh, int w, int h, int * ow, int * oh, int * cx, int
     else              { *ow = (int)(a / sh); if (*ow < 1) *ow = 1; }
 }
 
-typedef struct { FILE * f; uint8_t * rgb; int w, h; } dev_t_;
+typedef struct { FILE * f; uint8_t * rgb; int w, h; int light, dither; } dev_t_;   /* light: 256 = as it is */
+
+/* One pixel of the result, 0..255 per colour. */
+static inline void put(const dev_t_ * d, cam_pic_t * o, int x, int y, int r, int g, int b) {
+    if (d->light != 256) { r = r * d->light >> 8; g = g * d->light >> 8; b = b * d->light >> 8; }
+#if LV_COLOR_DEPTH == 16
+    if (d->dither) {                                 /* 5, 6 and 5 bits stay: spread what is cut off over the pixels around */
+        static const uint8_t M[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+        int m = M[y & 3][x & 3];
+        r += m >> 1; g += m >> 2; b += m >> 1;
+        if (r > 255) r = 255;
+        if (g > 255) g = 255;
+        if (b > 255) b = 255;
+    }
+#endif
+    o->px[y * o->w + x] = lv_color_make((uint8_t)r, (uint8_t)g, (uint8_t)b);
+}
 
 static size_t jin(JDEC * jd, uint8_t * buf, size_t n) {
     dev_t_ * d = jd->device;
@@ -48,7 +64,7 @@ static void shrink(const dev_t_ * d, int cx, int cy, int cw, int ch, cam_pic_t *
                 for (int i = x0; i < x1; i++, s += 3) { c[0] += s[0]; c[1] += s[1]; c[2] += s[2]; }
             }
             int n = (y1 - y0) * (x1 - x0);
-            o->px[y * o->w + x] = lv_color_make(c[0] / n, c[1] / n, c[2] / n);
+            put(d, o, x, y, c[0] / n, c[1] / n, c[2] / n);
         }
     }
 }
@@ -70,14 +86,38 @@ static void smooth(const dev_t_ * d, int cx, int cy, int cw, int ch, cam_pic_t *
                 int t = ra[xa + i] * (256 - wx) + ra[xb + i] * wx, u = rb[xa + i] * (256 - wx) + rb[xb + i] * wx;
                 c[i] = (t * (256 - wy) + u * wy + 32768) >> 16;
             }
-            o->px[y * o->w + x] = lv_color_make(c[0], c[1], c[2]);
+            put(d, o, x, y, c[0], c[1], c[2]);
         }
     }
 }
 
-int cam_pic_load(const char * path, int w, int h, cam_pic_t * out) {
+/* The part of a sw x sh picture that fills w x h, whatever it cuts off. */
+static void cover(int sw, int sh, int w, int h, int * cx, int * cy, int * cw, int * ch) {
+    long a = (long)sw * h, b = (long)sh * w;
+    *cw = a > b ? (int)(b / h) : sw;
+    *ch = a > b ? sh : (int)(a / w);
+    if (*cw < 1) *cw = 1;
+    if (*ch < 1) *ch = 1;
+    *cx = (sw - *cw) / 2;
+    *cy = (sh - *ch) / 2;
+}
+
+/* How much light may stay (of 256) so that all but the lightest 5 % of the shown part is no lighter than cap. */
+static int light_for(const dev_t_ * d, int cx, int cy, int cw, int ch, int cap, int max_pct) {
+    int hist[256] = { 0 }, n = 0, over = 0, v = 255, most = max_pct * 256 / 100;
+    for (int y = cy; y < cy + ch; y += 4) {
+        const uint8_t * s = d->rgb + ((size_t)y * d->w + cx) * 3;
+        for (int x = 0; x < cw; x += 4, s += 12) { hist[(s[0] * 77 + s[1] * 150 + s[2] * 29) >> 8]++; n++; }
+    }
+    while (v > 0 && (over += hist[v]) <= n / 20) v--;
+    int l = v > 0 ? cap * 256 / v : most;
+    return l > most ? most : l;
+}
+
+static int load(const char * path, int w, int h, int wall, int cap, int max_pct, cam_pic_t * out) {
     JDEC jd;
     dev_t_ d = { 0 };
+    d.light = 256;
     int rc = -1, ow, oh, cx, cy, cw, ch, s = 0;
     memset(out, 0, sizeof *out);
     if (w < 8 || h < 8) return -1;
@@ -86,13 +126,19 @@ int cam_pic_load(const char * path, int w, int h, cam_pic_t * out) {
     if (!d.f) { free(work); return -1; }
     if (jd_prepare(&jd, jin, work, 4096, &d) != JDR_OK || jd.width < 8 || jd.height < 8) goto done;
     /* the decoder can halve the picture up to three times, which saves most of the work: as far as it stays large enough */
-    cam_pic_fit(jd.width, jd.height, w, h, &ow, &oh, &cx, &cy, &cw, &ch);
+    ow = w; oh = h;
+    if (wall) cover(jd.width, jd.height, w, h, &cx, &cy, &cw, &ch);
+    else      cam_pic_fit(jd.width, jd.height, w, h, &ow, &oh, &cx, &cy, &cw, &ch);
     while (s < 3 && (cw >> (s + 1)) >= ow && (ch >> (s + 1)) >= oh) s++;
     d.w = jd.width >> s;
     d.h = jd.height >> s;
     d.rgb = calloc((size_t)d.w * d.h, 3);
     if (!d.rgb || jd_decomp(&jd, jout, (uint8_t)s) != JDR_OK) goto done;
-    cam_pic_fit(d.w, d.h, w, h, &ow, &oh, &cx, &cy, &cw, &ch);
+    if (wall) {
+        cover(d.w, d.h, w, h, &cx, &cy, &cw, &ch);
+        d.light = light_for(&d, cx, cy, cw, ch, cap, max_pct);
+        d.dither = 1;
+    } else cam_pic_fit(d.w, d.h, w, h, &ow, &oh, &cx, &cy, &cw, &ch);
     out->px = malloc((size_t)ow * oh * sizeof(lv_color_t));
     if (!out->px) goto done;
     out->w = ow;
@@ -105,6 +151,11 @@ done:
     free(d.rgb);
     free(work);
     return rc;
+}
+
+int cam_pic_load(const char * path, int w, int h, cam_pic_t * out) { return load(path, w, h, 0, 0, 0, out); }
+int cam_pic_load_wall(const char * path, int w, int h, int cap, int max_pct, cam_pic_t * out) {
+    return load(path, w, h, 1, cap, max_pct, out);
 }
 
 static lv_color_t mix(uint32_t a, uint32_t b, int part, int full) {

@@ -2,6 +2,7 @@
  * Toon LVGL UI — boot entry. Initializes LVGL, display, input,
  * starts the BoxTalk client, then hands off to the screen stack.
  */
+#include "wallpaper.h"
 #include "logstamp.h"
 #include "platform.h"
 #include "retoon_bridge.h"
@@ -312,6 +313,7 @@ int main(int argc, char** argv) {
     }
     if (healthcheck_start() != 0)
         fprintf(stderr, "[main] healthcheck_start failed\n");
+    wallpaper_start();
     if (pwa_start() != 0)
         fprintf(stderr, "[main] pwa_start failed\n");
     if (update_check_start() != 0)

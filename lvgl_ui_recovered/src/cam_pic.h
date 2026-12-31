@@ -14,6 +14,11 @@ void cam_pic_fit(int sw, int sh, int w, int h, int * ow, int * oh, int * cx, int
 /* 0 = ok. The caller frees out->px. A progressive JPEG or a damaged file gives -1. */
 int cam_pic_load(const char * path, int w, int h, cam_pic_t * out);
 
+/* The same for the photo behind the dim screen (wallpaper.c): it always fills w x h, and is darkened until the light parts of
+ * the photo are no lighter than `cap` (0..255), with at most `max_pct` of its light left. So a light photo is darkened more
+ * than a dark one and the text on it stays readable. In 16 bit colour (Toon 1) dithered, against stripes in a sky. */
+int cam_pic_load_wall(const char * path, int w, int h, int cap, int max_pct, cam_pic_t * out);
+
 /* Round the corners: outside them the colour of the tile, which goes from `top` to `bottom` over `full` rows, with the
  * picture's first row at row y0. */
 void cam_pic_round(cam_pic_t * p, int radius, uint32_t top, uint32_t bottom, int y0, int full);

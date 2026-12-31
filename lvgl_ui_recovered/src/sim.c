@@ -2563,12 +2563,30 @@ static lv_obj_t * sim_inbox_overlay(void) {
     return s;
 }
 
+/* SIM_DIM_WALL=<id>: with this photo of the gallery (TOONUI_WALL_URL=file:///...) behind it */
+static lv_obj_t * sim_dim_create(void) {
+    extern void wallpaper_choose(const char * id, const char * name);
+    extern void wallpaper_poll(void);
+    extern int wallpaper_state(void);
+    if (getenv("SIM_DIM_WALL")) {
+        wallpaper_choose(getenv("SIM_DIM_WALL"), "");
+        for (int i = 0; i < 1500 && wallpaper_state() == 1; i++) { usleep(20000); wallpaper_poll(); }
+    }
+    return screen_dim_create();
+}
+static lv_obj_t * sim_win_wallpaper(void) {
+    extern void open_wallpaper_modal(void (*closed)(void));
+    lv_obj_t * s = screen_settings_create();
+    open_wallpaper_modal(NULL);
+    sim_win_scroll();
+    return s;
+}
 static const sim_screen_t SCREENS[] = {
     { "wxicons",       sim_wxicons_create,                0,         NULL },
     { "wxblocks",      sim_wxblocks_create,               0,         NULL },
     { "home",          screen_home_create,                0,         NULL },
     { "home_stock",    screen_home_stock_create,          0,         NULL },
-    { "dim",           screen_dim_create,                 0,         NULL },
+    { "dim",           sim_dim_create,                    0,         NULL },
     { "thermostat",    screen_thermostat_create,          0,         NULL },
     { "boiler",        screen_boiler_create,              SCR_OWNED, NULL },
     { "vacation",      screen_vacation_create,            SCR_OWNED, NULL },
@@ -2633,6 +2651,7 @@ static const sim_screen_t SCREENS[] = {
     { "win_homey",        sim_win_open_homey,              SCR_WINDOW, NULL },
     { "win_hue",          sim_win_open_hue,                SCR_WINDOW, NULL },
     { "win_display",      sim_win_open_display_modal,      SCR_WINDOW, NULL },
+    { "win_wallpaper",    sim_win_wallpaper,               SCR_WINDOW, NULL },
     { "win_vnc",          sim_win_open_vnc_modal,          SCR_WINDOW, NULL },
     { "win_restart",      sim_win_open_restart_confirm,    SCR_WINDOW, NULL },
     { "win_restart_change", sim_win_open_restart_after_change, SCR_WINDOW, NULL },
@@ -4121,8 +4140,9 @@ static void fo_walk(lv_obj_t * o, lv_obj_t * body, int * outside, int * overlap,
     if (fo_hidden(o)) return;
     lv_area_t a;
     lv_obj_get_coords(o, &a);
-    /* a block (group card): room under its lowest control, as above its heading */
-    if (o != body && o->class_p == &lv_obj_class && lv_obj_get_child_cnt(o) > 1 &&
+    /* a block (group card): room under its lowest control, as above its heading. Not a photo with its name under it. */
+    extern lv_obj_t * settings_wallpaper_sim_obj(int which);
+    if (o != body && lv_obj_get_parent(o) != settings_wallpaper_sim_obj(0) && o->class_p == &lv_obj_class && lv_obj_get_child_cnt(o) > 1 &&
         !(lv_obj_get_child_cnt(o) == 2 && lv_obj_check_type(lv_obj_get_child(o, 1), &lv_switch_class)) &&   /* not a switch row */
         wt_same(lv_obj_get_style_bg_color(o, LV_PART_MAIN), THEME_ROW_BG) &&
         lv_obj_get_style_bg_opa(o, LV_PART_MAIN) == LV_OPA_COVER) {
@@ -6722,7 +6742,9 @@ static lv_obj_t * ct_top_x(int * pages) {              /* the X of the topmost p
     int n = 0;
     lv_obj_t * L = lv_layer_top();
     for (uint32_t i = 0; i < lv_obj_get_child_cnt(L); i++) {
-        lv_obj_t * x = ct_find_x(lv_obj_get_child(L, i));
+        lv_obj_t * p = lv_obj_get_child(L, i), * x = ct_find_x(p), * c = lv_obj_get_child(p, -1), * cx;
+        /* a popup inside the page (Dim layout > Add tile) covers it: then its X is the one to tap */
+        if (x && c && lv_obj_get_width(c) >= DISP_HOR && lv_obj_get_height(c) >= DISP_VER && (cx = ct_find_x(c)) != NULL) x = cx;
         if (x) { n++; top = x; }
     }
     if (pages) *pages = n;
@@ -7733,6 +7755,199 @@ static void cm_tap(int k) {                           /* a tap in the middle of 
     lv_area_t a; lv_obj_get_coords(screen_home_sim_camera(k), &a);
     sim_tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2); pump(60);
 }
+/* ---- the photo behind the dim screen (#165): scripts/dim_photo_test.sh makes the gallery ---- */
+#include "wallpaper.h"
+#include <sys/socket.h>
+extern lv_obj_t * settings_wallpaper_sim_obj(int which);
+extern lv_obj_t * settings_display_sim_wall(int which);
+extern lv_obj_t * screen_dim_sim_wall(void);
+extern int pwa_sim_connect(void);
+extern const char * settings_wallpaper_name(void);
+extern void settings_display_sim_tab(int i);
+static int wp_n, wp_fail;
+static void wp_check(int ok, const char * what) {
+    wp_n++;
+    if (!ok) wp_fail++;
+    if (!ok || getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[dim-photo] %s %s\n", ok ? "ok  " : "FAIL", what);
+}
+static void wp_shot(const char * dir, const char * n) { if (dir) { char p[300]; snprintf(p, sizeof p, "%s/%s.ppm", dir, n); dump_ppm(p); } }
+static void wp_live(int ms) { for (int t = 0; t < ms; t += 20) { usleep(20000); wallpaper_poll(); pump(4); } }
+static int wp_until(int (*done)(void), int ms) {      /* the jobs run on the real clock */
+    for (int t = 0; t < ms; t += 20) { if (done()) { pump(40); return 1; } wp_live(20); }
+    return 0;
+}
+static int wp_gal_done(void)   { return wallpaper_gallery_state() != WALL_BUSY; }
+static int wp_photo_done(void) { return wallpaper_state() != WALL_BUSY; }
+static int wp_there(void)      { return wallpaper_img() != NULL; }
+static int wp_gone(void)       { return wallpaper_img() == NULL; }
+static lv_obj_t * wp_cell(int i) { return settings_wallpaper_sim_obj(10 + i); }
+static int wp_marked(int i) { return wp_cell(i) && !lv_obj_has_flag(lv_obj_get_child(wp_cell(i), -1), LV_OBJ_FLAG_HIDDEN); }
+static int wp_file(const char * n) { char p[300]; snprintf(p, sizeof p, "%s/freetoon_wall/%s", getenv("TOONUI_DATA_DIR"), n); return access(p, R_OK) == 0; }
+static long wp_light(void) {                          /* the mean light of the photo on the dim screen, 0..255 */
+    const lv_img_dsc_t * d = wallpaper_img();
+    if (!d) return -1;
+    const lv_color_t * p = (const lv_color_t *)d->data;
+    long s = 0, n = (long)d->header.w * d->header.h;
+    for (long i = 0; i < n; i++) s += lv_color_brightness(p[i]);
+    return s / n;
+}
+static size_t wp_read(const char * name, char ** out) {
+    char p[300]; snprintf(p, sizeof p, "%s/%s", getenv("SIM_WALL_PICS") ? getenv("SIM_WALL_PICS") : ".", name);
+    FILE * f = fopen(p, "rb");
+    size_t n = 0;
+    *out = calloc(1, 3 << 20);
+    if (f) { n = fread(*out, 1, 3 << 20, f); fclose(f); }
+    return n;
+}
+/* One request to the web server's code, without its port. The answer in `ans`. */
+static void wp_http(const char * head, const char * body, size_t len, long say, char * ans, size_t n) {
+    char h[400];
+    int fd = pwa_sim_connect();
+    size_t got = 0; ssize_t k;
+    int hn = snprintf(h, sizeof h, "%s HTTP/1.1\r\nHost: toon:10081\r\nContent-Length: %ld\r\n\r\n", head, say);
+    ans[0] = 0;
+    if (send(fd, h, (size_t)hn, MSG_NOSIGNAL) != hn) { close(fd); return; }
+    for (size_t o = 0; o < len; o += (size_t)k) { k = send(fd, body + o, len - o, MSG_NOSIGNAL); if (k <= 0) break; }
+    shutdown(fd, SHUT_WR);
+    while (got < n - 1 && (k = recv(fd, ans + got, n - 1 - got, 0)) > 0) got += (size_t)k;
+    ans[got] = 0;
+    close(fd);
+}
+
+static int sim_dimphototest(const char * dir) {
+    static char ans[70000];
+    char * jpg, * big;
+    signal(SIGPIPE, SIG_IGN);
+    settings.pwa_login_enabled = 0;
+    settings.dim_wall[0] = settings.dim_wall_name[0] = 0;
+    settings.dim_wall_light = 1;
+    ui_init(); pump(40);
+    wp_check(!wallpaper_img() && !strcmp(settings_wallpaper_name(), tr("Geen", "None")), "at first there is no photo");
+    wp_check(wallpaper_id_ok("aarde-maan") && !wallpaper_id_ok("../x") && !wallpaper_id_ok("a b") && !wallpaper_id_ok("A") &&
+             !wallpaper_id_ok("a.jpg") && !wallpaper_id_ok("a'b") && !wallpaper_id_ok("abcdefghijklmnopqrstuvwxyz-012345"), "names that may go into a path");
+
+    /* ---- Scherm > Dimscherm, and the window without internet ---- */
+    fo_open(open_display_modal);
+    settings_display_sim_tab(2); pump(20);
+    fo_layout("display, dim screen, no photo");
+    wp_check(settings_display_sim_wall(0) && fo_off(lv_obj_get_parent(settings_display_sim_wall(1))), "no photo: its brightness is greyed");
+    wp_shot(dir, "scherm_geen");
+    { extern void settings_wallpaper_sim_shown(void); extern void open_wallpaper_modal(void (*)(void)); open_wallpaper_modal(settings_wallpaper_sim_shown); }
+    wp_check(wallpaper_gallery_state() == WALL_BUSY, "the window fetches the previews");
+    wp_check(wp_cell(1) && !wp_cell(2), "meanwhile: Geen and Eigen foto are there");
+    wp_check(wp_until(wp_gal_done, 20000) && wallpaper_gallery_state() == WALL_FAILED, "no internet: that is noticed");
+    pump(60);
+    fo_layout("wallpaper, no internet");
+    wp_shot(dir, "venster_geen_internet");
+    wp_check(fo_find_text(cur_modal, tr("Opnieuw", "Again")) && wp_marked(0) && !wp_marked(1), "a button Opnieuw; Geen is the choice");
+
+    /* ---- the gallery ---- */
+    setenv("TOONUI_WALL_URL", getenv("SIM_WALL_GALLERY") ? getenv("SIM_WALL_GALLERY") : "file:///none", 1);
+    lv_obj_t * again = wt_find_label(cur_modal, tr("Opnieuw", "Again"));
+    if (again) lv_event_send(lv_obj_get_parent(again), LV_EVENT_CLICKED, NULL);
+    pump(10);
+    wp_check(wp_until(wp_gal_done, 30000) && wallpaper_gallery_count() == 3, "Opnieuw: three photos, the one with a bad name is left out");
+    pump(60);
+    fo_layout("wallpaper, gallery");
+    wp_shot(dir, "venster");
+    wp_check(wallpaper_gallery_get(0)->thumb.px && wallpaper_gallery_get(2)->thumb.px, "with previews");
+    lv_event_send(wp_cell(2), LV_EVENT_CLICKED, NULL);
+    wp_check(wallpaper_state() == WALL_BUSY && !settings.dim_wall[0] && wp_marked(2), "a tap: it is fetched, marked at once, not stored yet");
+    wp_check(wp_until(wp_photo_done, 30000) && !strcmp(settings.dim_wall, "tuin") && wp_there(), "there: stored");
+    wp_check(wallpaper_img() && wallpaper_img()->header.w == DISP_HOR && wallpaper_img()->header.h == DISP_VER, "as large as the screen");
+    wp_check(wp_file("tuin.jpg"), "it is kept on the Toon");
+    long normal = wp_light();
+    wp_check(normal > 5 && normal < 80, "darkened");
+
+    lv_event_send(wp_cell(4), LV_EVENT_CLICKED, NULL);
+    wp_check(wp_until(wp_photo_done, 30000) && wallpaper_state() == WALL_FAILED, "a photo that cannot be fetched");
+    pump(60);
+    wp_check(!strcmp(settings.dim_wall, "tuin") && wp_there() && wp_marked(2) && !wp_marked(4), "the previous one stays");
+    lv_event_send(wp_cell(3), LV_EVENT_CLICKED, NULL);
+    lv_event_send(wp_cell(2), LV_EVENT_CLICKED, NULL);
+    wp_live(1500);
+    wp_check(wp_photo_done() && !strcmp(settings.dim_wall, "tuin") && wp_there(), "two taps in a row: the last one counts");
+    lv_event_send(wp_cell(3), LV_EVENT_CLICKED, NULL);
+    wp_check(wp_until(wp_photo_done, 30000) && !strcmp(settings.dim_wall, "kleuren") && wp_file("kleuren.jpg") && !wp_file("tuin.jpg"), "another one: the first is removed from the Toon");
+
+    /* ---- the own photo, over the web ---- */
+    size_t len = wp_read("cam_door.jpg", &jpg);
+    lv_event_send(wp_cell(1), LV_EVENT_CLICKED, NULL); pump(20);
+    wp_check(settings_wallpaper_sim_obj(1) && !strcmp(settings.dim_wall, "kleuren"), "Eigen foto: the popup with the QR code");
+    wp_shot(dir, "eigen_foto");
+    fo_layout("wallpaper, own photo popup");
+    wp_http("POST /api/dimphoto", "<html>", 6, 6, ans, sizeof ans);
+    wp_check(strstr(ans, " 400 ") && strstr(ans, "\"ok\":false") && !wp_file("own.jpg"), "no JPEG: refused");
+    wp_http("POST /api/dimphoto", jpg, 2000, (long)len, ans, sizeof ans);
+    wp_check(strstr(ans, " 400 ") && !wp_file("own.jpg"), "half a photo: refused");
+    big = calloc(1, 16);
+    wp_http("POST /api/dimphoto", big, 16, 5000000, ans, sizeof ans);
+    wp_check(strstr(ans, " 413 ") != NULL, "5 MB: too large");
+    wp_http("POST /api/dimphoto", NULL, 0, 0, ans, sizeof ans);
+    wp_check(strstr(ans, " 411 ") != NULL, "nothing: refused");
+    wp_http("GET /api/dimphoto", NULL, 0, 0, ans, sizeof ans);
+    wp_check(strstr(ans, " 404 ") != NULL, "no own photo yet: 404");
+    wp_http("POST /api/dimphoto HTTP/1.1\r\nOrigin: http://evil.example\r\nX:", jpg, len, (long)len, ans, sizeof ans);
+    wp_check(strstr(ans, " 403 ") && !wp_file("own.jpg"), "from another web page: refused");
+    settings.pwa_login_enabled = 1;
+    snprintf(settings.pwa_login_pass, sizeof settings.pwa_login_pass, "x");
+    wp_http("POST /api/dimphoto", jpg, len, (long)len, ans, sizeof ans);
+    wp_check(strstr(ans, "/login") && !wp_file("own.jpg"), "not logged in: refused");
+    settings.pwa_login_enabled = 0; settings.pwa_login_pass[0] = 0;
+    wp_http("POST /api/dimphoto", jpg, len, (long)len, ans, sizeof ans);
+    wp_check(strstr(ans, "{\"ok\":true}") && wp_file("own.jpg"), "a photo: taken");
+    wp_live(1200);
+    wp_check(wp_until(wp_photo_done, 30000) && !strcmp(settings.dim_wall, "own") && wp_there(), "it is the choice at once");
+    pump(60);
+    wp_check(!settings_wallpaper_sim_obj(1) && wp_marked(1) && wallpaper_gallery_own()->px, "the popup closes, its preview is in the window");
+    fo_layout("wallpaper, own photo");
+    wp_shot(dir, "venster_eigen");
+    wp_http("GET /api/dimphoto", NULL, 0, 0, ans, sizeof ans);
+    wp_check(strstr(ans, "Content-Type: image/jpeg") != NULL, "the page can show it");
+    wp_http("GET /foto", NULL, 0, 0, ans, sizeof ans);
+    wp_check(strstr(ans, " 200 ") && strstr(ans, "</html>") && strstr(ans, "Verwijderen"), "/foto, with an own photo");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/foto.html", dir); FILE * f = fopen(p, "w"); if (f) { char * b = strstr(ans, "\r\n\r\n"); fputs(b ? b + 4 : ans, f); fclose(f); } }
+
+    /* ---- the window under it, brightness ---- */
+    { extern void modal_close(lv_event_t * e); modal_close(NULL); } pump(40);
+    wp_check(settings_display_sim_wall(0) && fo_find_text(settings_display_sim_wall(0), tr("Eigen foto", "Your own photo")) &&
+             !fo_off(lv_obj_get_parent(settings_display_sim_wall(1))), "Scherm shows the choice, its brightness can be set");
+    fo_layout("display, dim screen, own photo");
+    wp_shot(dir, "scherm_eigen");
+    long a = wp_light();
+    lv_obj_t * b = settings_display_sim_wall(1);
+    lv_event_send(lv_obj_get_child(b, 0), LV_EVENT_CLICKED, NULL);
+    wp_live(1500); long dark = wp_light();
+    lv_event_send(lv_obj_get_child(b, 2), LV_EVENT_CLICKED, NULL);
+    wp_live(1500); long light = wp_light();
+    wp_check(settings.dim_wall_light == 2 && dark > 0 && dark < a && a < light, "Donker, Normaal, Licht: really darker and lighter");
+    if (dark >= a || a >= light) fprintf(stderr, "[dim-photo] light %ld %ld %ld\n", dark, a, light);
+    lv_event_send(lv_obj_get_child(b, 1), LV_EVENT_CLICKED, NULL);
+    wp_live(1000);
+
+    /* ---- the dim screen ---- */
+    screen_settings_close_modals(); pump(20);
+    ui_dim_now(); pump(80);
+    lv_obj_t * w = screen_dim_sim_wall();
+    wp_check(w && !lv_obj_has_flag(w, LV_OBJ_FLAG_HIDDEN) && lv_obj_get_index(w) == 0, "the photo is behind the dim screen");
+    for (int t = 0; t < 4; t++) {
+        char n[30];
+        settings.ui_theme = t; settings.dim_theme = 1; settings.home_light_mode = t == 1;
+        lv_event_send(lv_scr_act(), LV_EVENT_SCREEN_LOADED, NULL); pump(60);
+        snprintf(n, sizeof n, "dim_thema%d", t); wp_shot(dir, n);
+    }
+    /* removed on the web page while it is on show */
+    wp_http("POST /foto", "action=delete", 13, 13, ans, sizeof ans);
+    wp_check(strstr(ans, "/foto?gone") && !wp_file("own.jpg"), "removed on the page");
+    wp_check(wp_until(wp_gone, 5000) && !settings.dim_wall[0] && lv_obj_has_flag(w, LV_OBJ_FLAG_HIDDEN), "the dim screen is black again");
+    pump(80);
+    wp_shot(dir, "dim_zonder");
+    free(jpg); free(big);
+    unsetenv("TOONUI_WALL_URL");
+    fprintf(stderr, "[dim-photo] %d checks, %d failed; windows: %d checks, %d failed\n", wp_n, wp_fail, fo_n, fo_fail);
+    return wp_fail || fo_fail ? 1 : 0;
+}
+
 static int sim_cameratest(const char * dir) {
     extern lv_obj_t * settings_camera_sim_obj(int k, int which);
     extern lv_obj_t * cur_modal;
@@ -10308,6 +10523,7 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "dagtest")) return sim_dagtest();
     if (!strcmp(mode, "night-test")) return sim_nighttest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "dial-tile-test")) return sim_dialtest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "dim-photo-test")) return sim_dimphototest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "camera-tile-test")) return sim_cameratest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "update-notice-test")) return sim_updnotice(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "clocktheme-test")) return sim_clocktheme_test();
@@ -11186,7 +11402,7 @@ int main(int argc, char ** argv) {
     create_fn fn = screen_home_create;
     for (int i = 0; i < N_SCREENS; i++)
         if (!strcmp(mode, SCREENS[i].name)) { fn = SCREENS[i].fn; if (SCREENS[i].prep) SCREENS[i].prep(); break; }
-    if (!strcmp(mode, "dimgrid") || !strcmp(mode, "dim")) fn = screen_dim_create;   /* "dimgrid" = old name of "dim" */
+    if (!strcmp(mode, "dimgrid") || !strcmp(mode, "dim")) fn = sim_dim_create;   /* "dimgrid" = old name of "dim" */
     /* Homey as on the Toon (main.c): with enable_homey + homey_host in the
      * cfg (TOONUI_DATA_DIR) and HOMEY_SIM_KEY, e.g. against a local mock. */
     if (settings.enable_homey && settings.homey_host[0]) {

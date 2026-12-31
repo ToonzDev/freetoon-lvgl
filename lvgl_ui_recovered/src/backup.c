@@ -53,7 +53,7 @@ int backup_write_list(FILE * out, const char * root, int retoon) {
     static const char * const MORE[] = {
         "/mnt/data/ui_choice", "/mnt/data/toonui_inbox.txt", "/mnt/data/toonui_telegram_chats.txt",
         "/mnt/data/toonui_app_updates_seen", "/mnt/data/freetoon_hist", "/mnt/data/integrations-data",
-        "/mnt/data/tsc",
+        "/mnt/data/tsc", "/mnt/data/freetoon_wall",
     };
     for (unsigned i = 0; i < sizeof MORE / sizeof MORE[0]; i++) put_if(out, &n, root, MORE[i]);
     if (retoon) {

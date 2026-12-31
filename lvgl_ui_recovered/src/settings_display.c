@@ -747,6 +747,20 @@ static void disp_page_dim(lv_obj_t * pg, int W) {
     ui_form_end(&f);
 }
 
+/* The photo behind the dim screen: the choice opens a window of its own (settings_wallpaper.c). */
+static lv_obj_t * d_wall, * d_wall_light;
+static void wall_show(void) {
+    if (!d_wall) return;
+    ui_form_card_pick_set(d_wall, settings_wallpaper_name(), "", NULL);
+    ui_form_enable(lv_obj_get_parent(d_wall_light), settings.dim_wall[0] != 0);
+}
+static void on_wall_open(lv_event_t * e) { (void)e; open_wallpaper_modal(wall_show); }
+static void on_wall_light(lv_event_t * e) {
+    int i = ui_form_modes_get(lv_event_get_target(e));
+    if (i >= 0 && i <= 2) { settings.dim_wall_light = i; settings_save(); }
+}
+static void on_wall_gone(lv_event_t * e) { if (lv_event_get_target(e) == d_wall) d_wall = d_wall_light = NULL; }
+
 static void disp_page_dimscreen(lv_obj_t * pg, int W) {
     ui_form_t f = ui_form_begin(pg, 0, 0, W);
     ui_form_cols(&f, 2);
@@ -763,6 +777,17 @@ static void disp_page_dimscreen(lv_obj_t * pg, int W) {
     ui_form_toggle(&g2, 1, tr("Nachttemperatuur in voorspelling", "Night temperature in forecast"), settings.dim_fc_min,
                    on_dim_fc_min_change, NULL, 0);
     ui_form_group_end(&g2);
+    ui_form_cols(&f, 1);
+    ui_form_t g3 = ui_form_group_begin(&f, 1, tr("ACHTERGROND", "BACKGROUND"));
+    ui_form_cols(&g3, 2);
+    static const char * ln[3];
+    ln[0] = tr("Donker", "Dark"); ln[1] = tr("Normaal", "Normal"); ln[2] = tr("Licht", "Light");
+    d_wall = ui_form_card_pick(&g3, 1, tr("Foto achter het dimscherm", "Photo behind the dim screen"), settings_wallpaper_name(), "", NULL,
+                               tr("Wijzigen", "Change"), on_wall_open, NULL);
+    lv_obj_add_event_cb(d_wall, on_wall_gone, LV_EVENT_DELETE, NULL);
+    d_wall_light = ui_form_choice(&g3, 1, tr("Helderheid van de foto", "Brightness of the photo"), ln, 3, settings.dim_wall_light, on_wall_light, NULL);
+    wall_show();
+    ui_form_group_end(&g3);
     ui_form_end(&f);
 }
 
@@ -1053,6 +1078,8 @@ lv_obj_t * settings_display_sim_obj(int which) {
     }
     return NULL;
 }
+lv_obj_t * settings_display_sim_wall(int which) { return which ? d_wall_light : d_wall; }
+void settings_wallpaper_sim_shown(void) { wall_show(); }
 void settings_display_sim_tab(int i) { ui_tabs_select(&g_disp_tabs, i); }
 void settings_display_sim_click(int which) {                 /* a tap on a switch */
     lv_obj_t * o = settings_display_sim_obj(which);

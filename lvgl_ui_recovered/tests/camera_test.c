@@ -120,6 +120,38 @@ static void pictures(const char * dir) {
     CHECK(cam_pic_load("../build-test/none.jpg", 316, 178, &t) == -1 && !t.px, "no file: no picture");
 }
 
+/* The photo behind the dim screen (#165): it fills the screen and is dark enough. */
+static void wall(const char * dir) {
+    static const char * pic[] = { "garden", "colours", "door" };
+    static const int size[][2] = { { 1024, 600 }, { 800, 480 }, { 236, 138 }, { 60, 200 } }, cap[] = { 50, 80, 120 }, pct[] = { 55, 80, 100 };
+    char p[300];
+    cam_pic_t t;
+    for (int k = 0; k < 3; k++) for (int s = 0; s < 4; s++) {
+        long before = -1;
+        for (int l = 0; l < 3; l++) {
+            snprintf(p, sizeof p, "%s/cam_%s.jpg", dir, pic[k]);
+            int w = size[s][0], h = size[s][1], over = 0;
+            long sum = 0;
+            CHECK(cam_pic_load_wall(p, w, h, cap[l], pct[l], &t) == 0 && t.w == w && t.h == h, "%s fills %dx%d", pic[k], w, h);
+            if (!t.px) continue;
+            for (int i = 0; i < w * h; i++) {
+                lv_color32_t c = { .full = lv_color_to32(t.px[i]) };
+                int v = (c.ch.red * 77 + c.ch.green * 150 + c.ch.blue * 29) >> 8;
+                sum += v;
+                over += v > cap[l] + 9;                       /* 9: a step of the 16 bit colours */
+            }
+            CHECK(over <= w * h * 7 / 100, "%s %dx%d: at most %d light, %d of %d over it", pic[k], w, h, cap[l], over, w * h);
+            CHECK(sum > before, "%s %dx%d: lighter with every step", pic[k], w, h);
+            before = sum;
+            free(t.px);
+        }
+    }
+    snprintf(p, sizeof p, "%s/cam_colours.jpg", dir);
+    CHECK(cam_pic_load_wall(p, 160, 120, 255, 100, &t) == 0 && near(t.px[24 * 160 + 32], 200, 40, 40) && near(t.px[96 * 160 + 128], 230, 230, 230), "a preview keeps its colours");
+    free(t.px);
+    CHECK(cam_pic_load_wall("../build-test/none.jpg", 1024, 600, 80, 80, &t) == -1 && !t.px, "no file: no photo");
+}
+
 static void which(void) {
     char t[32];
     for (int k = 0; k < CAM_MAX; k++) CHECK(cam_of_tile(cam_tile_type(k)) == k, "tile of camera %d", k + 1);
@@ -139,6 +171,7 @@ static void which(void) {
 int main(int argc, char ** argv) {
     urls(); streams(); fits(); which();
     pictures(argc > 1 ? argv[1] : "../tests/fixtures");
+    wall(argc > 1 ? argv[1] : "../tests/fixtures");
     printf("camera_test: %d checks, %d failed\n", n, bad);
     return bad ? 1 : 0;
 }

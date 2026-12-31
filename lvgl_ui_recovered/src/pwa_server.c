@@ -25,10 +25,12 @@
 #include "notify_ext.h"
 #include "telegram.h"
 #include "backup.h"         /* GET /api/backup */
+#include "wallpaper.h"      /* /foto */
 #include "strutil.h"
 #include "sonos_say.h"
 #include "minijson.h"
 #include "pwa_server.h"
+#include "display.h"       /* the size of the screen, for /foto */
 #include "platform.h"      /* platform_retoon_client_set */
 #include "boxtalk.h"
 #include "thermostat.h"
@@ -3979,6 +3981,126 @@ static int handle_telegram_post(int fd, const char * req, const char * body) {
 }
 
 
+/* ---------------------------------------------------------------- /foto
+ * The user's own photo for behind the dim screen (#165, wallpaper.h). The browser cuts the photo to the size of this Toon's
+ * screen and sends only that, as a JPEG: a 5 MB phone photo, a PNG or a HEIC is no problem then. */
+
+static int handle_foto_get(int fd, const char * msg) {
+    const size_t cap = 9000;
+    char * body = malloc(cap), have[900] = "";
+    if (!body) return send_status(fd, 500, "Internal Server Error", "out of memory");
+    if (wallpaper_own_path(NULL, 0))
+        snprintf(have, sizeof have,
+            "<h2>Je foto op de Toon</h2><img class=\"p\" src=\"/api/dimphoto?%u\" alt=\"Je eigen foto\">"
+            "<form method=\"post\" action=\"/foto\"><input type=\"hidden\" name=\"action\" value=\"delete\">"
+            "<button class=\"btn btn-bad\">Verwijderen</button></form>", (unsigned)time(NULL));
+    int n = snprintf(body, cap,
+        "<!DOCTYPE html><html lang=\"nl\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+        "<title>FreeToon - Foto</title><style>"
+        "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f1a2a;color:#e2e8f0;margin:0;padding:24px;line-height:1.5}"
+        ".card{max-width:720px;margin:0 auto;background:#1e293b;border-radius:12px;padding:24px}"
+        "h1{margin-top:0;font-size:22px;color:#38bdf8}h2{font-size:16px;color:#38bdf8;margin:26px 0 8px}p{color:#94a3b8;font-size:14px}"
+        ".btn{background:#2563eb;color:#fff;border:0;padding:11px 18px;border-radius:6px;font-size:15px;cursor:pointer;margin-top:12px;text-decoration:none;display:inline-block}"
+        ".btn-sec{background:#334155;color:#e2e8f0}.btn-ok{background:#2e6e3a}.btn-bad{background:#7f2a2a}.msg{color:#fbbf24;min-height:1.5em}"
+        "canvas,img.p{width:100%%;border-radius:8px;display:block;background:#000}canvas{touch-action:none;cursor:move}"
+        "input[type=range]{width:100%%;margin-top:14px}#ed{display:none;margin-top:16px}input[type=file]{display:none}"
+        "</style></head><body><div class=\"card\"><h1>Foto achter het dimscherm</h1>"
+        "<p>Kies een foto. Hij gaat rechtstreeks naar je Toon en blijft daar. De Toon maakt hem vanzelf donkerder, zodat je de klok goed kunt lezen.</p>"
+        "<label class=\"btn\">Foto kiezen<input type=\"file\" id=\"f\" accept=\"image/*\"></label>"
+        "<div id=\"ed\"><canvas id=\"c\" width=\"%d\" height=\"%d\"></canvas>"
+        "<p>Versleep de foto om hem te verschuiven. Met de schuif maak je hem groter.</p>"
+        "<input type=\"range\" id=\"z\" min=\"1\" max=\"4\" step=\"0.02\" value=\"1\" aria-label=\"Vergroten\">"
+        "<button class=\"btn btn-ok\" id=\"s\">Naar de Toon sturen</button></div>"
+        "<p class=\"msg\" id=\"m\">%s</p>%s"
+        "<p style=\"margin-top:20px;text-align:center\"><a href=\"/\" class=\"btn btn-sec\">&larr; Terug naar Toon</a></p></div><script>"
+        "const $=i=>document.getElementById(i),c=$('c'),g=c.getContext('2d'),W=c.width,H=c.height;let im=null,px=.5,py=.5,d=null;"
+        "function sz(){const k=Math.max(W/im.naturalWidth,H/im.naturalHeight)*$('z').value;return[W/k,H/k]}"
+        "function draw(){const[w,h]=sz();g.fillStyle='#000';g.fillRect(0,0,W,H);g.imageSmoothingQuality='high';"
+        "g.drawImage(im,(im.naturalWidth-w)*px,(im.naturalHeight-h)*py,w,h,0,0,W,H)}"
+        "$('f').onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();$('m').textContent='';"
+        "i.onload=()=>{im=i;px=py=.5;$('z').value=1;$('ed').style.display='block';draw()};"
+        "i.onerror=()=>{$('m').textContent='Deze foto kan je browser niet lezen. Probeer een andere.'};i.src=URL.createObjectURL(f)};"
+        "$('z').oninput=()=>im&&draw();"
+        "c.onpointerdown=e=>{d=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)};c.onpointerup=c.onpointercancel=()=>{d=null};"
+        "c.onpointermove=e=>{if(!d||!im)return;const[w,h]=sz(),r=c.getBoundingClientRect(),X=im.naturalWidth-w,Y=im.naturalHeight-h,L=v=>Math.min(1,Math.max(0,v));"
+        "if(X>1)px=L(px-(e.clientX-d[0])*w/r.width/X);if(Y>1)py=L(py-(e.clientY-d[1])*h/r.height/Y);d=[e.clientX,e.clientY];draw()};"
+        "$('s').onclick=()=>{const b=$('s'),no=t=>{b.disabled=false;$('m').textContent=t};b.disabled=true;$('m').textContent='Bezig met sturen...';"
+        "c.toBlob(p=>fetch('/api/dimphoto',{method:'POST',headers:{'Content-Type':'image/jpeg'},body:p}).then(r=>r.json())"
+        ".then(j=>{if(j.ok)location.href='/foto?saved';else no(j.error)}).catch(()=>no('Sturen is niet gelukt. Ben je nog ingelogd en is de Toon bereikbaar?')),'image/jpeg',.86)};"
+        "</script></body></html>",
+        DISP_HOR, DISP_VER, msg ? msg : "", have);
+    int rc = n > 0 && (size_t)n < cap ? send_html(fd, 200, "OK", body) : send_status(fd, 500, "Internal Server Error", "page too large");
+    free(body);
+    return rc;
+}
+
+static int handle_foto_post(int fd, const char * req, const char * body) {
+    char action[16] = "";
+    if (!homey_same_origin(req)) return send_status(fd, 403, "Forbidden", "cross-site request refused");
+    form_get(body, "action", action, sizeof action);
+    if (strcmp(action, "delete") != 0) return handle_foto_get(fd, "Onbekende actie.");
+    wallpaper_own_delete();
+    return send_redirect(fd, "/foto?gone", NULL);
+}
+
+/* GET /api/dimphoto: the own photo, for the page above. */
+static int handle_dimphoto_get(int fd) {
+    char p[300], buf[4096], hdr[200];
+    struct stat st;
+    FILE * f = wallpaper_own_path(p, sizeof p) && stat(p, &st) == 0 ? fopen(p, "rb") : NULL;
+    if (!f) return send_status(fd, 404, "Not Found", "no photo");
+    int hn = snprintf(hdr, sizeof hdr, "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: %ld\r\n"
+                      "Cache-Control: no-store\r\nConnection: close\r\n\r\n", (long)st.st_size);
+    int rc = sock_send_all(fd, hdr, hn);
+    for (size_t k; rc >= 0 && (k = fread(buf, 1, sizeof buf, f)) > 0; ) rc = sock_send_all(fd, buf, k);
+    fclose(f);
+    return rc;
+}
+
+/* POST /api/dimphoto: a JPEG as the body, so not a text request: conn_thread() calls this as soon as the headers are in.
+ * `req` holds them and the first `extra` bytes of the photo, at `data`. */
+#define DIMPHOTO_POST "POST /api/dimphoto "
+static int handle_dimphoto_post(int fd, char * req, char * data, size_t extra) {
+    const char * why = NULL;
+    data[-2] = 0;                                    /* the headers are text up to here */
+    if (!auth_gate(fd, "POST", "/api/dimphoto", req)) return 0;
+    if (!homey_same_origin(req)) return send_status(fd, 403, "Forbidden", "cross-site request refused");
+    const char * cl = strcasestr(req, "Content-Length:");
+    long need = cl ? atol(cl + 15) : 0;
+    if (need <= 0) return send_json_response(fd, 411, "{\"ok\":false,\"error\":\"Geen foto ontvangen.\"}");
+    if (need > WALL_OWN_MAX) return send_json_response(fd, 413, "{\"ok\":false,\"error\":\"De foto is te groot (hoogstens 2 MB).\"}");
+    char tmp[80], buf[4096];
+#ifdef SIM
+    snprintf(tmp, sizeof tmp, "/tmp/toonui_dimphoto_%d_%d", (int)getpid(), fd);
+#else
+    snprintf(tmp, sizeof tmp, "/var/volatile/tmp/toonui_dimphoto_%d", fd);
+#endif
+    FILE * f = fopen(tmp, "wb");
+    long have = (long)extra > need ? need : (long)extra;
+    int ok = f && fwrite(data, 1, (size_t)have, f) == (size_t)have;
+    while (ok && have < need) {
+        size_t want = (size_t)(need - have) < sizeof buf ? (size_t)(need - have) : sizeof buf;
+        ssize_t k = recv(fd, buf, want, 0);
+        if (k <= 0) { why = "De foto kwam niet helemaal aan. Probeer het nog eens."; break; }
+        ok = fwrite(buf, 1, (size_t)k, f) == (size_t)k;
+        have += k;
+    }
+    if (f && fclose(f) != 0) ok = 0;
+    if (!ok) why = "Er is te weinig ruimte op de Toon.";
+    if (why) unlink(tmp);
+    else {
+        int rc = wallpaper_own_save(tmp);
+        if (rc == -1) why = "Dit is geen foto die de Toon kan lezen (alleen een gewone JPEG).";
+        if (rc == -2) why = "De Toon kon de foto niet opslaan. Probeer het nog eens.";
+    }
+    fprintf(stderr, "[pwa] own photo for the dim screen, %ld KB: %s\n", have / 1024, why ? "refused" : "stored");
+    if (!why) return send_json_response(fd, 200, "{\"ok\":true}");
+    char out[200];
+    snprintf(out, sizeof out, "{\"ok\":false,\"error\":\"%s\"}", why);
+    return send_json_response(fd, 400, out);
+}
+
+
 /* ---------------------------------------------------------------- /postnl
  * PostNL & DHL settings page — lets the user paste credentials from a
  * browser/password manager into /mnt/data/integrations/postnl/postnl.conf.
@@ -4998,6 +5120,10 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/agenda"))       return handle_agenda_get(fd, NULL);
         if (!strcmp(path, "/afval"))        return handle_afval_get(fd, NULL);
         if (!strcmp(path, "/afval?saved"))  return handle_afval_get(fd, "Opgeslagen. De Toon haalt de ophaaldagen nu op.");
+        if (!strcmp(path, "/foto"))            return handle_foto_get(fd, NULL);
+        if (!strcmp(path, "/foto?saved"))      return handle_foto_get(fd, "Gelukt. De foto staat achter het dimscherm.");
+        if (!strcmp(path, "/foto?gone"))       return handle_foto_get(fd, "De foto is verwijderd.");
+        if (!strcmp(path, "/api/dimphoto") || !strncmp(path, "/api/dimphoto?", 14)) return handle_dimphoto_get(fd);
         if (!strcmp(path, "/telegram"))        return handle_telegram_get(fd, NULL);
         if (!strcmp(path, "/telegram?saved"))  return handle_telegram_get(fd, "Opgeslagen.");
         if (!strcmp(path, "/telegram?done"))   return handle_telegram_get(fd, "Gedaan.");
@@ -5056,6 +5182,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/ha"))             return handle_ha_post(fd, req, body);
         if (!strcmp(path, "/agenda"))         return handle_agenda_post(fd, req, body);
         if (!strcmp(path, "/afval"))          return handle_afval_post(fd, req, body);
+        if (!strcmp(path, "/foto"))           return handle_foto_post(fd, req, body);
         if (!strcmp(path, "/telegram"))       return handle_telegram_post(fd, req, body);
         if (!strcmp(path, "/postnl"))         return handle_postnl_post(fd, req, body);
         if (!strcmp(path, "/solar"))          return handle_solar_post(fd, req, body);
@@ -5125,6 +5252,7 @@ static void * conn_thread(void * arg) {
     size_t cap = 4096;
     char * req = malloc(cap);
     size_t r = 0;
+    int photo = 0;
     while (req && r < cap - 1) {
         ssize_t k = recv(fd, req + r, cap - 1 - r, 0);
         if (k <= 0) break;
@@ -5132,6 +5260,11 @@ static void * conn_thread(void * arg) {
         req[r] = 0;
         char * eoh = strstr(req, "\r\n\r\n");
         if (!eoh) continue;
+        if (!strncmp(req, DIMPHOTO_POST, sizeof DIMPHOTO_POST - 1)) {    /* a picture, not text: straight to a file */
+            photo = 1;
+            handle_dimphoto_post(fd, req, eoh + 4, r - (size_t)(eoh + 4 - req));
+            break;
+        }
         const char * cl = strcasestr(req, "Content-Length:");
         if (!cl || cl > eoh) break;
         size_t need = (size_t)atoi(cl + 15);
@@ -5145,7 +5278,7 @@ static void * conn_thread(void * arg) {
             cap = hlen + need + 1;
         }
     }
-    if (req && r > 0) dispatch(fd, req);
+    if (req && r > 0 && !photo) dispatch(fd, req);
     free(req);
     close(fd);
     pthread_mutex_lock(&g_pwa_clients_mu);
@@ -5153,6 +5286,21 @@ static void * conn_thread(void * arg) {
     pthread_mutex_unlock(&g_pwa_clients_mu);
     return NULL;
 }
+
+#ifdef SIM
+/* A connection without the port, for the tests: the caller gets the browser's end. */
+int pwa_sim_connect(void) {
+    int s[2];
+    pthread_t t;
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, s) != 0) return -1;
+    pthread_mutex_lock(&g_pwa_clients_mu);
+    g_pwa_active_clients++;
+    pthread_mutex_unlock(&g_pwa_clients_mu);
+    if (pthread_create(&t, NULL, conn_thread, (void *)(intptr_t)s[1]) != 0) { close(s[0]); close(s[1]); return -1; }
+    pthread_detach(t);
+    return s[0];
+}
+#endif
 
 static void * pwa_thread(void * arg) {
     (void)arg;

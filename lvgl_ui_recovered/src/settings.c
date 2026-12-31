@@ -4,6 +4,7 @@
  * No JSON parser dependency. Loads defaults if file missing.
  * New settings_t fields go at the end of the struct (plugin ABI, settings.h).
  */
+#include "wallpaper.h"
 #include "settings.h"
 #include "tile_rot.h"
 #include "theme.h"
@@ -79,6 +80,7 @@ settings_t settings = {
     .notify_quiet_on   = -1,
     .water_src         = -1,
     .dim_inbox_icon    = 1,
+    .dim_wall_light    = 1,
     .weather_location    = "De Bilt",
     .weather_lat         = "",
     .weather_lon         = "",
@@ -577,6 +579,9 @@ void settings_load(void) {
         else if (strcmp(k, "wx_temp_color")         == 0) settings.wx_temp_color = v[0] ? (int)(0x1000000 | (strtol(v, NULL, 16) & 0xffffff)) : 0;
         else if (strcmp(k, "notify_quiet_on")       == 0) settings.notify_quiet_on = iv ? 1 : 0;
         else if (strcmp(k, "dim_inbox_icon")        == 0) settings.dim_inbox_icon = iv ? 1 : 0;
+        else if (strcmp(k, "dim_wall")              == 0) snprintf(settings.dim_wall, sizeof settings.dim_wall, "%s", wallpaper_id_ok(v) ? v : "");
+        else if (strcmp(k, "dim_wall_name")         == 0) snprintf(settings.dim_wall_name, sizeof settings.dim_wall_name, "%s", v);
+        else if (strcmp(k, "dim_wall_light")        == 0) settings.dim_wall_light = iv < 0 || iv > 2 ? 1 : iv;
         else if (strcmp(k, "tile_ext_color") == 0) snprintf(settings.tile_ext_color, sizeof settings.tile_ext_color, "%s", v);
         else if (strcmp(k, "dim_integ_only_on") == 0) settings.dim_integ_only_on = iv ? 1 : 0;
         else if (strcmp(k, "anim_duration_sec")     == 0) settings.anim_duration_sec = iv;
@@ -1418,6 +1423,9 @@ static void settings_write_file(void) {
     else                        fprintf(f, "wx_temp_color=\n");
     fprintf(f, "notify_quiet_on=%d\n", settings.notify_quiet_on < 0 ? (settings.notify_quiet_from != settings.notify_quiet_to) : settings.notify_quiet_on);
     fprintf(f, "dim_inbox_icon=%d\n", settings.dim_inbox_icon);
+    fprintf(f, "dim_wall=%s\n", settings.dim_wall);
+    fprintf(f, "dim_wall_name=%s\n", settings.dim_wall_name);
+    fprintf(f, "dim_wall_light=%d\n", settings.dim_wall_light);
     if (settings.tile_ext_color[0]) fprintf(f, "tile_ext_color=%s\n", settings.tile_ext_color);
     fprintf(f, "dim_integ_only_on=%d\n", settings.dim_integ_only_on);
     fprintf(f, "anim_duration_sec=%d\n", settings.anim_duration_sec);

@@ -1482,10 +1482,11 @@ void ui_form_card_pick_set(lv_obj_t * card, const char * name, const char * sub,
     } else lv_obj_add_flag(s->badge, LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(s->name, name ? name : "");
     lv_label_set_text(s->sub, sub ? sub : "");
+    if (sub && sub[0]) lv_obj_clear_flag(s->sub, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(s->sub, LV_OBJ_FLAG_HIDDEN);
     lv_coord_t w = s->w - x - SX(132);                            /* the rest up to the button */
     lv_obj_set_size(s->name, w, SY(22));                          /* one line each, cut with "..." */
     lv_obj_set_size(s->sub, w, SY(16));
-    lv_obj_align(s->name, LV_ALIGN_TOP_LEFT, x, SY(5));
+    lv_obj_align(s->name, LV_ALIGN_TOP_LEFT, x, SY(sub && sub[0] ? 5 : 14));   /* one line: in the middle */
     lv_obj_align(s->sub, LV_ALIGN_TOP_LEFT, x, SY(28));
 }
 

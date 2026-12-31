@@ -36,6 +36,7 @@
 #include "tile_slots.h"      /* Integratie block: an app's tile value */
 #include "tile_ext.h"
 #include "tile_climate.h"    /* cl_air_text() */
+#include "wallpaper.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -117,18 +118,31 @@ static uint32_t dim_block_accent(int id) {
     default:                        return 0x778899;
     }
 }
+/* The photo behind the blocks (#165). */
+static lv_obj_t * dim_wall;
+/* The grey of the small captions: lighter over a photo, where the dark grey would fade away. */
+static uint32_t dim_grey(void) { return wallpaper_img() ? 0xc6ced6 : 0x8a96a3; }
+static void dim_wall_update(void) {
+    const lv_img_dsc_t * im = wallpaper_img();
+    if (!im) { ui_obj_add_flag(dim_wall, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_img_set_src(dim_wall, im);
+    ui_obj_clear_flag(dim_wall, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_invalidate(dim_wall);
+}
 static int dim_theme_on(void) {
     return settings.dim_theme && theme_index() != UI_THEME_LIGHT;   /* Licht: the text is light */
 }
 static void dim_theme_apply(void) {
     if (!scr_root) return;
     int on = dim_theme_on();
+    if (dim_vent_sub) ui_obj_set_style_text_color(dim_vent_sub, lv_color_hex(wallpaper_img() ? dim_grey() : 0x787878), 0);
     ui_obj_set_style_bg_color(scr_root, lv_color_hex(on ? THEME_BG : 0x000000), 0);
     for (int id = 0; id < DB_COUNT; id++) {
         lv_obj_t * p = s_dim_panel[id];
         if (!p) continue;
         if (!on || !g_dim_blocks[id].visible) { ui_obj_add_flag(p, LV_OBJ_FLAG_HIDDEN); continue; }
         uint32_t a = dim_block_accent(id);
+        ui_obj_set_style_bg_opa(p, wallpaper_img() ? LV_OPA_60 : LV_OPA_COVER, 0);   /* the photo shows through */
         ui_obj_set_style_bg_color(p, lv_color_hex(theme_tile_bg(a)), 0);
         if (theme_is_colorful()) {
             lv_obj_set_style_bg_grad_color(p, lv_color_hex(theme_tile_bg_bottom(a)), 0);
@@ -324,7 +338,7 @@ static void en_set_bar(lv_obj_t * fill, lv_obj_t * lbl,
     char b[80];
     const char * names[] = { name, short_name, "" };     /* "" = no room: value only */
     for (int i = 0; i < 3; i++) {
-        if (names[i][0]) snprintf(b, sizeof b, "#8a96a3 %s#  %s", names[i], txt);
+        if (names[i][0]) snprintf(b, sizeof b, "#%06x %s#  %s", (unsigned)dim_grey(), names[i], txt);
         else             snprintf(b, sizeof b, "%s", txt);
         lv_point_t sz;
         lv_txt_get_size(&sz, b, lv_obj_get_style_text_font(lbl, LV_PART_MAIN), 0, 0,
@@ -503,7 +517,7 @@ static void en_set_vbar_color(lv_obj_t * segs[DIM_GRID_NSEG], lv_obj_t * lbl, lv
         ui_label_set_text(unit_lbl, u);
     } else if (lbl) {
         char comb[64];
-        if (with_name) snprintf(comb, sizeof comb, "%s %s\n#8a96a3 %s#", val, unit, name);
+        if (with_name) snprintf(comb, sizeof comb, "%s %s\n#%06x %s#", val, unit, (unsigned)dim_grey(), name);
         else           snprintf(comb, sizeof comb, "%s %s", val, unit);
         ui_label_set_text(lbl, comb);
     }
@@ -1482,6 +1496,11 @@ static void apply_big_font(void) {
         ui_obj_set_style_text_font(lbl_temp, dim_thermo_font(), 0);
 }
 
+#ifdef SIM
+lv_obj_t * screen_dim_sim_wall(void) { return dim_wall; }
+#endif
+static void dim_wall_changed(void) { dim_wall_update(); dim_theme_apply(); }
+
 static void on_screen_loaded(lv_event_t * e) {
     (void)e;
     apply_big_font();
@@ -1498,6 +1517,11 @@ lv_obj_t * screen_dim_grid_create(void) {
     ui_obj_set_style_bg_color(scr_root, lv_color_hex(0x000000), 0);
     ui_obj_set_style_bg_opa(scr_root, LV_OPA_COVER, 0);
     ui_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+
+    dim_wall = lv_img_create(scr_root);      /* first: behind everything */
+    ui_obj_add_flag(dim_wall, LV_OBJ_FLAG_HIDDEN);
+    dim_wall_update();
+    wallpaper_on_change(dim_wall_changed);
 
     /* Package banner overlay (hidden when queue empty). Attached BEFORE
      * the wake-tap event handler so its CLICKABLE flag wins over the

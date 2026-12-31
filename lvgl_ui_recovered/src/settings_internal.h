@@ -52,6 +52,13 @@ void open_notify_modal(lv_event_t * e);
 void open_sound_modal(lv_event_t * e);
 void on_snd_test(lv_event_t * e);
 
+/* ---- settings_wallpaper.c: the photo behind the dim screen ---- */
+void open_wallpaper_modal(void (*closed)(void));
+const char * settings_wallpaper_name(void);
+#ifdef SIM
+lv_obj_t * settings_wallpaper_sim_obj(int which);
+#endif
+
 /* ---- settings_telegram.c: Telegram bot ---- */
 void open_telegram_modal(lv_event_t * e);
 

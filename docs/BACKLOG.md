@@ -1420,13 +1420,18 @@
 - **Perhaps later**: a message on the 1st, "Je maandoverzicht staat klaar", with a switch.
 - **Status**: done, in 1.0.51.
 
-### 165. Idea: a picture behind the dim screen (a gallery on GitHub, or your own photo)
+### 165. A picture behind the dim screen (a gallery on GitHub, or your own photo)
 - **Request** (user, 2026-12-30): choose wallpapers from GitHub for the dim screen and / or the home screen. Only an idea, nothing decided.
 - **How**: a repository with about ten pictures and an index with small previews, like the app catalog; the Toon downloads only the picture chosen, to `/mnt/data`. Your own photo goes through the Toon's web page and stays on the Toon. JPEG and PNG decoders are in the app.
 - **Dim screen first**: much empty space, only the clock is redrawn. Needs a "darker" setting so that the clock stays readable and the room dark at night. On the home screen the tiles cover nearly everything; see-through tiles cost reading ease and drawing time, most on a Toon 1.
 - **Cost, estimated**: the decoded picture in memory while it is in use (about 2.4 MB on a Toon 2, 1.5 MB on a Toon 1; `LV_IMG_CACHE_DEF_SIZE` is 0, so decode it once ourselves), 100 to 200 KB on flash per picture.
 - **Watch out**: only our own pictures or ones with a free licence in a public gallery.
-- **Status**: idea.
+- **Built** (2026-12-31): Scherm > Dimscherm > "Foto achter het dimscherm". 15 photos (NASA, NOAA: public domain) in `freetoon-integrations/wallpapers`, ready made in 1024x600 and 800x480; `wallpaper.c` fetches only the chosen one, keeps it in `/mnt/data/freetoon_wall/` and darkens it (Donker, Normaal, Licht: at least 95 % of the photo is no lighter than 50, 80 or 120 of 255). The own photo comes through `/foto`: the browser cuts and shrinks it, so any format and size works. Only the dim screen, not the home screen.
+- **Measured** on the test Toons: reading and darkening 0.3 to 0.45 s on a Toon 2 and 1.3 to 2.1 s on a Toon 1, in the background; memory 2.4 MB and 0.8 MB while a photo is chosen.
+- **A new photo in the gallery**: `freetoon-integrations/wallpapers/README.md`; no new FreeToon version is needed.
+- Tests: `scripts/dim_photo_test.sh` (window, gallery, failures, upload, dim screen in the four themes), `make test-camera`, `make test-backup`.
+- **Later** (user, 2026-12-31): another photo after sunset, and the weather over the photo, see 181.
+- **Status**: done, for 1.0.54.
 
 ### 166. "Verbruik nu" drops from 250 W to under 10 W and back
 - **Report** (forum, 2026-12-30): the use now jumps far more than on the original software: steady at 250 W there, on FreeToon often under 10 W.
@@ -1564,3 +1569,10 @@
 - **Cause**: a ReToon daemon makes `/mnt/data` read-only after it saved its state; the boot script makes it writable again at most 20 s later. FreeToon took `/mnt/data` as its folder only when it was writable at that moment. The settings were not affected (`settings.c` had its own check), but the home and dim layouts, the clock style, energy prices, Telegram chats, Z-Wave names, day temperatures and the app update notes were.
 - **Fixed**: `data_dir.h`, used in all these places: read-only for now is still the data folder. Test: `make test-data-dir`.
 - **Status**: built, for 1.0.54.
+
+### 181. Dim screen photo: another one after sunset, and the weather over it
+- **Request** (user, 2026-12-31): different photos after sunset; the current weather moving over the photo (clouds, fog, wind, sun, moon, snow). "Maybe I am getting too excited."
+- **After sunset**: small. A second choice in the same window ("Overdag" and "Na zonsondergang"), with the sunrise and sunset the Toon already knows; the second photo is fetched beforehand and swapped at that moment.
+- **Weather, the cheap way**: the photo follows the weather: a snow photo when it snows, a misty one in fog. Needs photos per kind of weather in the gallery (a `weather` field in `index.json`), no drawing time.
+- **Weather, moving**: a trial first. `anim_overlay.c` already draws snow and rain, but the dim screen is on all day and every moving part means that a piece of the full-screen photo is copied again. Measure the CPU use on a Toon 2 and a Toon 1 with a few large, slow clouds; stop when it is more than a few percent. Perhaps only for a minute now and then.
+- **Status**: idea.

@@ -681,6 +681,11 @@ typedef struct {
     /* Settings > Apps > Waste, tab "Mijn bakken": the kinds of waste that are not shown, by their name in the calendar,
      * separated by '|' (waste_kinds.h). A kind that is not in here is shown, so a new one is never missed. */
     char waste_hidden[256];
+    /* Settings > Weergave > Scherm > Dimscherm: the photo behind the dim screen (wallpaper.h): "" none, "own" the user's
+     * own photo, else its id in the gallery. dim_wall_light: how light it stays, 0 dark, 1 normal, 2 light. */
+    char dim_wall[32];
+    char dim_wall_name[40];      /* its name, for the settings window */
+    int  dim_wall_light;
 } settings_t;
 
 #define FORECAST_AUTO   0
