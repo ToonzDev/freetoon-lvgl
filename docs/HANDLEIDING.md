@@ -219,7 +219,7 @@ Zet een foto achter de klok: walvissen, het noorderlicht, de aarde vanuit de rui
 ![Dimscherm met een foto](handleiding/31-dimscherm-foto.jpg)
 
 1. Open **Instellingen → Weergave → Scherm**, tabblad **Dimscherm**, en tik bij **Foto achter het dimscherm** op **Wijzigen**.
-2. Tik op een foto. De Toon haalt hem op en zet hem meteen klaar. De foto's komen van NASA en NOAA en zijn vrij te gebruiken.
+2. Tik op een foto. De Toon haalt hem op en zet hem meteen klaar. De foto's komen van onder andere NASA en NOAA en zijn vrij te gebruiken.
 3. Vind je de foto te licht of te donker? Kies bij **Helderheid van de foto** Donker, Normaal of Licht. De Toon maakt elke foto donkerder, zodat je de klok goed kunt lezen.
 
 **Je eigen foto:** tik op **Eigen foto...** en scan de QR-code met je telefoon, of open `http://<toon>:10081/foto` op je computer. Kies een foto, versleep hem of maak hem groter tot hij goed staat, en tik op **Naar de Toon sturen**. De foto gaat rechtstreeks naar je Toon en blijft daar. Met **Verwijderen** op dezelfde pagina haal je hem weer weg. De grootte van je foto maakt niet uit: de pagina maakt hem passend voor het scherm van je Toon. Een liggende foto past het best.

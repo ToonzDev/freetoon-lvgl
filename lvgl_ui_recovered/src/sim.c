@@ -7816,6 +7816,17 @@ static void wp_http(const char * head, const char * body, size_t len, long say, 
 }
 
 static int sim_dimphototest(const char * dir) {
+    /* This test changes its gallery (index.json, the previews). Only ever the made-up one of scripts/dim_photo_test.sh:
+     * once it overwrote the list of the real photos. */
+    {
+        const char * gal = getenv("SIM_WALL_GALLERY");
+        char p[400];
+        snprintf(p, sizeof p, "%s/thumb/kleuren.jpg", gal && !strncmp(gal, "file://", 7) ? gal + 7 : "/none");
+        if (access(p, R_OK) != 0) {
+            fprintf(stderr, "[dim-photo] SIM_WALL_GALLERY is not the made-up gallery: use scripts/dim_photo_test.sh\n");
+            return 2;
+        }
+    }
     static char ans[70000];
     char * jpg, * big;
     signal(SIGPIPE, SIG_IGN);

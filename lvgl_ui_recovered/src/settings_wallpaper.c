@@ -217,7 +217,7 @@ static void build(void) {
             lv_obj_set_pos(b, 0, y + SY(34));
             y += SY(34 + UI_FORM_BTN_H + 8);
         } else {
-            lv_label_set_text(n, tr("Foto's van NASA en NOAA, vrij te gebruiken.", "Photos by NASA and NOAA, free to use."));
+            lv_label_set_text(n, tr("Foto's van onder andere NASA en NOAA, vrij te gebruiken.", "Photos by NASA, NOAA and others, free to use."));
             y += SY(30);
         }
     }
