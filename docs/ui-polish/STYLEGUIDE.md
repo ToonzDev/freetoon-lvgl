@@ -464,7 +464,8 @@ with the X of the page under it.
 **Achtergrond van het dimscherm** (31 Dec 2026, `settings_wallpaper.c`): a grid of 4 columns of previews in the shape of the
 screen with the name under it; the first two are "Geen" and "Eigen foto..." (opens a popup with a QR code). A tap chooses at
 once: green frame and a tick. A photo that cannot be fetched leaves the old choice in place and says so. Text over a photo on
-the dim screen is never darker than `dim_grey()`.
+the dim screen is never darker than `dim_grey()`. At the top a row "Foto's wisselen" (switch, how often):
+with it on, each tap adds or removes a photo and more than one has a tick (at most 10).
 
 **Stijl en besturingssysteem** (21 Dec 2026, changed 23 Dec; tile "Stijl en systeem"): three cards, each with a screenshot,
 a chip in its corner that says whose software it is (freetoon for Tegel-stijl and Oude Toon-stijl, Eneco for the original

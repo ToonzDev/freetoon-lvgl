@@ -690,6 +690,11 @@ typedef struct {
     int  dim_wall_eve_on;
     char dim_wall_eve[32];
     char dim_wall_eve_name[40];
+    /* several photos in turn: [0] by day, [1] after sunset. The list holds at most 10 of the same ids, with commas;
+     * dim_wall_every: minutes per photo (15, 60, 1440), for both. */
+    int  dim_wall_rot[2];
+    char dim_wall_list[2][340];
+    int  dim_wall_every;
 } settings_t;
 
 #define FORECAST_AUTO   0

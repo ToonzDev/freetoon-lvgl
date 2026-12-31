@@ -754,7 +754,7 @@ static void wall_show(void) {
     if (!d_wall) return;
     ui_form_card_pick_set(d_wall, settings_wallpaper_name(WALL_DAY), "", NULL);
     ui_form_card_pick_set(d_wall_eve, settings_wallpaper_name(WALL_EVE), "", NULL);
-    ui_form_enable(lv_obj_get_parent(d_wall_light), settings.dim_wall[0] || (settings.dim_wall_eve_on && settings.dim_wall_eve[0]));
+    ui_form_enable(lv_obj_get_parent(d_wall_light), wallpaper_any(WALL_DAY) || (settings.dim_wall_eve_on && wallpaper_any(WALL_EVE)));
     ui_form_enable(d_wall_eve, settings.dim_wall_eve_on);
 }
 static void on_wall_open(lv_event_t * e) { open_wallpaper_modal((int)(intptr_t)lv_event_get_user_data(e), wall_show); }
@@ -794,9 +794,9 @@ static void disp_page_dimscreen(lv_obj_t * pg, int W) {
                                tr("Wijzigen", "Change"), on_wall_open, (void *)(intptr_t)WALL_DAY);
     lv_obj_add_event_cb(d_wall, on_wall_gone, LV_EVENT_DELETE, NULL);
     d_wall_light = ui_form_choice(&g3, 1, tr("Helderheid van de foto", "Brightness of the photo"), ln, 3, settings.dim_wall_light, on_wall_light, NULL);
-    ui_form_toggle(&g3, 1, tr("Andere foto na zonsondergang", "Another photo after sunset"), settings.dim_wall_eve_on, on_wall_eve, NULL, 0);
     d_wall_eve = ui_form_card_pick(&g3, 1, tr("Foto na zonsondergang", "Photo after sunset"), "", "", NULL,
                                    tr("Wijzigen", "Change"), on_wall_open, (void *)(intptr_t)WALL_EVE);
+    ui_form_toggle(&g3, 1, tr("Andere foto na zonsondergang", "Another photo after sunset"), settings.dim_wall_eve_on, on_wall_eve, NULL, 0);
     wall_show();
     ui_form_group_end(&g3);
     ui_form_end(&f);

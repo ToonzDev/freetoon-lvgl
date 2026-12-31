@@ -1577,3 +1577,9 @@
 - **Weather, the cheap way**: the photo follows the weather: a snow photo when it snows, a misty one in fog. Needs photos per kind of weather in the gallery (a `weather` field in `index.json`), no drawing time.
 - **Weather, moving**: a trial first. `anim_overlay.c` already draws snow and rain, but the dim screen is on all day and every moving part means that a piece of the full-screen photo is copied again. Measure the CPU use on a Toon 2 and a Toon 1 with a few large, slow clouds; stop when it is more than a few percent. Perhaps only for a minute now and then.
 - **Status**: after sunset done, for 1.0.54; the weather is an idea (user, 2026-12-31: do not build the weather effects yet).
+
+### 182. Dim screen photo: several photos in turn
+- **Request** (user, 2026-12-31): rotate a number of photos you picked from the gallery.
+- **Built**: a switch "Foto's wisselen" at the top of the gallery window: every tap adds or removes a photo (at most 10, the own one too), every 15 minutes, hour or day. By day and after sunset each have their own list. All of them are kept in `/mnt/data/freetoon_wall` (at most about 1 MB per list on a Toon 2); one that could not be fetched is skipped and tried again after 10 minutes. Which one is on follows from the clock, so nothing is saved at a change.
+- Test: `scripts/dim_photo_test.sh`.
+- **Status**: built, for 1.0.54.

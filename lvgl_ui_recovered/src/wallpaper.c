@@ -4,6 +4,7 @@
 #include "data_dir.h"
 #include "display.h"
 #include "icons.h"          /* is_daytime_now */
+#include "i18n.h"
 #include "minijson.h"
 #include "settings.h"
 #include <dirent.h>
@@ -33,6 +34,47 @@ int wallpaper_id_ok(const char * id) {
     for (; *id; id++)
         if (!((*id >= 'a' && *id <= 'z') || (*id >= '0' && *id <= '9') || *id == '-')) return 0;
     return 1;
+}
+
+/* ---- the photos that take turns: "bultrug,dolfijn,own" ---- */
+
+static int list_get(const char * l, int i, char out[32]) {
+    for (; i > 0 && l; i--) { l = strchr(l, ','); if (l) l++; }
+    if (!l || !*l) return 0;
+    snprintf(out, 32, "%.*s", (int)strcspn(l, ","), l);
+    return 1;
+}
+
+int wallpaper_list_ok(const char * l) {
+    char id[32];
+    int k = 0;
+    if (!*l) return 1;
+    for (const char * p = l; ; p++) {
+        size_t len = strcspn(p, ",");
+        if (!len || len > 31 || ++k > WALL_ROT_MAX) return 0;
+        snprintf(id, sizeof id, "%.*s", (int)len, p);
+        if (!wallpaper_id_ok(id)) return 0;
+        p += len;
+        if (!*p) return 1;
+    }
+}
+
+int wallpaper_rot_count(int slot) {
+    char id[32];
+    int k = 0;
+    while (k < WALL_ROT_MAX && list_get(settings.dim_wall_list[slot], k, id)) k++;
+    return k;
+}
+
+int wallpaper_rot_has(int slot, const char * id) {
+    char x[32];
+    for (int i = 0; list_get(settings.dim_wall_list[slot], i, x); i++) if (!strcmp(x, id)) return 1;
+    return 0;
+}
+
+int wallpaper_any(int slot) {
+    if (settings.dim_wall_rot[slot]) return settings.dim_wall_list[slot][0] != 0;
+    return (slot == WALL_EVE ? settings.dim_wall_eve : settings.dim_wall)[0] != 0;
 }
 
 /* ---- files ---- */
@@ -94,16 +136,23 @@ static int copy_file(const char * from, const char * to) {           /* into the
 }
 
 /* Only the chosen photos stay on the Toon (by day and after sunset), and the own one. */
+static int in_use(const char * id) {
+    if (!strcmp(id, WALL_OWN) || !strcmp(id, settings.dim_wall) || !strcmp(id, settings.dim_wall_eve)) return 1;
+    for (int k = 0; k < 2; k++) if (settings.dim_wall_rot[k] && wallpaper_rot_has(k, id)) return 1;
+    return 0;
+}
+
 static void drop_others(void) {
-    char dir[200], p[500], a[40], b[40];
+    char dir[200], p[500], id[64];
     wall_dir(dir, sizeof dir);
-    snprintf(a, sizeof a, "%s.jpg", settings.dim_wall);
-    snprintf(b, sizeof b, "%s.jpg", settings.dim_wall_eve);
     DIR * d = opendir(dir);
     struct dirent * e;
     if (!d) return;
     while ((e = readdir(d)) != NULL) {
-        if (e->d_name[0] == '.' || !strcmp(e->d_name, a) || !strcmp(e->d_name, b) || !strcmp(e->d_name, WALL_OWN ".jpg")) continue;
+        if (e->d_name[0] == '.') continue;
+        snprintf(id, sizeof id, "%.*s", (int)strcspn(e->d_name, "."), e->d_name);
+        const char * x = strchr(e->d_name, '.');
+        if (x && !strcmp(x, ".jpg") && in_use(id)) continue;
         snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
         unlink(p);
     }
@@ -116,6 +165,7 @@ static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
 static struct {                     /* under g_mtx */
     int busy, done, ok;             /* a job runs; its result waits for the UI thread */
     char id[32];                    /* what it makes */
+    int store_only;                 /* 1: only put it on the Toon, for its turn later */
     int light;
     unsigned own_ver;
     cam_pic_t pic;
@@ -147,10 +197,22 @@ static void * job(void * arg) {
     cam_pic_t p = { 0 };
     pthread_mutex_lock(&g_mtx);
     snprintf(id, sizeof id, "%s", g_job.id);
-    int light = g_job.light;
+    int light = g_job.light, store_only = g_job.store_only;
     pthread_mutex_unlock(&g_mtx);
     bg_thread_begin(BG_PRIO_USER);
     photo_path(id, path, sizeof path);
+    if (store_only) {
+        tmp_path("photo.jpg", tmp, sizeof tmp);
+        int got = fetch_photo(id, tmp) == 0 && cam_pic_load(tmp, 64, 48, &p) == 0 && copy_file(tmp, path) == 0;
+        free(p.px);
+        unlink(tmp);
+        fprintf(stderr, "[wall] %s: %s\n", id, got ? "stored" : "no photo");
+        pthread_mutex_lock(&g_mtx);
+        g_job.ok = got;
+        g_job.done = 1;
+        pthread_mutex_unlock(&g_mtx);
+        return NULL;
+    }
     int ok = file_there(path) && cam_pic_load_wall(path, DISP_HOR, DISP_VER, CAP[light], PCT[light], &p) == 0;
     if (!ok && strcmp(id, WALL_OWN) != 0) {
         tmp_path("photo.jpg", tmp, sizeof tmp);
@@ -178,17 +240,58 @@ static void take_away(void) {
 
 static char * slot_id(int slot) { return slot == WALL_EVE ? settings.dim_wall_eve : settings.dim_wall; }
 
-/* The choice of this moment. */
-static const char * now_id(void) {
-    static time_t at;
-    static int day = 1;
-    if (!settings.dim_wall_eve_on) return settings.dim_wall;
+static int  g_look = 1;              /* look again which photo it must be */
+static char g_bad[2 * WALL_ROT_MAX][32];   /* could not be fetched: again after RETRY_S */
+static int  g_bad_n;
+static time_t g_bad_at;
+
+static int stored(const char * id) { char p[300]; photo_path(id, p, sizeof p); return file_there(p); }
+
+/* The one whose turn it is, of those that are on the Toon; "" when none is. */
+static void turn(int slot, char out[32]) {
+    int k = wallpaper_rot_count(slot);
     time_t now = time(NULL);
-    if (now - at >= 20 || now < at) { at = now; day = is_daytime_now(); }
+    struct tm t;
+    localtime_r(&now, &t);
+    long at = (long)((now + t.tm_gmtoff) / 60 / (settings.dim_wall_every > 0 ? settings.dim_wall_every : 60));
 #ifdef SIM
-    if (getenv("SIM_EVENING")) day = !atoi(getenv("SIM_EVENING"));
+    if (getenv("SIM_WALL_TURN")) at = atoi(getenv("SIM_WALL_TURN"));
 #endif
-    return day ? settings.dim_wall : settings.dim_wall_eve;
+    for (int i = 0; i < k; i++) if (list_get(settings.dim_wall_list[slot], (int)((at + i) % k), out) && stored(out)) return;
+    out[0] = 0;
+}
+
+/* The choice of this moment. Looked up every 5 s and after a change. */
+static const char * now_id(void) {
+    static char id[32];
+    static time_t at;
+    time_t now = time(NULL);
+#ifdef SIM
+    g_look = 1;
+#endif
+    if (!g_look && now >= at && now - at < 5) return id;
+    int slot = settings.dim_wall_eve_on && !is_daytime_now() ? WALL_EVE : WALL_DAY;
+#ifdef SIM
+    if (settings.dim_wall_eve_on && getenv("SIM_EVENING")) slot = atoi(getenv("SIM_EVENING")) ? WALL_EVE : WALL_DAY;
+#endif
+    g_look = 0;
+    at = now;
+    if (settings.dim_wall_rot[slot]) turn(slot, id);
+    else snprintf(id, sizeof id, "%s", slot_id(slot));
+    return id;
+}
+
+/* A photo of a list that is not on the Toon yet. */
+static int missing(int slot, char out[32]) {
+    if (!settings.dim_wall_rot[slot] || (slot == WALL_EVE && !settings.dim_wall_eve_on)) return 0;
+    time_t now = time(NULL);
+    if (g_bad_n && (now - g_bad_at >= RETRY_S || now < g_bad_at)) g_bad_n = 0;
+    for (int i = 0; list_get(settings.dim_wall_list[slot], i, out); i++) {
+        int bad = !strcmp(out, WALL_OWN);
+        for (int k = 0; k < g_bad_n; k++) bad |= !strcmp(g_bad[k], out);
+        if (!bad && !stored(out)) return 1;
+    }
+    return 0;
 }
 
 static void store(int slot, const char * id) {
@@ -205,18 +308,19 @@ static void chosen(int slot, const char * id) {      /* its photo is there */
     g_ask[slot].state = WALL_IDLE;
     store(slot, id);
     drop_others();
+    g_look = 1;
 }
 
 static int light_now(void) { int l = settings.dim_wall_light; return l < 0 || l > 2 ? 1 : l; }
 
 void wallpaper_poll(void) {
     cam_pic_t p = { 0 };
-    int done = 0, ok = 0, light = 0, ask;
+    int done = 0, ok = 0, light = 0, ask, only = 0;
     unsigned own = 0, own_now;
     char id[32] = "";
     pthread_mutex_lock(&g_mtx);
     if (g_job.done) {
-        done = 1; ok = g_job.ok; p = g_job.pic; light = g_job.light; own = g_job.own_ver;
+        done = 1; only = g_job.store_only; ok = g_job.ok; p = g_job.pic; light = g_job.light; own = g_job.own_ver;
         snprintf(id, sizeof id, "%s", g_job.id);
         memset(&g_job.pic, 0, sizeof g_job.pic);
         g_job.done = g_job.busy = 0;
@@ -226,7 +330,12 @@ void wallpaper_poll(void) {
     own_now = g_job.own_now;
     pthread_mutex_unlock(&g_mtx);
 
-    if (done) {
+    if (done && only) {
+        if (!ok && g_bad_n < (int)(sizeof g_bad / sizeof g_bad[0])) { snprintf(g_bad[g_bad_n++], 32, "%s", id); g_bad_at = time(NULL); }
+        if (!ok) for (int k = 0; k < 2; k++) if (wallpaper_rot_has(k, id)) g_ask[k].state = WALL_FAILED;
+        if (!in_use(id)) drop_others();                              /* taken off the list meanwhile */
+        g_look = 1;
+    } else if (done) {
         for (int k = 0; k < 2; k++) if (g_ask[k].pending && !strcmp(id, g_ask[k].want)) {
             if (ok) chosen(k, id);
             else { g_ask[k].pending = 0; g_ask[k].state = WALL_FAILED; }     /* the stored one stays */
@@ -248,9 +357,13 @@ void wallpaper_poll(void) {
             if (g_changed) g_changed();
         } else g_retry = time(NULL) + RETRY_S;
     }
-    if (ask == 1) { wallpaper_choose(g_own_slot, WALL_OWN, ""); return; }    /* that polls again: one job at a time */
+    if (ask == 1 && settings.dim_wall_rot[g_own_slot]) {
+        g_look = 1;
+        if (!wallpaper_rot_has(g_own_slot, WALL_OWN)) wallpaper_rot_tap(g_own_slot, WALL_OWN);
+    } else if (ask == 1) { wallpaper_choose(g_own_slot, WALL_OWN, ""); return; }    /* that polls again: one job at a time */
     if (ask == 2) {
         int gone = 0;
+        for (int k = 0; k < 2; k++) if (wallpaper_rot_has(k, WALL_OWN)) wallpaper_rot_tap(k, WALL_OWN);
         for (int k = 0; k < 2; k++) if (!strcmp(wallpaper_shown_id(k), WALL_OWN)) { wallpaper_choose(k, "", ""); gone = 1; }
         if (gone) return;
     }
@@ -261,19 +374,26 @@ void wallpaper_poll(void) {
     if (!now[0] && g_pic.px) take_away();
     if (busy) return;
     for (int k = 0; k < 2 && !asked; k++) if (g_ask[k].pending) { want = g_ask[k].want; asked = 1; }
-    if (!want[0]) return;
-    if (g_pic.px && !strcmp(g_have, want) && g_have_light == light_now() && (strcmp(want, WALL_OWN) || g_have_own == own_now)) {
+    int have = g_pic.px && !strcmp(g_have, want) && g_have_light == light_now() && (strcmp(want, WALL_OWN) || g_have_own == own_now);
+    if (have && asked) {
         for (int k = 0; k < 2; k++) if (g_ask[k].pending && !strcmp(g_ask[k].want, g_have)) chosen(k, g_have);
         return;
     }
     time_t t0 = time(NULL);
-    if (!asked && g_retry && t0 < g_retry && g_retry - t0 <= RETRY_S) return;
+    char later[32];
+    int store_only = 0;
+    if (!want[0] || have || (!asked && g_retry && t0 < g_retry && g_retry - t0 <= RETRY_S)) {
+        if (!missing(WALL_DAY, later) && !missing(WALL_EVE, later)) return;
+        want = later;                                                /* the screen is right: time to get one for later */
+        store_only = 1;
+    }
     pthread_t t;
     pthread_mutex_lock(&g_mtx);
     g_job.busy = 1;
     g_job.done = 0;
     snprintf(g_job.id, sizeof g_job.id, "%s", want);
     g_job.light = light_now();
+    g_job.store_only = store_only;
     g_job.own_ver = own_now;
     pthread_mutex_unlock(&g_mtx);
     if (pthread_create(&t, NULL, job, NULL) == 0) pthread_detach(t);
@@ -282,7 +402,10 @@ void wallpaper_poll(void) {
 
 const lv_img_dsc_t * wallpaper_img(void) { return g_pic.px ? &g_dsc : NULL; }
 void wallpaper_on_change(void (*fn)(void)) { g_changed = fn; }
-int wallpaper_state(int slot) { return g_ask[slot].pending ? WALL_BUSY : g_ask[slot].state; }
+int wallpaper_state(int slot) {
+    char id[32];
+    return g_ask[slot].pending || missing(slot, id) ? WALL_BUSY : g_ask[slot].state;
+}
 const char * wallpaper_shown_id(int slot) { return g_ask[slot].pending ? g_ask[slot].want : slot_id(slot); }
 void wallpaper_own_for(int slot) { g_own_slot = slot; }
 
@@ -291,6 +414,7 @@ void wallpaper_choose(int slot, const char * id, const char * name) {
     snprintf(g_ask[slot].name, sizeof g_ask[slot].name, "%s", name);
     g_ask[slot].state = WALL_IDLE;
     g_retry = 0;
+    g_look = 1;
     if (!id[0] || !strcmp(id, slot_id(slot))) {                      /* nothing to fetch */
         g_ask[slot].pending = 0;
         store(slot, id);
@@ -300,6 +424,46 @@ void wallpaper_choose(int slot, const char * id, const char * name) {
         g_ask[slot].pending = 1;
     }
     wallpaper_poll();
+}
+
+int wallpaper_rot_tap(int slot, const char * id) {
+    char * l = settings.dim_wall_list[slot], new[sizeof settings.dim_wall_list[0]] = "", x[32];
+    size_t o = 0;
+    int k = 0, was = 0;
+    if (!wallpaper_id_ok(id)) return 1;
+    if (id[0]) for (int i = 0; list_get(l, i, x); i++) {
+        if (!strcmp(x, id)) { was = 1; continue; }
+        o += (size_t)snprintf(new + o, sizeof new - o, "%s%s", k++ ? "," : "", x);
+    }
+    if (id[0] && !was) {
+        if (k >= WALL_ROT_MAX) return 0;
+        snprintf(new + o, sizeof new - o, "%s%s", k ? "," : "", id);
+    }
+    snprintf(l, sizeof settings.dim_wall_list[0], "%s", new);
+    g_ask[slot].state = WALL_IDLE;
+    g_bad_n = 0;                                                     /* a tap: try the others again too */
+    g_look = 1;
+    if (!id[0] || was) drop_others();
+    settings_save();
+    return 1;
+}
+
+static const char * name_of(const char * id) {                       /* from the gallery, when the window is open */
+    for (int i = 0; i < wallpaper_gallery_count(); i++) {
+        const wall_photo_t * p = wallpaper_gallery_get(i);
+        if (!strcmp(p->id, id)) return tr(p->nl, p->en);
+    }
+    return "";
+}
+
+void wallpaper_rot_set(int slot, int on) {
+    char id[32] = "";
+    g_look = 1;
+    settings.dim_wall_rot[slot] = on;
+    if (on && !settings.dim_wall_list[slot][0]) snprintf(settings.dim_wall_list[slot], sizeof settings.dim_wall_list[0], "%s", slot_id(slot));
+    settings_save();
+    if (!on && list_get(settings.dim_wall_list[slot], 0, id) && !wallpaper_rot_has(slot, slot_id(slot))) wallpaper_choose(slot, id, name_of(id));
+    else drop_others();
 }
 
 #ifdef SIM

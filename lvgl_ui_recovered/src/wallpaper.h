@@ -13,10 +13,12 @@
 
 #define WALL_OWN     "own"
 #define WALL_MAX     40             /* photos in the gallery */
+#define WALL_ROT_MAX 10             /* photos that take turns */
 #define WALL_OWN_MAX (2 * 1024 * 1024)   /* bytes of an own photo; the web page sends about 150 KB */
 
 /* A name that may go into a path or an address: "", or a-z, 0-9 and '-', at most 31. */
 int wallpaper_id_ok(const char * id);
+int wallpaper_list_ok(const char * list);   /* such names with commas, at most WALL_ROT_MAX */
 
 /* ---- UI thread ---- */
 void wallpaper_poll(void);          /* every second or so: starts what is needed, takes what is ready */
@@ -29,6 +31,12 @@ enum { WALL_IDLE = 0, WALL_BUSY, WALL_FAILED };
 int  wallpaper_state(int slot);         /* of the last wallpaper_choose() */
 const char * wallpaper_shown_id(int slot);      /* the choice being fetched, else the stored one */
 
+/* Several photos in turn (settings.dim_wall_rot[slot], dim_wall_list[slot], dim_wall_every). They are all kept on the Toon. */
+void wallpaper_rot_set(int slot, int on);   /* on: starts with the present photo; off: goes on with one of them */
+int  wallpaper_rot_tap(int slot, const char * id);        /* in or out of the list ("": empty it); 0: the list is full */
+int  wallpaper_rot_has(int slot, const char * id);
+int  wallpaper_rot_count(int slot);
+int  wallpaper_any(int slot);       /* 1: a photo is chosen */
 void wallpaper_own_for(int slot);   /* a new own photo becomes this choice */
 
 /* ---- the gallery (the window of settings_wallpaper.c) ---- */

@@ -18,7 +18,7 @@
 #define PIC_IN 5            /* px between the edge of a cell and its preview */
 enum { CELL_NONE = -2, CELL_OWN = -1 };
 
-static lv_obj_t * w_body, * w_grid, * w_status, * w_popup;
+static lv_obj_t * w_body, * w_grid, * w_status, * w_popup, * w_every;
 static lv_obj_t * w_cell[WALL_MAX + 2], * w_tick[WALL_MAX + 2];
 static lv_img_dsc_t w_dsc[WALL_MAX + 1];
 static lv_timer_t * w_timer;
@@ -36,16 +36,24 @@ static const char * cell_id(int k) {
 const char * settings_wallpaper_name(int slot) {
     const char * id = slot == WALL_EVE ? settings.dim_wall_eve : settings.dim_wall;
     const char * name = slot == WALL_EVE ? settings.dim_wall_eve_name : settings.dim_wall_name;
-    if (!id[0]) return tr("Geen", "None");
+    if (settings.dim_wall_rot[slot] && wallpaper_any(slot)) {
+        static char t[2][40];
+        int k = wallpaper_rot_count(slot);
+        if (k == 1) return tr("1 foto", "1 photo");
+        snprintf(t[slot], sizeof t[slot], tr("%d foto's om de beurt", "%d photos in turn"), k);
+        return t[slot];
+    }
+    if (settings.dim_wall_rot[slot] || !id[0]) return tr("Geen", "None");
     if (!strcmp(id, WALL_OWN)) return tr("Eigen foto", "Your own photo");
     return name[0] ? name : id;
 }
 
-/* The choice has a green frame and a tick. */
+/* The choice has a green frame and a tick; all of them when they take turns. */
 static void marks(void) {
     const char * id = wallpaper_shown_id(w_slot);
     for (int i = 0; i < w_n; i++) {
-        int on = strcmp(cell_id(i - 2), id) == 0;
+        const char * c = cell_id(i - 2);
+        int on = !settings.dim_wall_rot[w_slot] ? strcmp(c, id) == 0 : c[0] ? wallpaper_rot_has(w_slot, c) : !wallpaper_any(w_slot);
         lv_obj_set_style_border_color(w_cell[i], lv_color_hex(on ? UI_OK : THEME_ROW_BG), 0);
         if (on) ui_obj_clear_flag(w_tick[i], LV_OBJ_FLAG_HIDDEN); else ui_obj_add_flag(w_tick[i], LV_OBJ_FLAG_HIDDEN);
     }
@@ -56,7 +64,26 @@ static void popup_close(void) {
 }
 static void on_popup_close(lv_event_t * e) { (void)e; popup_close(); }
 static void on_popup_gone(lv_event_t * e) { if (lv_event_get_target(e) == w_popup) w_popup = NULL; }
-static void on_own_use(lv_event_t * e) { (void)e; popup_close(); wallpaper_choose(w_slot, WALL_OWN, ""); marks(); }
+/* A tap on a photo: the choice, or in or out of the list. */
+static void pick(const char * id, const char * name) {
+    if (!settings.dim_wall_rot[w_slot]) wallpaper_choose(w_slot, id, name);
+    else if (!wallpaper_rot_tap(w_slot, id))
+        ui_page_toast(lv_obj_get_parent(w_body), tr("Je hebt al 10 foto's gekozen. Tik er eerst een weg.", "You have chosen 10 photos already. Tap one off first."));
+    marks();
+}
+static void on_own_use(lv_event_t * e) { (void)e; popup_close(); pick(WALL_OWN, ""); }
+
+static void on_rot(lv_event_t * e) {
+    int on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    wallpaper_rot_set(w_slot, on);
+    ui_form_enable(w_every, on);
+    marks();
+}
+static const int EVERY[3] = { 15, 60, 1440 };
+static void on_every(lv_event_t * e) {
+    int i = ui_form_modes_get(lv_event_get_target(e));
+    if (i >= 0 && i < 3) { settings.dim_wall_every = EVERY[i]; settings_save(); }
+}
 
 /* The own photo comes from a phone or computer: the QR code of /foto. */
 static void own_popup(void) {
@@ -83,7 +110,8 @@ static void own_popup(void) {
     lv_obj_t * b = ui_form_button(p, tr("Sluiten", "Close"), 200, 0, on_popup_close, NULL);
     lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, SX(24), -SY(20));
     if (have) {
-        b = ui_form_button(p, tr("Mijn foto gebruiken", "Use my photo"), 280, UI_FORM_BTN_DO, on_own_use, NULL);
+        b = ui_form_button(p, settings.dim_wall_rot[w_slot] && wallpaper_rot_has(w_slot, WALL_OWN) ? tr("Niet meer gebruiken", "Stop using it")
+                                                                                             : tr("Mijn foto gebruiken", "Use my photo"), 280, UI_FORM_BTN_DO, on_own_use, NULL);
         lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, -SX(24), -SY(20));
     }
 }
@@ -92,8 +120,7 @@ static void on_cell(lv_event_t * e) {
     int k = (int)(intptr_t)lv_event_get_user_data(e);
     if (k == CELL_OWN) { own_popup(); return; }
     const wall_photo_t * p = wallpaper_gallery_get(k);
-    wallpaper_choose(w_slot, cell_id(k), p ? tr(p->nl, p->en) : "");
-    marks();
+    pick(cell_id(k), p ? tr(p->nl, p->en) : "");
 }
 
 static void cell(int k, const char * name, const cam_pic_t * pic) {
@@ -217,8 +244,9 @@ static void tick(lv_timer_t * t) {
     if (wallpaper_gallery_newer()) { lv_obj_clean(w_grid); w_n = 0; wallpaper_gallery_take_newer(); build(); }
     if (st != w_state) {
         if (st == WALL_FAILED)
-            ui_page_toast(lv_obj_get_parent(w_body), tr("De foto kon niet worden opgehaald. De vorige keuze blijft staan.",
-                                                        "The photo could not be fetched. The previous choice stays."));
+            ui_page_toast(lv_obj_get_parent(w_body), settings.dim_wall_rot[w_slot]
+                ? tr("Een foto kon niet worden opgehaald. De Toon probeert het later opnieuw.", "A photo could not be fetched. The Toon tries again later.")
+                : tr("De foto kon niet worden opgehaald. De vorige keuze blijft staan.", "The photo could not be fetched. The previous choice stays."));
         w_state = st;
     }
     marks();
@@ -240,7 +268,7 @@ static void on_gone(lv_event_t * e) {
     if (lv_event_get_target(e) != w_grid) return;
     if (w_timer) lv_timer_del(w_timer);
     w_timer = NULL;
-    w_body = w_grid = w_status = w_popup = NULL;
+    w_body = w_grid = w_status = w_popup = w_every = NULL;
     w_n = 0;
     wallpaper_gallery_close();
     wallpaper_own_for(WALL_DAY);
@@ -260,10 +288,20 @@ void open_wallpaper_modal(int slot, void (*closed)(void)) {
     w_cell_w = (w_W - (COLS - 1) * GAP) / COLS;
     w_pic_w = SX(w_cell_w) - 2 * PIC_IN;
     w_pic_h = w_pic_w * DISP_VER / DISP_HOR;
+    static const char * en[3];
+    en[0] = tr("15 minuten", "15 minutes"); en[1] = tr("1 uur", "1 hour"); en[2] = tr("1 dag", "1 day");
+    ui_form_t f = ui_form_begin(w_body, 4, 74, w_W);
+    ui_form_cols(&f, 2);
+    ui_form_toggle_sub(&f, 1, tr("Foto's wisselen", "Photos in turn"), tr("Tik op alle foto's die je wilt zien (hoogstens 10).", "Tap the photos you want (up to 10)."),
+                       settings.dim_wall_rot[slot], on_rot, NULL);
+    int ev = settings.dim_wall_every == 15 ? 0 : settings.dim_wall_every == 1440 ? 2 : 1;
+    w_every = lv_obj_get_parent(ui_form_choice(&f, 1, "", en, 3, ev, on_every, NULL));
+    ui_form_enable(w_every, settings.dim_wall_rot[slot]);
+    ui_form_cols(&f, 1);
     w_grid = lv_obj_create(w_body);
     lv_obj_remove_style_all(w_grid);
     lv_obj_clear_flag(w_grid, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_pos(w_grid, SX(4), SY(74));
+    lv_obj_set_pos(w_grid, SX(4), SY(f.y));
     lv_obj_set_width(w_grid, SX(w_W));
     lv_obj_add_event_cb(w_grid, on_gone, LV_EVENT_DELETE, NULL);
     w_own_ver = wallpaper_own_ver();
@@ -277,6 +315,7 @@ void open_wallpaper_modal(int slot, void (*closed)(void)) {
 lv_obj_t * settings_wallpaper_sim_obj(int which) {
     if (which == 0) return w_grid;
     if (which == 1) return w_popup;
+    if (which == 2) return w_every;                                  /* its parent also holds the switch */
     return which >= 10 && which - 10 < w_n ? w_cell[which - 10] : NULL;
 }
 #endif

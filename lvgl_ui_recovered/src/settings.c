@@ -81,6 +81,7 @@ settings_t settings = {
     .water_src         = -1,
     .dim_inbox_icon    = 1,
     .dim_wall_light    = 1,
+    .dim_wall_every    = 60,
     .weather_location    = "De Bilt",
     .weather_lat         = "",
     .weather_lon         = "",
@@ -581,6 +582,11 @@ void settings_load(void) {
         else if (strcmp(k, "dim_inbox_icon")        == 0) settings.dim_inbox_icon = iv ? 1 : 0;
         else if (strcmp(k, "dim_wall")              == 0) snprintf(settings.dim_wall, sizeof settings.dim_wall, "%s", wallpaper_id_ok(v) ? v : "");
         else if (strcmp(k, "dim_wall_name")         == 0) snprintf(settings.dim_wall_name, sizeof settings.dim_wall_name, "%s", v);
+        else if (strcmp(k, "dim_wall_rot")          == 0) settings.dim_wall_rot[0] = iv != 0;
+        else if (strcmp(k, "dim_wall_rot_eve")      == 0) settings.dim_wall_rot[1] = iv != 0;
+        else if (strcmp(k, "dim_wall_list")         == 0) snprintf(settings.dim_wall_list[0], sizeof settings.dim_wall_list[0], "%s", wallpaper_list_ok(v) ? v : "");
+        else if (strcmp(k, "dim_wall_list_eve")     == 0) snprintf(settings.dim_wall_list[1], sizeof settings.dim_wall_list[1], "%s", wallpaper_list_ok(v) ? v : "");
+        else if (strcmp(k, "dim_wall_every")        == 0) settings.dim_wall_every = iv == 15 || iv == 1440 ? iv : 60;
         else if (strcmp(k, "dim_wall_eve_on")       == 0) settings.dim_wall_eve_on = iv != 0;
         else if (strcmp(k, "dim_wall_eve")          == 0) snprintf(settings.dim_wall_eve, sizeof settings.dim_wall_eve, "%s", wallpaper_id_ok(v) ? v : "");
         else if (strcmp(k, "dim_wall_eve_name")     == 0) snprintf(settings.dim_wall_eve_name, sizeof settings.dim_wall_eve_name, "%s", v);
@@ -1429,6 +1435,11 @@ static void settings_write_file(void) {
     fprintf(f, "dim_wall=%s\n", settings.dim_wall);
     fprintf(f, "dim_wall_name=%s\n", settings.dim_wall_name);
     fprintf(f, "dim_wall_light=%d\n", settings.dim_wall_light);
+    fprintf(f, "dim_wall_rot=%d\n", settings.dim_wall_rot[0]);
+    fprintf(f, "dim_wall_rot_eve=%d\n", settings.dim_wall_rot[1]);
+    fprintf(f, "dim_wall_list=%s\n", settings.dim_wall_list[0]);
+    fprintf(f, "dim_wall_list_eve=%s\n", settings.dim_wall_list[1]);
+    fprintf(f, "dim_wall_every=%d\n", settings.dim_wall_every);
     fprintf(f, "dim_wall_eve_on=%d\n", settings.dim_wall_eve_on);
     fprintf(f, "dim_wall_eve=%s\n", settings.dim_wall_eve);
     fprintf(f, "dim_wall_eve_name=%s\n", settings.dim_wall_eve_name);

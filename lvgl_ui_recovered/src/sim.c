@@ -8015,6 +8015,57 @@ static int sim_dimphototest(const char * dir) {
         unsetenv("SIM_EVENING");
     }
 
+    /* ---- several photos in turn ---- */
+    {
+        extern void open_wallpaper_modal(int, void (*)(void));
+        extern void settings_wallpaper_sim_shown(void);
+        setenv("TOONUI_WALL_URL", getenv("SIM_WALL_GALLERY") ? getenv("SIM_WALL_GALLERY") : "file:///none", 1);
+        setenv("SIM_WALL_TURN", "0", 1);
+        wp_check(wallpaper_list_ok("") && wallpaper_list_ok("a,b-1,own") && !wallpaper_list_ok("a,,b") && !wallpaper_list_ok("a,../b") &&
+                 !wallpaper_list_ok("a,") && !wallpaper_list_ok("1,2,3,4,5,6,7,8,9,10,11") && wallpaper_list_ok("1,2,3,4,5,6,7,8,9,10"), "which lists are good");
+        fo_open(open_display_modal); settings_display_sim_tab(2); pump(20);
+        open_wallpaper_modal(0, settings_wallpaper_sim_shown); wp_until(wp_gal_done, 5000); wp_live(800); pump(40);
+        lv_obj_t * ev = settings_wallpaper_sim_obj(2), * sw = NULL;
+        wp_check(ev && fo_off(ev), "off: how often is greyed");
+        for (uint32_t i = 0; ev && !sw && i < lv_obj_get_child_cnt(lv_obj_get_parent(ev)); i++) {
+            lv_obj_t * row = lv_obj_get_child(lv_obj_get_parent(ev), i);
+            for (uint32_t k = 0; k < lv_obj_get_child_cnt(row); k++) if (lv_obj_check_type(lv_obj_get_child(row, k), &lv_switch_class)) sw = lv_obj_get_child(row, k);
+        }
+        wp_check(sw != NULL, "a switch Foto's wisselen");
+        if (sw) { lv_obj_add_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL); }
+        pump(10);
+        wp_check(settings.dim_wall_rot[0] && !fo_off(ev) && !strcmp(settings.dim_wall_list[0], "own") && wp_marked(1), "on: it starts with the present photo");
+        lv_event_send(wp_cell(2), LV_EVENT_CLICKED, NULL);
+        lv_event_send(wp_cell(3), LV_EVENT_CLICKED, NULL);
+        wp_check(!strcmp(settings.dim_wall_list[0], "own,nieuw,tuin") && wp_marked(1) && wp_marked(2) && wp_marked(3) && !wp_marked(0), "two quick taps: three photos, all marked");
+        wp_check(wp_until(wp_photo_done, 30000) && wallpaper_state(0) == WALL_FAILED, "nieuw has only a preview here: that is said");
+        wp_check(wp_file("tuin.jpg") && !strcmp(wallpaper_sim_have(), "own"), "tuin is stored for its turn");
+        pump(200);
+        fo_layout("wallpaper, several");
+        wp_shot(dir, "venster_wisselen");
+        setenv("SIM_WALL_TURN", "2", 1); wp_live(1500);
+        wp_check(!strcmp(wallpaper_sim_have(), "tuin"), "the next turn: tuin");
+        setenv("SIM_WALL_TURN", "4", 1); wp_live(1500);
+        wp_check(!strcmp(wallpaper_sim_have(), "tuin"), "the turn of the one that is not there: the next in line");
+        setenv("SIM_WALL_TURN", "3", 1); wp_live(1500);
+        wp_check(!strcmp(wallpaper_sim_have(), "own"), "and round again");
+        lv_event_send(wp_cell(2), LV_EVENT_CLICKED, NULL); pump(10);
+        wp_check(!strcmp(settings.dim_wall_list[0], "own,tuin") && !wp_marked(2), "a second tap takes it out");
+        lv_event_send(lv_obj_get_child(lv_obj_get_child(ev, 1), 2), LV_EVENT_CLICKED, NULL);
+        wp_check(settings.dim_wall_every == 1440, "every day");
+        snprintf(settings.dim_wall_list[0], sizeof settings.dim_wall_list[0], "a,b,c,d,e,f,g,h,i,j");
+        wp_check(!wallpaper_rot_tap(0, "tuin") && wallpaper_rot_count(0) == 10, "at most 10");
+        snprintf(settings.dim_wall_list[0], sizeof settings.dim_wall_list[0], "own,tuin");
+        { extern void modal_close(lv_event_t * e); modal_close(NULL); } pump(40);
+        wp_check(fo_find_text(settings_display_sim_wall(0), "2 "), "Scherm says how many");
+        fo_layout("display, dim screen, several photos");
+        wp_shot(dir, "scherm_wisselen");
+        settings.dim_wall[0] = 0;
+        wallpaper_rot_set(0, 0); wp_live(1200);
+        wp_check(!settings.dim_wall_rot[0] && !strcmp(settings.dim_wall, "own") && !wp_file("tuin.jpg"), "off: goes on with one of them, the others leave the Toon");
+        unsetenv("SIM_WALL_TURN");
+    }
+
     /* ---- the dim screen ---- */
     screen_settings_close_modals(); pump(20);
     ui_dim_now(); pump(80);

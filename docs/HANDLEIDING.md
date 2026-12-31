@@ -224,7 +224,9 @@ Zet een foto achter de klok: walvissen, het noorderlicht, de aarde vanuit de rui
 
 **Je eigen foto:** tik op **Eigen foto...** en scan de QR-code met je telefoon, of open `http://<toon>:10081/foto` op je computer. Kies een foto, versleep hem of maak hem groter tot hij goed staat, en tik op **Naar de Toon sturen**. De foto gaat rechtstreeks naar je Toon en blijft daar. Met **Verwijderen** op dezelfde pagina haal je hem weer weg. De grootte van je foto maakt niet uit: de pagina maakt hem passend voor het scherm van je Toon. Een liggende foto past het best.
 
-**Een andere foto na zonsondergang:** zet **Andere foto na zonsondergang** aan en kies daarnaast bij **Foto na zonsondergang** een tweede foto, bijvoorbeeld Europa bij nacht. Kies je daar **Geen**, dan is het dimscherm 's avonds en 's nachts zwart. De Toon wisselt vanzelf bij zonsondergang en zonsopkomst, ook zonder internet.
+**Foto's wisselen:** zet bovenaan het venster met de foto's **Foto's wisselen** aan en tik op alle foto's die je wilt zien, hoogstens 10. Je eigen foto kan erbij. Kies ernaast hoe vaak de foto wisselt: elke 15 minuten, elk uur of elke dag. Nog een tik haalt een foto weer weg. De gekozen foto's staan op je Toon, dus wisselen werkt ook zonder internet.
+
+**Een andere foto na zonsondergang:** zet **Andere foto na zonsondergang** aan en kies daarnaast bij **Foto na zonsondergang** een tweede foto, bijvoorbeeld Europa bij nacht. Kies je daar **Geen**, dan is het dimscherm 's avonds en 's nachts zwart. De Toon wisselt vanzelf bij zonsondergang en zonsopkomst, ook zonder internet. Ook hier kun je foto's laten wisselen. Wil je dag en nacht dezelfde foto, laat de schakelaar dan uit.
 
 De foto staat alleen achter het dimscherm, niet achter het hoofdscherm. Staat het scherm bij Slapen of Weg helemaal uit, dan zie je ook geen foto. Met **Ook op dimscherm** (Kleurthema) schijnt de foto door de gekleurde vlakken heen.
 
