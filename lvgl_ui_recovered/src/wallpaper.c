@@ -69,14 +69,10 @@ static int file_there(const char * p) {
     return stat(p, &st) == 0 && st.st_size > 0;
 }
 
-/* Into /mnt/data, whole or not at all. */
-static int copy_file(const char * from, const char * to) {
-    char tmp[300], buf[4096], dir[200];
+/* Whole or not at all. */
+static int copy_to(const char * from, const char * to) {
+    char tmp[320], buf[4096];
     size_t k;
-    wall_dir(dir, sizeof dir);
-    char cmd[240];
-    snprintf(cmd, sizeof cmd, "mkdir -p '%s'", dir);                 /* mkdir() itself would be a new import (abi-baseline) */
-    bg_system(cmd);
     snprintf(tmp, sizeof tmp, "%s.new", to);
     FILE * a = fopen(from, "rb"), * b = a ? fopen(tmp, "wb") : NULL;
     int ok = b != NULL;
@@ -86,6 +82,14 @@ static int copy_file(const char * from, const char * to) {
     if (ok) ok = rename(tmp, to) == 0;
     if (!ok) unlink(tmp);
     return ok ? 0 : -1;
+}
+
+static int copy_file(const char * from, const char * to) {           /* into the photo folder in /mnt/data */
+    char dir[200], cmd[240];
+    wall_dir(dir, sizeof dir);
+    snprintf(cmd, sizeof cmd, "mkdir -p '%s'", dir);                 /* mkdir() itself would be a new import (abi-baseline) */
+    bg_system(cmd);
+    return copy_to(from, to);
 }
 
 /* Only the photo in use stays on the Toon, and the own one. */
@@ -316,7 +320,7 @@ unsigned wallpaper_own_ver(void) {
 /* ---- the gallery ---- */
 
 typedef struct { wall_photo_t p[WALL_MAX]; int n; cam_pic_t own; int ok; } gal_t;
-static struct { gal_t * now; unsigned gen; int busy, w, h, radius; uint32_t bg; } g_gal;  /* under g_mtx; `now` is set once it is complete */
+static struct { gal_t * now, * next; unsigned gen; int busy, w, h, radius; uint32_t bg; } g_gal;  /* under g_mtx; both are complete once they are set */
 
 static void gal_free(gal_t * g) {
     if (!g) return;
@@ -341,6 +345,8 @@ static int gal_list(gal_t * g, const char * json) {
         if (!mj_str(e, "id", p->id, sizeof p->id) || !p->id[0] || !wallpaper_id_ok(p->id) || !strcmp(p->id, WALL_OWN)) continue;
         if (!mj_str(e, "nl", p->nl, sizeof p->nl)) snprintf(p->nl, sizeof p->nl, "%s", p->id);
         if (!mj_str(e, "en", p->en, sizeof p->en)) snprintf(p->en, sizeof p->en, "%s", p->nl);
+        double v;
+        p->v = mj_num(e, "v", &v) ? (int)v : 0;
         g->n++;
     }
     return g->n;
@@ -354,50 +360,133 @@ static char * read_text(const char * path, size_t max) {
     return b;
 }
 
+/* The list and the previews stay in RAM (about 60 KB) until the Toon restarts. The next time the window shows them at once,
+ * and only the list is fetched, to see whether there is something new. */
+static pthread_mutex_t g_cache = PTHREAD_MUTEX_INITIALIZER;          /* one job at a time in this folder */
+
+static void cache_path(const char * name, char * out, size_t n) {
+#ifdef SIM
+    const char * d = getenv("TOONUI_DATA_DIR");
+    if (d && *d) snprintf(out, n, "%s/wall_cache/%s", d, name);
+    else snprintf(out, n, "/tmp/toonui_wall_%d/%s", (int)getpid(), name);
+#else
+    snprintf(out, n, "/var/volatile/tmp/toonui_wall/%s", name);
+#endif
+}
+
+static void thumb_path(const wall_photo_t * p, char * out, size_t n) {   /* another version: another file */
+    char name[60];
+    snprintf(name, sizeof name, "%s_%d.jpg", p->id, p->v);
+    cache_path(name, out, n);
+}
+
+/* The previews that are not in the list any more */
+static void cache_drop_old(const gal_t * g) {
+    char dir[200], p[500], t[300];
+    cache_path("", dir, sizeof dir);
+    DIR * d = opendir(dir);
+    struct dirent * e;
+    if (!d) return;
+    while ((e = readdir(d)) != NULL) {
+        if (!strstr(e->d_name, ".jpg")) continue;
+        int keep = 0;
+        snprintf(p, sizeof p, "%s%s", dir, e->d_name);
+        for (int i = 0; i < g->n && !keep; i++) { thumb_path(&g->p[i], t, sizeof t); keep = !strcmp(p, t); }
+        if (!keep) unlink(p);
+    }
+    closedir(d);
+}
+
+/* Decode what is in RAM. Returns how many previews are missing; their files are removed. */
+static int gal_thumbs(gal_t * g) {
+    char p[300];
+    int missing = 0;
+    for (int i = 0; i < g->n; i++) {
+        if (g->p[i].thumb.px) continue;
+        thumb_path(&g->p[i], p, sizeof p);
+        if (file_there(p)) gal_thumb(p, &g->p[i].thumb);
+        if (!g->p[i].thumb.px) { unlink(p); missing++; }
+    }
+    return missing;
+}
+
+/* The missing ones with one curl: one connection, so one TLS handshake (1 to 2 s on a Toon 1) */
+static void gal_fetch(const gal_t * g) {
+    size_t cap = 512 + (size_t)g->n * 520, o;
+    char * cmd = malloc(cap), p[300];
+    int k = 0;
+    if (!cmd) return;
+    o = (size_t)snprintf(cmd, cap, WALL_CURL "--max-time 60");
+    for (int i = 0; i < g->n; i++) {
+        if (g->p[i].thumb.px) continue;
+        thumb_path(&g->p[i], p, sizeof p);
+        o += (size_t)snprintf(cmd + o, cap - o, " -o '%s' '%s/thumb/%s.jpg'", p, base_url(), g->p[i].id);
+        if (o >= cap) { free(cmd); return; }
+        k++;
+    }
+    fprintf(stderr, "[wall] fetching %d previews\n", k);
+    if (k && bg_system(cmd) != 0) fprintf(stderr, "[wall] not all previews could be fetched\n");
+    free(cmd);
+}
+
+/* Hand it to the window: the first one is `now`, a newer one waits in `next` until the window takes it. */
+static void gal_give(gal_t * g, unsigned gen, int last) {
+    gal_t * drop = NULL;
+    pthread_mutex_lock(&g_mtx);
+    if (gen != g_gal.gen) drop = g;                                  /* the window was closed meanwhile */
+    else {
+        if (g && g_gal.now) g_gal.next = g;
+        else if (g) g_gal.now = g;
+        if (g || last) g_gal.busy = 0;
+    }
+    pthread_mutex_unlock(&g_mtx);
+    gal_free(drop);
+}
+
 static void * gal_job(void * arg) {
     unsigned gen = (unsigned)(uintptr_t)arg;
-    char tmp[120], own[300];
-    gal_t * g = calloc(1, sizeof *g);
+    char tmp[120], p[300], list[300], cmd[500];
     bg_thread_begin(BG_PRIO_USER);
-    if (g) {
-        if (wallpaper_own_path(own, sizeof own)) gal_thumb(own, &g->own);
-        char cmd[400];
-        tmp_path("list.json", tmp, sizeof tmp);
-        snprintf(cmd, sizeof cmd, WALL_CURL "--max-time 20 -o '%s' '%s/index.json'", tmp, base_url());
-        char * json = bg_system(cmd) == 0 ? read_text(tmp, 16384) : NULL;
-        unlink(tmp);
-        if (json) g->ok = gal_list(g, json) > 0;
-        free(json);
+    pthread_mutex_lock(&g_cache);
+    cache_path("index.json", list, sizeof list);
+    gal_t * g = calloc(1, sizeof *g);
+    if (g && wallpaper_own_path(p, sizeof p)) gal_thumb(p, &g->own);
+
+    /* 1. what is in RAM */
+    char * old = read_text(list, 16384);
+    int shown = 0;
+    if (g && old && gal_list(g, old) > 0 && gal_thumbs(g) == 0) {
+        g->ok = shown = 1;
+        gal_give(g, gen, 0);
+        g = calloc(1, sizeof *g);                                    /* its own photo comes from the first one */
+    } else if (g) { for (int i = 0; i < g->n; i++) free(g->p[i].thumb.px); memset(g->p, 0, sizeof g->p); g->n = 0; }
+
+    /* 2. is there something new? */
+    tmp_path("list.json", tmp, sizeof tmp);
+    snprintf(cmd, sizeof cmd, WALL_CURL "--max-time 20 -o '%s' '%s/index.json'", tmp, base_url());
+    char * json = g && bg_system(cmd) == 0 ? read_text(tmp, 16384) : NULL;
+    if (json && gal_list(g, json) > 0 && !(shown && !strcmp(old, json))) {
+        cache_path("", p, sizeof p);
+        snprintf(cmd, sizeof cmd, "mkdir -p '%s'", p);
+        bg_system(cmd);
+        if (gal_thumbs(g) > 0) gal_fetch(g);
+        int missing = gal_thumbs(g);
+        cache_drop_old(g);
+        /* kept only when it is complete: else the missing ones are tried again the next time */
+        if (missing) unlink(list); else copy_to(tmp, list);
+        g->ok = 1;
+        fprintf(stderr, "[wall] gallery: %d photos, %d previews missing\n", g->n, missing);
+        gal_give(g, gen, 1);
+        g = NULL;
+    } else {
+        fprintf(stderr, "[wall] gallery: %s\n", shown ? (json ? "nothing new" : "from RAM, no connection") : "no connection");
+        if (shown) { gal_free(g); g = NULL; }
+        gal_give(g, gen, 1);                                         /* not shown: with the own photo, `ok` stays 0 */
     }
-    if (g && g->ok) {
-        /* all previews with one curl: one connection, so one TLS handshake (1 to 2 s on a Toon 1) */
-        size_t cap = 512 + (size_t)g->n * 420, o;
-        char * cmd = malloc(cap);
-        if (cmd) {
-            o = (size_t)snprintf(cmd, cap, WALL_CURL "--max-time 60");
-            for (int i = 0; i < g->n; i++) {
-                char name[48];
-                snprintf(name, sizeof name, "t%d.jpg", i);
-                tmp_path(name, tmp, sizeof tmp);
-                o += (size_t)snprintf(cmd + o, cap - o, " -o '%s' '%s/thumb/%s.jpg'", tmp, base_url(), g->p[i].id);
-                if (o >= cap) { cmd[0] = 0; break; }
-            }
-            if (cmd[0] && bg_system(cmd) != 0) fprintf(stderr, "[wall] not all previews could be fetched\n");
-            free(cmd);
-        }
-        for (int i = 0; i < g->n; i++) {
-            char name[48];
-            snprintf(name, sizeof name, "t%d.jpg", i);
-            tmp_path(name, tmp, sizeof tmp);
-            gal_thumb(tmp, &g->p[i].thumb);
-            unlink(tmp);
-        }
-    }
-    fprintf(stderr, "[wall] gallery: %d photos\n", g ? g->n : 0);
-    pthread_mutex_lock(&g_mtx);
-    if (gen == g_gal.gen) { g_gal.now = g; g_gal.busy = 0; g = NULL; }
-    pthread_mutex_unlock(&g_mtx);
-    gal_free(g);                                                     /* the window was closed meanwhile */
+    unlink(tmp);
+    free(json);
+    free(old);
+    pthread_mutex_unlock(&g_cache);
     return NULL;
 }
 
@@ -447,12 +536,33 @@ void wallpaper_gallery_own_again(void) {
     if (wallpaper_own_path(p, sizeof p)) gal_thumb(p, &g->own);
 }
 
+int wallpaper_gallery_newer(void) {
+    pthread_mutex_lock(&g_mtx);
+    int r = g_gal.next != NULL;
+    pthread_mutex_unlock(&g_mtx);
+    return r;
+}
+
+void wallpaper_gallery_take_newer(void) {
+    pthread_mutex_lock(&g_mtx);
+    gal_t * old = g_gal.now;
+    if (g_gal.next && old) {
+        g_gal.next->own = old->own;                                  /* the own photo is not in the list */
+        memset(&old->own, 0, sizeof old->own);
+        g_gal.now = g_gal.next;
+        g_gal.next = NULL;
+    } else old = NULL;
+    pthread_mutex_unlock(&g_mtx);
+    gal_free(old);
+}
+
 void wallpaper_gallery_close(void) {
     pthread_mutex_lock(&g_mtx);
-    gal_t * g = g_gal.now;
-    g_gal.now = NULL;
+    gal_t * g = g_gal.now, * g2 = g_gal.next;
+    g_gal.now = g_gal.next = NULL;
     g_gal.gen++;
     g_gal.busy = 0;
     pthread_mutex_unlock(&g_mtx);
     gal_free(g);
+    gal_free(g2);
 }

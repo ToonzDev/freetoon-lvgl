@@ -28,8 +28,12 @@ int  wallpaper_state(void);         /* of the last wallpaper_choose() */
 const char * wallpaper_shown_id(void);      /* the choice being fetched, else the stored one */
 
 /* ---- the gallery (the window of settings_wallpaper.c) ---- */
-typedef struct { char id[32], nl[40], en[40]; cam_pic_t thumb; } wall_photo_t;   /* thumb.px NULL: no preview */
-void wallpaper_gallery_open(int thumb_w, int thumb_h, int radius, uint32_t bg);   /* fetch the list and the previews (px) */
+typedef struct { char id[32], nl[40], en[40]; int v; cam_pic_t thumb; } wall_photo_t;   /* v: version of the picture; thumb.px NULL: no preview */
+/* Previews of thumb_w x thumb_h px: at once when they are in RAM from the last time, and then a look whether the list
+ * changed (wallpaper_gallery_newer); else fetched. */
+void wallpaper_gallery_open(int thumb_w, int thumb_h, int radius, uint32_t bg);
+int  wallpaper_gallery_newer(void);                       /* 1: a newer list waits */
+void wallpaper_gallery_take_newer(void);                  /* use it; takes the old previews off the screen first */
 int  wallpaper_gallery_state(void);                       /* WALL_BUSY; WALL_IDLE: it is there; WALL_FAILED */
 int  wallpaper_gallery_count(void);                       /* 0 while busy */
 const wall_photo_t * wallpaper_gallery_get(int i);

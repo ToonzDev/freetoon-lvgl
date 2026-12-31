@@ -7925,6 +7925,46 @@ static int sim_dimphototest(const char * dir) {
     lv_event_send(lv_obj_get_child(b, 1), LV_EVENT_CLICKED, NULL);
     wp_live(1000);
 
+    /* ---- again: the previews come from RAM, only what changed is fetched ---- */
+    {
+        extern void open_wallpaper_modal(void (*)(void));
+        const char * gal = getenv("SIM_WALL_GALLERY") ? getenv("SIM_WALL_GALLERY") + 7 : ".";
+        char p[400], q[400];
+        screen_settings_close_modals(); pump(20);
+        snprintf(p, sizeof p, "%s/thumb/kleuren.jpg", gal); snprintf(q, sizeof q, "%s/thumb/kleuren.away", gal);
+        rename(p, q);                                                /* fetching it again would fail now */
+        open_wallpaper_modal(NULL);
+        wp_check(wp_until(wp_gal_done, 5000) && wallpaper_gallery_count() == 3 && wallpaper_gallery_get(1)->thumb.px, "again: all previews from RAM");
+        wp_live(1000);
+        wp_check(!wallpaper_gallery_newer() && wallpaper_gallery_state() == WALL_IDLE && wallpaper_gallery_own()->px, "nothing new: nothing changes");
+        setenv("TOONUI_WALL_URL", "file:///nowhere", 1);
+        screen_settings_close_modals(); pump(20); open_wallpaper_modal(NULL);
+        wp_check(wp_until(wp_gal_done, 5000) && wallpaper_gallery_state() == WALL_IDLE && wallpaper_gallery_count() == 3, "no internet: they are still there");
+        wp_live(800);
+        wp_check(wallpaper_gallery_state() == WALL_IDLE && !fo_find_text(cur_modal, tr("Opnieuw", "Again")), "and no complaint");
+        rename(q, p);
+        setenv("TOONUI_WALL_URL", getenv("SIM_WALL_GALLERY") ? getenv("SIM_WALL_GALLERY") : "file:///none", 1);
+        /* weg is gone, a new one came, tuin has a new picture (v) */
+        snprintf(p, sizeof p, "%s/thumb/tuin.jpg", gal); snprintf(q, sizeof q, "%s/thumb/nieuw.jpg", gal); rename(p, q);
+        snprintf(q, sizeof q, "%s/thumb/weg.jpg", gal); rename(q, p);
+        snprintf(p, sizeof p, "%s/index.json", gal);
+        FILE * f = fopen(p, "w");
+        if (f) { fputs("{\"photos\":[{\"id\":\"nieuw\",\"nl\":\"Nieuw\",\"en\":\"New\"},{\"id\":\"tuin\",\"nl\":\"Tuin\",\"en\":\"Garden\",\"v\":2}]}", f); fclose(f); }
+        screen_settings_close_modals(); pump(20); open_wallpaper_modal(NULL);
+        wp_check(wp_until(wp_gal_done, 5000) && wallpaper_gallery_count() >= 2, "the list changed: previews show at once");   /* the old ones; here the new ones follow within a moment */
+        for (int t = 0; t < 10000 && wallpaper_gallery_count() == 3; t += 20) wp_live(20);
+        pump(60);
+        wp_check(wallpaper_gallery_count() == 2 && !strcmp(wallpaper_gallery_get(0)->id, "nieuw") && wallpaper_gallery_get(0)->thumb.px &&
+                 wallpaper_gallery_get(1)->thumb.px && wp_cell(3) && !wp_cell(4), "then the new one, without closing the window");
+        wp_check(wallpaper_gallery_own()->px && wp_marked(1), "the own photo stays, and stays the choice");
+        fo_layout("wallpaper, newer list");
+        const char * d = getenv("TOONUI_DATA_DIR");
+        snprintf(p, sizeof p, "%s/wall_cache/tuin_2.jpg", d); snprintf(q, sizeof q, "%s/wall_cache/tuin_0.jpg", d);
+        wp_check(!access(p, R_OK) && access(q, R_OK) != 0, "the new picture of tuin is fetched, the old one removed");
+        snprintf(q, sizeof q, "%s/wall_cache/kleuren_0.jpg", d);
+        wp_check(access(q, R_OK) != 0, "a photo that left the list leaves the RAM");
+    }
+
     /* ---- the dim screen ---- */
     screen_settings_close_modals(); pump(20);
     ui_dim_now(); pump(80);

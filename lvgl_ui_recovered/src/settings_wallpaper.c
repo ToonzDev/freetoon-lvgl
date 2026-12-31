@@ -212,6 +212,7 @@ static void tick(lv_timer_t * t) {
         if (gal != WALL_BUSY) { lv_obj_clean(w_grid); wallpaper_gallery_own_again(); build(); }
     }
     if (gal != w_gal) { w_gal = gal; build(); }
+    if (wallpaper_gallery_newer()) { lv_obj_clean(w_grid); w_n = 0; wallpaper_gallery_take_newer(); build(); }
     if (st != w_state) {
         if (st == WALL_FAILED)
             ui_page_toast(lv_obj_get_parent(w_body), tr("De foto kon niet worden opgehaald. De vorige keuze blijft staan.",
