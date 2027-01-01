@@ -41,6 +41,7 @@ extern lv_obj_t * screen_zwave_sim_dlg(void);        /* screen_zwave.c (SIM): SI
 #include "update_check.h"
 #include "homeassistant.h"
 #include "layout.h"
+#include "layout_pick.h"
 #include "tile_slots.h"
 #include "boxtalk.h"
 #include "setpoint_hold.h"
@@ -2514,6 +2515,26 @@ static lv_obj_t * sim_tile_content(void) {
     lv_obj_t * s = screen_settings_create();
     screen_layout_editor_show_slot(getenv("SIM_SLOT") ? atoi(getenv("SIM_SLOT")) : 0); return s;
 }
+/* Indeling kiezen (hold the page dots) with n saved layouts, and the window for the name of a new one */
+static lv_obj_t * sim_layout_pick_n(int n) {
+    static const char * const nm[] = { "Nacht", "Gasten", "Vakantie", "Dag", "Energie", "Verjaardag-van-de-kat", "Kinderen", "Winter", "Zomer", "Thuiswerken", "Weekend", "Test" };
+    for (int i = 0; i < n; i++) layout_save_named(nm[i]);
+    snprintf(settings.active_layout, sizeof settings.active_layout, "%s", n > 1 ? "Gasten" : "");
+    layout_pick_close();
+    lv_obj_t * s = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(s, lv_color_hex(THEME_BG), 0);
+    layout_pick_open(s);
+    settings.active_layout[0] = 0;
+    for (int i = 0; i < n; i++) layout_delete_preset(nm[i]);
+    return s;
+}
+static lv_obj_t * sim_layout_pick(void)     { return sim_layout_pick_n(3); }
+static lv_obj_t * sim_layout_pick_all(void) { return sim_layout_pick_n(12); }
+static lv_obj_t * sim_layout_pick_one(void) { return sim_layout_pick_n(0); }
+static lv_obj_t * sim_layout_name(void) {
+    lv_obj_t * s = screen_layout_editor_create();
+    screen_layout_editor_sim_preset(4, ""); return s;
+}
 /* Made-up news: four sources, one of them without articles. longn: names as long as some feeds have. */
 static void sim_news_sources(int longn) {
     extern void news_set_count(int n);
@@ -2694,6 +2715,10 @@ static const sim_screen_t SCREENS[] = {
     { "layout",        screen_layout_editor_create,       0,         NULL },
     { "dim_layout",    screen_dim_layout_editor_create,   0,         NULL },
     { "tile_content",  sim_tile_content,                  0,         NULL },
+    { "layout_pick",     sim_layout_pick,                 0,         NULL },
+    { "layout_pick_all", sim_layout_pick_all,             0,         NULL },
+    { "layout_pick_one", sim_layout_pick_one,             0,         NULL },
+    { "layout_name",     sim_layout_name,                 0,         NULL },
     { "dim_grid",      screen_dim_create,                 0,         NULL },   /* old name of "dim", kept for scripts */
     { "bootpick",      screen_bootpick_create,            0,         NULL },
     { "bootpick_chosen", screen_bootpick_chosen_create,   0,         NULL },
@@ -4443,6 +4468,85 @@ static void pt_saved(const char * dir) {
     lc_clear(was); free(was); lc_clear(mine); free(mine); free(none);
     pt_home();
 }
+/* Another saved layout on the screen without a restart (layout_pick.c): hold the page dots, and Gebruik in the editor. */
+static int sim_overlaps(lv_obj_t * root, char * what, size_t wn);
+static int pt_timers(void) { int n = 0; for (lv_timer_t * t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)) n++; return n; }
+static void pt_hold_dots(void) {
+    lv_area_t a; lv_obj_get_coords(screen_home_sim_update(4), &a);
+    tap_x = (a.x1 + a.x2) / 2; tap_y = (a.y1 + a.y2) / 2; tap_pressed = 1; pump(60);
+    tap_pressed = 0; pump(10);
+}
+static void pt_pick(const char * dir) {
+    extern int sim_no_restart, sim_restarts;
+    layout_t keep = g_layout;
+    int nr = sim_no_restart, r0 = sim_restarts;
+    sim_no_restart = 1;
+    char w[160];
+    pt_layout(0);  layout_save_named("een");
+    pt_layout(13); layout_save_named("Twee");
+    pt_file("drie", "pages=5\ncontent=1\ntile=14,0,0,0,4,2,1,-1\ntile=1,0,0,2,4,3,1,-1\ntile=12,0,4,0,4,3,1,-1\nc.bind=local:agenda\ntile=12,3,4,0,4,3,1,-1\nc.bind=local:clock\n");
+    g_layout = keep;
+    pt_home();
+    /* the window */
+    int pg = screen_home_page();
+    pt_hold_dots();
+    pt_check(layout_pick_sim_obj(-1) && screen_home_page() == pg, "hold the dots: the window, and the same page");
+    pt_check(layout_pick_sim_obj(3) && !layout_pick_sim_obj(5), "every saved layout is in it");
+    pt_check(layout_pick_sim_obj(-1) && sim_overlaps(layout_pick_sim_obj(-1), w, sizeof w) == 0, "nothing overlaps in it");
+    pt_dump(dir, "pick");
+    sim_tap(5, 5); pump(5);
+    pt_check(!layout_pick_sim_obj(-1), "a tap beside it closes");
+    lt_tap_obj(screen_home_sim_update(4)); pump(5);
+    pt_check(!layout_pick_sim_obj(-1) && screen_home_page() != pg, "a short tap on the dots is still the next page");
+    pt_hold_dots(); lt_tap_obj(layout_pick_sim_obj(-3)); pump(5);
+    pt_check(!layout_pick_sim_obj(-1), "Sluiten");
+    pt_hold_dots(); screen_home_dismiss_modals(); pump(5);
+    pt_check(!layout_pick_sim_obj(-1), "the screen dims: closed");
+    pt_hold_dots(); lt_tap_obj(layout_pick_sim_obj(0)); pump(20);
+    pt_check(!layout_pick_sim_obj(-1) && !settings.active_layout[0], "the one in use: only closes");
+    /* the switch. In the window: Standaard, drie, een, [oud,] Twee */
+    pt_hold_dots(); lv_event_send(layout_pick_sim_obj(1), LV_EVENT_CLICKED, NULL); screen_home_dismiss_modals(); pump(20);
+    pt_check(!settings.active_layout[0], "chosen, and the screen dims just then: nothing happens");
+    pt_hold_dots(); lt_tap_obj(layout_pick_sim_obj(1)); pump(20);
+    pt_check(!strcmp(settings.active_layout, "drie") && g_layout.count == 4 && !layout_pick_sim_obj(-1), "a tap: the other layout");
+    pt_check(lv_scr_act() == screen_home_create() && screen_home_page() == 0 && sim_restarts == r0, "its page 1 is on the screen, without a restart");
+    pt_check(!strcmp(pt_bound(TILE_SLOT_HOME_0), "local:agenda"), "with what its tiles show");
+    pt_page_ok(0, "after the switch"); pt_dump(dir, "pick_after");
+    /* every kind of tile, every page, to and fro: nothing stays behind */
+    long m0 = 0; int t0 = 0;
+    for (int i = 0; i < 12; i++) {
+        pt_check(layout_use(i & 1 ? "Twee" : "een"), "switch %d", i);
+        pump(3);
+        for (int p = 0; p < LAYOUT_PAGES; p++) { screen_home_force_page(p); pump(2); if (i > 9) pt_page_ok(p, "after twelve switches"); }
+        screen_home_force_page(0); pump(3);
+        if (i == 5) { m0 = PT_LIVE(); t0 = pt_timers(); }
+    }
+    long grown = PT_LIVE() - m0;
+    pt_check(pt_timers() == t0, "no timer stays behind (%d, %d)", t0, pt_timers());
+    pt_check(grown < 2000, "no memory stays behind: %ld bytes in six switches", grown);
+    pt_check(sim_restarts == r0, "no restart");
+    /* Gebruik in the editor, opened from Settings */
+    ui_push(screen_settings_create()); pump(10);
+    screen_layout_editor_show(); pump(10);
+    screen_layout_editor_sim_preset(5, "drie"); pump(40);
+    pt_check(!strcmp(settings.active_layout, "drie") && !screen_layout_editor_sim_obj(8) && lv_scr_act() == screen_home_create() && sim_restarts == r0,
+             "Gebruik: the home screen with that layout, without a restart");
+    /* the window for a name: the buttons stand under the field */
+    screen_layout_editor_show(); pump(10);
+    screen_layout_editor_sim_preset(4, ""); pump(10);
+    lv_obj_t * nc = screen_layout_editor_sim_obj(-6);              /* title, field, Opslaan, Annuleer, keyboard */
+    lv_area_t fa = { 0, 0, 0, 0 }, oa = fa, ca = fa, ka = fa;
+    if (nc) { lv_obj_get_coords(lv_obj_get_child(nc, 1), &fa); lv_obj_get_coords(lv_obj_get_child(nc, 2), &oa); lv_obj_get_coords(lv_obj_get_child(nc, 3), &ca); lv_obj_get_coords(lv_obj_get_child(nc, 4), &ka); }
+    pt_check(nc && oa.y1 >= fa.y2 + 8 && ca.y1 >= fa.y2 + 8 && ka.y1 >= oa.y2 + 8 && ka.y1 >= ca.y2 + 8,
+             "the name of a layout: field to %d, buttons %d..%d, keyboard from %d", (int)fa.y2, (int)oa.y1, (int)oa.y2, (int)ka.y1);
+    pt_dump(dir, "name");
+    screen_layout_editor_close(); pump(5);
+    layout_use("");
+    layout_delete_preset("een"); layout_delete_preset("Twee"); layout_delete_preset("drie");
+    sim_no_restart = nr;
+    g_layout = keep;
+    pt_home();
+}
 static int sim_pagestest(const char * dir) {
     ui_init();
     pump(40);
@@ -4557,6 +4661,7 @@ static int sim_pagestest(const char * dir) {
     screen_home_force_page(0); pump(5);
     pt_content(dir);
     pt_saved(dir);
+    pt_pick(dir);
 
     /* 4. the editor */
     screen_layout_editor_show(); pump(30); pt_dump(dir, "editor");

@@ -52,6 +52,7 @@
 #include "radar_view.h"
 #include "homey_parse.h"   /* hy_fold_text */
 #include "layout.h"
+#include "layout_pick.h"
 #include "clock_studio.h"
 #include "tile_flows.h"
 #include "tile_dial.h"
@@ -3266,6 +3267,7 @@ static void on_slot_longpress(lv_event_t * e) {
     screen_layout_editor_show_slot((int)(intptr_t)lv_event_get_user_data(e));
 }
 void screen_home_dismiss_modals(void) {
+    layout_pick_close();      /* Indeling kiezen */
     wq_close_big();
     nw_modal_dismiss();       /* the news reader, if open (tile_news.c) */
     fam_map_close_all();      /* the Life360 map, if open (tile_family.c) */
@@ -3281,10 +3283,11 @@ void screen_home_force_page(int n) { home_show_page(n); }
 lv_obj_t * screen_home_sim_camera(int k) { return kind_obj[cam_tile_type(k)]; }
 /* the object of a kind of tile (NULL: not built) and the page it is on */
 lv_obj_t * screen_home_sim_kind(int type, int * page) { if (page) *page = kind_page[type]; return kind_obj[type]; }
-lv_obj_t * screen_home_sim_update(int which) { return which == 0 ? update_banner : which == 1 ? update_env_btn : which == 2 ? gear_badge : gear_btn; }
+lv_obj_t * screen_home_sim_update(int which) { return which == 0 ? update_banner : which == 1 ? update_env_btn : which == 2 ? gear_badge : which == 4 ? home_pg_btn : gear_btn; }
 #endif
 int screen_home_page(void) { return home_tile_page; }
 /* The page button (bottom right): the next page, after the last the first. */
+static void on_home_pg_hold(lv_event_t * e) { (void)e; layout_pick_open(scr_root); }   /* another saved layout */
 static void on_home_pg_btn(lv_event_t * e) {
     (void)e;
     if (home_npages > 1) home_show_page(home_order[(home_page_pos(home_tile_page) + 1) % home_npages]);
@@ -4216,7 +4219,8 @@ lv_obj_t * screen_home_create(void) {
         lv_obj_align(home_pg_btn, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
         ui_obj_clear_flag(home_pg_btn, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
         ui_obj_add_flag(home_pg_btn, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(home_pg_btn, on_home_pg_btn, LV_EVENT_CLICKED, NULL);
+        lv_obj_add_event_cb(home_pg_btn, on_home_pg_btn, LV_EVENT_SHORT_CLICKED, NULL);
+        lv_obj_add_event_cb(home_pg_btn, on_home_pg_hold, LV_EVENT_LONG_PRESSED, NULL);
         home_pg_lbl = lv_label_create(home_pg_btn);
         ui_obj_set_style_text_font(home_pg_lbl, pf, 0);
         ui_obj_set_style_text_color(home_pg_lbl, lv_color_hex(settings.home_light_mode ? 0x1e2838 : 0xffffff), 0);

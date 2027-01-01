@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <dirent.h>
 #include <unistd.h>
 
@@ -254,6 +255,7 @@ int layout_write(const char * name, const layout_t * L, void (*after)(FILE * f, 
 }
 void layout_save_named(const char * name) { layout_write(name, &g_layout, NULL, NULL); }
 
+static int by_name(const void * a, const void * b) { return strcasecmp(a, b); }
 int layout_list_presets(char out[][LAYOUT_NAME_MAX], int max) {
     DIR * d = opendir(layout_dir());
     if (!d) return 0;
@@ -273,6 +275,7 @@ int layout_list_presets(char out[][LAYOUT_NAME_MAX], int max) {
         n++;
     }
     closedir(d);
+    qsort(out, (size_t)n, sizeof out[0], by_name);
     return n;
 }
 

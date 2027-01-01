@@ -139,7 +139,7 @@ void layout_save_named(const char * name);                       /* without what
  * after(f, i, ud): called after tile i is written, with -1 before the first and -2 after the last. 1 = written. */
 int  layout_read(const char * name, layout_t * L, int * from, void (*other)(void * ud, int tile, const char * line), void * ud);
 int  layout_write(const char * name, const layout_t * L, void (*after)(FILE * f, int tile, void * ud), void * ud);
-int  layout_list_presets(char out[][LAYOUT_NAME_MAX], int max);  /* -> count */
+int  layout_list_presets(char out[][LAYOUT_NAME_MAX], int max);  /* -> count, A to Z */
 void layout_delete_preset(const char * name);
 
 /* Map a grid rect → pixel rect for the active screen. */

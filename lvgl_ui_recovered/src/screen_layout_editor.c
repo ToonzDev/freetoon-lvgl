@@ -26,6 +26,7 @@
 #include "tile_ext.h"
 #include "tile_slots.h"
 #include "layout_content.h"
+#include "layout_pick.h"
 #include "settings.h"
 #include "theme.h"
 #include "i18n.h"
@@ -658,15 +659,17 @@ static void open_name_modal(lv_event_t * e) {
     lv_obj_align(name_ta, LV_ALIGN_TOP_MID, 0, 40);
 
     lv_obj_t * ok = lv_btn_create(card);
-    lv_obj_set_size(ok, SX(130), SY(42));
-    lv_obj_align(ok, LV_ALIGN_TOP_RIGHT, SX(-6), SY(90));
+    lv_obj_update_layout(name_ta);
+    int by = 40 + lv_obj_get_height(name_ta) + 10;       /* under the field, which has the same height on both Toons */
+    lv_obj_set_size(ok, SX(160), 44);
+    lv_obj_align(ok, LV_ALIGN_TOP_RIGHT, -6, by);
     lv_obj_set_style_bg_color(ok, lv_color_hex(0x2e6e3a), 0);
     lv_obj_add_event_cb(ok, on_name_ok, LV_EVENT_CLICKED, NULL);
     lv_obj_t * okl = lv_label_create(ok); lv_label_set_text(okl, tr("Opslaan", "Save")); lv_obj_center(okl);
 
     lv_obj_t * ca = lv_btn_create(card);
-    lv_obj_set_size(ca, SX(130), SY(42));
-    lv_obj_align(ca, LV_ALIGN_TOP_LEFT, SX(6), SY(90));
+    lv_obj_set_size(ca, SX(160), 44);
+    lv_obj_align(ca, LV_ALIGN_TOP_LEFT, 6, by);
     lv_obj_set_style_bg_color(ca, lv_color_hex(0x444444), 0);
     lv_obj_add_event_cb(ca, on_name_cancel, LV_EVENT_CLICKED, NULL);
     lv_obj_t * cal = lv_label_create(ca); lv_label_set_text(cal, tr("Annuleer", "Cancel")); lv_obj_center(cal);
@@ -699,17 +702,28 @@ static void on_preset_load(lv_event_t * e) {
     have_copy = 1;
     show_impl(1);                     /* the editor again, on the loaded layout */
 }
-/* "Gebruik" — make this preset the one shown on home, right now: persist it
- * as the active layout, enable custom layout, and restart so home boots from it.
- * No edit/save round-trip. */
+/* "Gebruik": this layout on the home screen, right now, without Opslaan. The home screen is built again and shown. Only
+ * when blocks of the dim screen moved as well (one editing session: the dim edits go along) the UI restarts. */
+static char use_name[LAYOUT_NAME_MAX];
+static void use_now(void) {
+    int restart = screen_dim_layout_editor_restarts();
+    screen_dim_layout_editor_commit();
+    if (restart) {
+        if (!lc_switch(use_name)) settings_save();
+        fprintf(stderr, "[layout] '%s' on the home screen, and another dim screen: restarting the UI\n", use_name[0] ? use_name : "(standaard)");
+        ui_request_restart();
+        return;
+    }
+    screen_layout_editor_close();
+    screen_dim_layout_editor_close();
+    screen_settings_close_modals();
+    if (!ui_is_dimmed()) ui_go_home();
+    layout_use(use_name);
+}
 static void on_preset_apply(lv_event_t * e) {
     int idx = (int)(intptr_t)lv_event_get_user_data(e);     /* -1 = Standaard */
-    screen_dim_layout_editor_commit();  /* one editing session: the dim edits go along */
-    const char * name = (idx < 0) ? "" : g_preset_names[idx];
-    if (!lc_switch(name)) settings_save();
-    fprintf(stderr, "[layout] preset '%s' set as home — restarting UI\n",
-            name[0] ? name : "(standaard)");
-    le_apply_then(modal, tr("Indeling wordt toegepast", "Applying the layout"), restart_now);   /* ui_launcher.sh respawns; home loads this preset */
+    snprintf(use_name, sizeof use_name, "%s", idx < 0 ? "" : g_preset_names[idx]);
+    le_apply_then(modal, tr("Indeling wordt toegepast", "Applying the layout"), use_now);
 }
 static void on_preset_delete(lv_event_t * e) {
     int idx = (int)(intptr_t)lv_event_get_user_data(e);
@@ -1205,6 +1219,7 @@ lv_obj_t * screen_layout_editor_sim_obj(int which) {
     case -4: case -5: return tab_btn[-which - 1];
     case 8: return pg.close;
     case 9: return close_modal;
+    case -6: return name_modal ? lv_obj_get_child(name_modal, 0) : NULL;
     }
     return NULL;
 }
@@ -1235,13 +1250,14 @@ void screen_layout_editor_sim_preset(int what, const char * name) {
         preset_mgr_close();
         return;
     }
+    if (what == 4) { open_name_modal(NULL); return; }    /* the window for the name stays open */
     if (what == 3) { on_reset(NULL); return; }           /* the window stays open under the question */
     int idx = -1;
     for (int i = 0; i < g_preset_count; i++) if (!strcmp(g_preset_names[i], name)) idx = i;
     lv_obj_t * row = lv_obj_get_child(preset_list, idx + 1), * btns = lv_obj_get_child(row, 1);   /* name, then Gebruik, Bewerk, Verwijderen */
-    lv_obj_t * b = lv_obj_get_child(btns, what == 0 ? 1 : 2);
+    lv_obj_t * b = lv_obj_get_child(btns, what == 5 ? 0 : what == 0 ? 1 : 2);
     if (b) lv_event_send(b, LV_EVENT_CLICKED, NULL);
-    preset_mgr_close();
+    if (what != 5) preset_mgr_close();
 }
 int screen_layout_editor_sim_type(int i) { return modal && i >= 0 && i < edit.count ? edit.tiles[i].type : -1; }
 /* For the simulator: open the "+ Tegel" list of the open editor. */
