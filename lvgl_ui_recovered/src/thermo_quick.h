@@ -6,6 +6,9 @@
 int  thermo_boost_active(void);
 int  thermo_boost_start(void);
 void thermo_boost_stop(void);
+/* The boost ends without going back: +/- (or a stand) took over, so the new temperature stays until the next change. */
+void thermo_boost_forget(void);
+int  thermo_boost_minutes(void);      /* minutes left (rounded up), 0 when none */
 int  thermo_holiday_active(void);
 int  thermo_holiday_start(time_t until);
 void thermo_holiday_stop(void);

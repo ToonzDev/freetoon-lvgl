@@ -17,6 +17,8 @@
 #include "inbox.h"
 #include "boxtalk.h"
 #include "thermostat.h"
+#include "thermo_quick.h"
+#include "thermo_bar.h"
 #include "icons.h"
 #include "homewizard.h"
 #include "energy.h"
@@ -151,6 +153,8 @@ static lv_obj_t * tile_btn_mode_program = NULL;
  * preset's temperature and stays manual (preset_apply). Active preset gets
  * a white border. */
 static lv_obj_t * tile_btn_preset[4] = {0};
+static lv_obj_t * tile_hol_bar, * tile_btn_dn, * tile_btn_up;   /* a holiday: the bar over the presets, and the - and + dimmed */
+static int tile_hol_seen = -1;
 static lv_obj_t * tile_img_flame;
 static lv_obj_t * tile_img_faucet;
 static lv_obj_t * tile_img_drop;
@@ -601,8 +605,8 @@ static void open_thermostat(lv_event_t * e) {
 /* Wrapped via pin_gate so the +/- nudges prompt for the PIN when set.
  * The inner *_apply callbacks do the actual BoxTalk call; pin_gate runs
  * them directly when PIN is off and via the modal when it's on. */
-static void sp_up_apply(void * ctx)   { (void)ctx; thermostat_setpoint_increase(); }
-static void sp_down_apply(void * ctx) { (void)ctx; thermostat_setpoint_decrease(); }
+static void sp_up_apply(void * ctx)   { (void)ctx; thermo_boost_forget(); thermostat_setpoint_increase(); }
+static void sp_down_apply(void * ctx) { (void)ctx; thermo_boost_forget(); thermostat_setpoint_decrease(); }
 static void on_tile_sp_up(lv_event_t * e)   { (void)e; pin_gate(sp_up_apply,   NULL); }
 static void on_tile_sp_down(lv_event_t * e) { (void)e; pin_gate(sp_down_apply, NULL); }
 
@@ -2748,6 +2752,24 @@ static void thermo_tile_refresh(void) {
         }
     }
 
+    /* A holiday: the bar takes the place of the presets (it shows Weg), and - and + dim; a tap anywhere opens the thermostat screen */
+    {
+        int hol = thermo_holiday_active();
+        if (tile_hol_bar) {
+            if (hol) ui_obj_clear_flag(tile_hol_bar, LV_OBJ_FLAG_HIDDEN); else ui_obj_add_flag(tile_hol_bar, LV_OBJ_FLAG_HIDDEN);
+            if (hol) thermo_bar_update(tile_hol_bar);
+        }
+        if (hol != tile_hol_seen) {
+            tile_hol_seen = hol;
+            lv_obj_t * pm[2] = { tile_btn_dn, tile_btn_up };
+            for (int i = 0; i < 2; i++) {
+                if (!pm[i]) continue;
+                if (hol) lv_obj_clear_flag(pm[i], LV_OBJ_FLAG_CLICKABLE); else lv_obj_add_flag(pm[i], LV_OBJ_FLAG_CLICKABLE);
+                ui_obj_set_style_opa(pm[i], hol ? LV_OPA_40 : LV_OPA_COVER, 0);
+            }
+        }
+    }
+
     /* Preset row: selected preset in full colour with white border when in program mode,
      * or highlighted border only (without inner background color) when in manual mode.
      * Unselected presets in dark background. All 4 buttons remain visible (CR3). */
@@ -2765,6 +2787,7 @@ static void thermo_tile_refresh(void) {
         uint32_t border_col = settings.home_light_mode ? 0x1e2838 : 0xffffff;
         for (int i = 0; i < 4; i++) {
             if (!tile_btn_preset[i]) continue;
+            if (thermo_holiday_active() && tile_hol_bar) { ui_obj_add_flag(tile_btn_preset[i], LV_OBJ_FLAG_HIDDEN); continue; }
             ui_obj_clear_flag(tile_btn_preset[i], LV_OBJ_FLAG_HIDDEN);
             int is_active = (i == hi);
             if (is_active) {
@@ -3543,6 +3566,7 @@ static void thermo_tile_build(lv_obj_t * th, int th_w, int th_h, int preview) {
     lv_obj_set_ext_click_area(btn_dn, 8);
     lv_obj_add_event_cb(btn_dn, on_tile_sp_down, LV_EVENT_CLICKED, NULL);
     th_sign_make(btn_dn, 0, btn_sz_h * 4 / 10, sign_col);
+    if (!preview) tile_btn_dn = btn_dn;
 
     lbl_t_setpoint = lv_label_create(sp_row);
     ui_obj_set_style_text_color(lbl_t_setpoint, lv_color_hex(THEME_TEXT_DIM), 0);   /* grey: the room temperature is the one that pops out */
@@ -3594,6 +3618,7 @@ static void thermo_tile_build(lv_obj_t * th, int th_w, int th_h, int preview) {
     lv_obj_set_ext_click_area(btn_up, 8);
     lv_obj_add_event_cb(btn_up, on_tile_sp_up, LV_EVENT_CLICKED, NULL);
     th_sign_make(btn_up, 1, btn_sz_h * 4 / 10, sign_col);
+    if (!preview) tile_btn_up = btn_up;
 
     if (th_cam) video_install_button(sp_row, btn_up, cam_gap);
 
@@ -3691,6 +3716,8 @@ static void thermo_tile_build(lv_obj_t * th, int th_w, int th_h, int preview) {
         ui_obj_set_style_text_color(pl, lv_color_hex(THEME_TEXT_DIM), 0);
         lv_obj_center(pl);
     }
+
+    if (!preview) { tile_hol_bar = thermo_bar_create(p_row, 0, 0, th_inner, p_row_h, open_thermostat); tile_hol_seen = -1; }
 
     /* Room temperature as large as the tile allows: it may grow into the free
      * space above the preset buttons. The tap and the radiator sit left and
@@ -4036,6 +4063,7 @@ static void home_tile_forget(int type) {
         lbl_t_temp = lbl_t_temp_unit = lbl_t_setpoint = lbl_t_program = NULL;
         pressure_banner = pressure_banner_lbl = rt_hvac_banner = NULL;
         for (int i = 0; i < 4; i++) tile_btn_preset[i] = NULL;
+        tile_hol_bar = tile_btn_dn = tile_btn_up = NULL; tile_hol_seen = -1;
         tile_img_flame = tile_img_faucet = tile_img_drop = tile_img_water = tile_lbl_water = NULL;
         break;
     case LT_FORECAST:    for (int i = 0; i < WEATHER_FORECAST_DAYS; i++) hb_blk[i] = NULL; break;

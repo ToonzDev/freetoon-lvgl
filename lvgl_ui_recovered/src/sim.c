@@ -937,6 +937,7 @@ static void mock_state(void) {
     if ((getenv("SIM_OTGW_DATA") || access("/tmp/sim_otgw_data", F_OK) == 0) && !settings.otgw_host[0]) snprintf(settings.otgw_host, sizeof settings.otgw_host, "sim.otgw");
     /* SIM_ZW_DATA=1 or a file /tmp/sim_zonwater: mock solar and water meters (settings_zonwater.c, homewizard.c sim_mock()) */
     { extern void settings_zonwater_sim_setup(void); settings_zonwater_sim_setup(); }
+    if (getenv("SIM_BOOST")) { settings.boost_until = (int)(time(NULL) + 2400); settings.boost_target_centi = (int)(toon_state.setpoint * 100 + 0.5f) + 100; toon_state.setpoint += 1.0f; }   /* a boost running: 40 minutes left */
     if (getenv("SIM_HOLIDAY")) { settings.holiday_until = (int)(time(NULL) + (long)atoi(getenv("SIM_HOLIDAY")) * 86400); toon_state.active_state = 3; toon_state.program_state = 8; }   /* a holiday running: back in that many days */
     /* SIM_SCHED_COMFORT=1: every day Sleep until 07:00, Comfort until 23:00, Sleep: the longest "next switch" text of the week card */
     if (getenv("SIM_SCHED_COMFORT")) {
