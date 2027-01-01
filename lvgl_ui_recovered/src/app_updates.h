@@ -23,6 +23,7 @@
 /* 1 when an entry with this min_toonui value may be installed on the
  * running build ("" / missing = always). Shared with screen_marketplace.c. */
 int  app_catalog_compatible(const char * min_toonui);
+int  app_build_compatible(const char * build, const char * min_toonui);   /* the same for a given build name */
 /* A catalog entry may say "only_toon": "1" or "2". On the other Toon its
  * min_toonui becomes "Toon <n>", which app_catalog_compatible() never accepts:
  * the Marketplace then shows "Vereist Toon 2" and no update is offered. */

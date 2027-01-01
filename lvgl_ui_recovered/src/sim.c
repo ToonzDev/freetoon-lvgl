@@ -7223,6 +7223,11 @@ static int sim_markttest(const char * dir) {
     mk_shot(dir, "3_vrije_tijd");
     mk_tap(screen_marketplace_sim_obj(2, 0), "Alle apps");
     mk_check(screen_marketplace_sim_rows() == 24, "Alle apps: everything again");
+    extern int app_build_compatible(const char *, const char *);
+    mk_check(app_build_compatible("1e746a4", "1.0.12") && app_build_compatible("0409362-dirty", "1.0.12") && app_build_compatible("dev", "1.0.12"),
+             "a build named after its commit may try every app");
+    mk_check(app_build_compatible("1.0.12", "1.0.12") && app_build_compatible("1.0.54-3-gabc1234", "1.0.53") && !app_build_compatible("1.0.11", "1.0.12") &&
+             !app_build_compatible("dev", "Toon 2"), "a released build: only the apps it is new enough for");
     for (int i = 0; i < screen_marketplace_sim_rows(); i++) {   /* only_toon in the catalog: matter is for a Toon 2, camera for a Toon 1 */
         const char * id = screen_marketplace_sim_row_id(i, NULL);
         const char * other = !strcmp(id, "matter") ? "2" : !strcmp(id, "camera") ? "1" : NULL;

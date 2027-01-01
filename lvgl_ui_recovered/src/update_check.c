@@ -158,7 +158,7 @@ static void parse_ver(const char * s, int * a, int * b, int * c) {
  * "-suffix" (git describe: "1.0.36-3-gabc1234-dirty")? Anything else ("dev", "0615ae3", "") is
  * an unversioned build of the tester's own. sscanf alone is not enough: it reads the "0615" of a
  * commit hash as a version. */
-static int version_is_numeric(const char * s) {
+int version_is_numeric(const char * s) {
     if (!s) return 0;
     if (*s == 'v' || *s == 'V') s++;
     for (int part = 0; part < 3; part++) {

@@ -118,16 +118,15 @@ void app_catalog_only_toon(const char * only_toon, char * min_toonui, size_t n) 
         snprintf(min_toonui, n, "Toon %s", only_toon);
 }
 
-int app_catalog_compatible(const char * min_toonui) {
+int app_build_compatible(const char * build, const char * min_toonui) {
     if (!min_toonui || !min_toonui[0]) return 1;
     if (!strncmp(min_toonui, "Toon ", 5)) return 0;      /* for the other Toon, see app_catalog_only_toon() */
-    /* A build without a version tag ("dev") can't be compared; let it try —
-     * the plugin loader's ABI gate is still the final word. */
-    int a, b, c;
-    parse_ver(BUILD_VERSION, &a, &b, &c);
-    if (a == 0 && b == 0 && c == 0) return 1;
-    return ver_cmp(BUILD_VERSION, min_toonui) >= 0;
+    /* A build without a version tag ("dev", or only a commit name: "1e746a4" is not version 1) can't be
+     * compared; let it try — the plugin loader's ABI gate is still the final word. */
+    if (!version_is_numeric(build)) return 1;
+    return ver_cmp(build, min_toonui) >= 0;
 }
+int app_catalog_compatible(const char * min_toonui) { return app_build_compatible(BUILD_VERSION, min_toonui); }
 
 /* End of the JSON object whose '{' is at `open`: the matching '}' (nested
  * objects such as "tile":{...} and braces inside strings skipped), or NULL. */

@@ -55,6 +55,10 @@ void update_install_now(void);       /* download + run the self-installer now */
  * helper scripts from that tag), output to log_path, after delay_s. */
 void update_spawn_installer(const char * log_path, int delay_s);
 
+/* 1 for a release-like version ("1.0.54", "v1.0.54-3-gabc1234"), 0 for a build of one's own ("dev", or only a
+ * commit name such as "1e746a4": a checkout without tags). */
+int version_is_numeric(const char * s);
+
 /* The version string the binary was compiled from. Set by the Makefile
  * via `-DBUILD_VERSION="..."`, or "dev" if the build env doesn't have
  * a git working tree. */
