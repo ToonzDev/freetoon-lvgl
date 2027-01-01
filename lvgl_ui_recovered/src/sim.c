@@ -8066,7 +8066,16 @@ static int sim_dimphototest(const char * dir) {
         wp_check(settings.dim_wall_every == 1440, "every day");
         snprintf(settings.dim_wall_list[0], sizeof settings.dim_wall_list[0], "a,b,c,d,e,f,g,h,i,j");
         wp_check(!wallpaper_rot_tap(0, "tuin") && wallpaper_rot_count(0) == 10, "at most 10");
-        snprintf(settings.dim_wall_list[0], sizeof settings.dim_wall_list[0], "own,tuin");
+        /* photos that left the gallery: not in the window any more, so out of the lists too */
+        snprintf(settings.dim_wall_list[0], sizeof settings.dim_wall_list[0], "verdwenen,own,tuin,ook-weg");
+        snprintf(settings.dim_wall_list[1], sizeof settings.dim_wall_list[1], "verdwenen");
+        screen_settings_close_modals(); pump(20);
+        fo_open(open_display_modal); settings_display_sim_tab(2); pump(20);
+        open_wallpaper_modal(0, settings_wallpaper_sim_shown);
+        wp_check(wallpaper_rot_count(0) == 4, "while the gallery loads nothing changes");
+        wp_until(wp_gal_done, 5000); wp_live(800); pump(20);
+        wp_check(!strcmp(settings.dim_wall_list[0], "own,tuin") && !settings.dim_wall_list[1][0], "gone from the gallery: out of the lists");
+        wp_check(wp_marked(1) && wp_marked(3) && !wp_marked(0) && !wp_marked(2), "the others keep their tick");
         { extern void modal_close(lv_event_t * e); modal_close(NULL); } pump(40);
         wp_check(fo_find_text(settings_display_sim_wall(0), "2 "), "Scherm says how many");
         fo_layout("display, dim screen, several photos");

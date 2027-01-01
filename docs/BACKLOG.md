@@ -1583,7 +1583,7 @@
 
 ### 182. Dim screen photo: several photos in turn
 - **Request** (user, 2026-12-31): rotate a number of photos you picked from the gallery.
-- **Built**: a switch "Foto's wisselen" at the top of the gallery window: every tap adds or removes a photo (at most 10, the own one too), every 15 minutes, hour or day. By day and after sunset each have their own list. All of them are kept in `/mnt/data/freetoon_wall` (at most about 1 MB per list on a Toon 2); one that could not be fetched is skipped and tried again after 10 minutes. Which one is on follows from the clock, so nothing is saved at a change.
+- **Built**: a switch "Foto's wisselen" at the top of the gallery window: every tap adds or removes a photo (at most 10, the own one too), every 15 minutes, hour or day. By day and after sunset each have their own list. All of them are kept in `/mnt/data/freetoon_wall` (at most about 1 MB per list on a Toon 2); one that could not be fetched is skipped and tried again after 10 minutes. Which one is on follows from the clock, so nothing is saved at a change. A photo that was taken out of the gallery leaves the lists when the window opens (it could not be tapped away, and kept one of the 10 places; 2027-01-01).
 - Test: `scripts/dim_photo_test.sh`.
 - **Status**: built, for 1.0.54.
 

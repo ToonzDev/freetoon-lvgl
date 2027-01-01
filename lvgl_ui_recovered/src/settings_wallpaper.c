@@ -19,6 +19,7 @@
 enum { CELL_NONE = -2, CELL_OWN = -1 };
 
 static lv_obj_t * w_body, * w_grid, * w_status, * w_popup, * w_every;
+static int w_tidy;                  /* the lists were compared with this gallery */
 static lv_obj_t * w_cell[WALL_MAX + 2], * w_tick[WALL_MAX + 2];
 static lv_img_dsc_t w_dsc[WALL_MAX + 1];
 static lv_timer_t * w_timer;
@@ -242,6 +243,7 @@ static void tick(lv_timer_t * t) {
     }
     if (gal != w_gal) { w_gal = gal; build(); }
     if (wallpaper_gallery_newer()) { lv_obj_clean(w_grid); w_n = 0; wallpaper_gallery_take_newer(); build(); }
+    if (gal == WALL_IDLE && !w_tidy) { w_tidy = 1; wallpaper_rot_tidy(); }
     if (st != w_state) {
         if (st == WALL_FAILED)
             ui_page_toast(lv_obj_get_parent(w_body), settings.dim_wall_rot[w_slot]
@@ -258,6 +260,7 @@ static void fetch(void) {
     w_n = 0;
     wallpaper_gallery_open(w_pic_w, w_pic_h, 8, THEME_ROW_BG);
     w_gal = WALL_BUSY;
+    w_tidy = 0;
     build();
     status();
 }

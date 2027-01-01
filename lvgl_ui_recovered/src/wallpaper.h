@@ -36,6 +36,7 @@ void wallpaper_rot_set(int slot, int on);   /* on: starts with the present photo
 int  wallpaper_rot_tap(int slot, const char * id);        /* in or out of the list ("": empty it); 0: the list is full */
 int  wallpaper_rot_has(int slot, const char * id);
 int  wallpaper_rot_count(int slot);
+void wallpaper_rot_tidy(void);               /* the gallery is there: photos it no longer has leave the lists */
 int  wallpaper_any(int slot);       /* 1: a photo is chosen */
 void wallpaper_own_for(int slot);   /* a new own photo becomes this choice */
 

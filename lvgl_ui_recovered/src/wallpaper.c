@@ -456,6 +456,20 @@ static const char * name_of(const char * id) {                       /* from the
     return "";
 }
 
+/* A photo that was taken out of the gallery has no cell to tap it away with, and kept one of the places. */
+void wallpaper_rot_tidy(void) {
+    char id[32];
+    if (!wallpaper_gallery_count()) return;
+    for (int slot = 0; slot < 2; slot++)
+        for (int i = 0; list_get(settings.dim_wall_list[slot], i, id); ) {
+            int k = 0;
+            if (strcmp(id, WALL_OWN)) while (k < wallpaper_gallery_count() && strcmp(wallpaper_gallery_get(k)->id, id)) k++;
+            if (k < wallpaper_gallery_count()) { i++; continue; }
+            fprintf(stderr, "[wall] %s is no longer in the gallery: out of the list\n", id);
+            if (!wallpaper_id_ok(id) || !wallpaper_rot_tap(slot, id)) i++;
+        }
+}
+
 void wallpaper_rot_set(int slot, int on) {
     char id[32] = "";
     g_look = 1;
