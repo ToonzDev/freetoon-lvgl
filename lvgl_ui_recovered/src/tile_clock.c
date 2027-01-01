@@ -79,7 +79,7 @@ static void clock_fill(lv_obj_t * tile_clock) {
     ui_label_set_text(lbl_t_date, "");
 }
 
-void ck_tile_build(lv_obj_t * parent) {
+lv_obj_t * ck_tile_build(lv_obj_t * parent) {
     /* --- Clock / Date tile (LT_CLOCK) --- */
     lv_obj_t * tile_clock = lv_obj_create(parent);
     lv_obj_set_size(tile_clock, 330, 140);
@@ -98,6 +98,7 @@ void ck_tile_build(lv_obj_t * parent) {
     }
     clock_card_style(tile_clock);
     clock_fill(tile_clock);
+    return tile_clock;
 }
 
 void ck_tile_update(void) {

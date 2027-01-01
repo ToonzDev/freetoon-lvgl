@@ -155,6 +155,7 @@ void layout_type_min(int type, int * min_w, int * min_h);
 /* The placed tile of `type` (a visible one first, on a page that can show
  * it), or NULL if none. */
 const layout_tile_t * layout_find(int type);
+void layout_set_page(int page);     /* the page on show: its tile goes first in layout_find() */
 
 /* 1 if home page `page` (0 = page 1, 1 = page 2, 2 = page 3) can show tile
  * type `type`: pages 2 and 3 only render integration slots and the rain tile. */

@@ -274,18 +274,22 @@ int layout_type_fits_page(int type, int page) {
     return 0;
 }
 
-/* The tile that places `type` on the home screen: on a page that can show it,
- * a visible one first (a hidden duplicate earlier in the list used to win and
+static int g_page;                     /* the home page on show, or the one a tile is being built on */
+void layout_set_page(int page) { g_page = page; }
+
+/* The tile that places `type` on the home screen: on a page that can show it, the one on the page of
+ * layout_set_page() first, then any visible one (a hidden duplicate earlier in the list used to win and
  * hide the tile). */
 const layout_tile_t * layout_find(int type) {
-    const layout_tile_t * hidden = NULL;
+    const layout_tile_t * hidden = NULL, * other = NULL;
     for (int i = 0; i < g_layout.count; i++) {
         const layout_tile_t * t = &g_layout.tiles[i];
         if (t->type != type || !layout_type_fits_page(type, t->page)) continue;
-        if (t->visible) return t;
+        if (t->visible && t->page == g_page) return t;
+        if (t->visible && !other) other = t;
         if (!hidden) hidden = t;
     }
-    return hidden;
+    return other ? other : hidden;
 }
 
 /* Grid-rect intersection (half-open cells). */

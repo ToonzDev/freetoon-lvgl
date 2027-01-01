@@ -7,7 +7,7 @@
 #include "lvgl/lvgl.h"
 
 void camtile_build(int k, lv_obj_t * tile, uint32_t accent);   /* fill the empty tile of camera k */
-void camtile_forget(void);                                     /* the home screen was deleted; the pictures stay */
+void camtile_forget(int k);                                    /* the tile was deleted; the picture stays */
 void camtile_reset(int k);                                     /* its settings changed: start again */
 #ifdef SIM
 void camtile_sim_put(int k, const char * jpg, int age_s);      /* this picture, taken age_s seconds ago */

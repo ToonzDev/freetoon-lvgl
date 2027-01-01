@@ -100,7 +100,7 @@ void nw_sum_update(void) {
     ui_label_set_text(tile_news_sum_lbl, buf[0] ? buf : tr("Geen nieuws", "No news"));
 }
 
-void nw_ticker_update(int home_page) {
+void nw_ticker_update(int on_show) {
     /* News ticker text — rebuild only when the lead headline changes (every
      * ~15 min) so the scroll animation isn't reset each second. */
     if (!news_ticker) return;
@@ -108,7 +108,7 @@ void nw_ticker_update(int home_page) {
      * re-show it. */
     const layout_tile_t * Lnt = layout_find(LT_NEWS_TICKER);
     int layout_hides_ticker = (!Lnt || !Lnt->visible);
-    if (settings.news_enabled && news_count() > 0 && home_page == 0 && !layout_hides_ticker) {
+    if (settings.news_enabled && news_count() > 0 && on_show && !layout_hides_ticker) {
         if (news_box) ui_obj_clear_flag(news_box, LV_OBJ_FLAG_HIDDEN);
         ui_obj_clear_flag(news_ticker, LV_OBJ_FLAG_HIDDEN);
         char t0[NEWS_TITLE_MAX], l0[NEWS_LINK_MAX];
@@ -149,26 +149,6 @@ void nw_modal_update(void) {
     if (!(news_modal && news_seq() != news_modal_seq)) return;
     news_modal_seq = news_seq();
     news_list_rebuild();
-}
-
-void nw_ticker_page0(void) {
-    /* ticker belongs to page 0 — show it again (if news is on, and the
-     * custom layout hasn't hidden it). */
-    if (!(news_ticker && settings.news_enabled)) return;
-    const layout_tile_t * L = layout_find(LT_NEWS_TICKER);
-    if (L && L->visible) {
-        if (news_box) ui_obj_clear_flag(news_box, LV_OBJ_FLAG_HIDDEN);
-        ui_obj_clear_flag(news_ticker, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        if (news_box) ui_obj_add_flag(news_box, LV_OBJ_FLAG_HIDDEN);
-        ui_obj_add_flag(news_ticker, LV_OBJ_FLAG_HIDDEN);
-    }
-}
-
-void nw_ticker_hide(void) {
-    /* hide the page-0 ticker so it doesn't draw over the page-2 slots */
-    if (news_box) ui_obj_add_flag(news_box, LV_OBJ_FLAG_HIDDEN);
-    if (news_ticker) ui_obj_add_flag(news_ticker, LV_OBJ_FLAG_HIDDEN);
 }
 
 void nw_modal_dismiss(void) {
@@ -575,7 +555,7 @@ void nw_sum_build(lv_obj_t * tile) {
     ui_label_set_text(tile_news_sum_lbl, "...");
 }
 
-void nw_ticker_build(lv_obj_t * root) {
+lv_obj_t * nw_ticker_build(lv_obj_t * root) {
     /* News ticker — in custom layout, rendered inside its own tile box adhering
      * to the grid cell bounds (width & height); in default layout, full-width strip
      * at the top of the bottom band. Tap opens the news reader (headline list +
@@ -657,6 +637,7 @@ void nw_ticker_build(lv_obj_t * root) {
         lv_obj_add_event_cb(news_ticker, nw_tap, LV_EVENT_CLICKED, NULL);
         if (!nt_show) ui_obj_add_flag(news_ticker, LV_OBJ_FLAG_HIDDEN);
     }
+    return news_box ? news_box : news_ticker;
 }
 
 /* A preview of the ticker tile (LT_NEWS_TICKER) for the "Tegel toevoegen" window (tile_preview.c): the card at w x h px
@@ -701,8 +682,8 @@ void nw_sum_preview(lv_obj_t * tile) {
     tile_news_sum_lbl = s_lbl;
 }
 
-void nw_forget(void) {
-    tile_news_sum_lbl = NULL;
+void nw_sum_forget(void) { tile_news_sum_lbl = NULL; }
+void nw_ticker_forget(void) {
     news_box = NULL;
     news_ticker = NULL;
     news_last_first[0] = '\0';

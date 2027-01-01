@@ -354,15 +354,16 @@ void camtile_build(int k, lv_obj_t * tile, uint32_t accent) {
     if (!g_tick) g_tick = lv_timer_create(tick, 500, NULL);
 }
 
-void camtile_forget(void) {
+void camtile_forget(int k) {
+    if (k < 0 || k >= CAM_MAX) return;
     pthread_mutex_lock(&g_mtx);
-    for (int k = 0; k < CAM_MAX; k++) {
-        view_t * v = &g_view[k];
-        v->tile = v->img = v->info = v->name = v->sub = v->cap = NULL;
-        v->want = 0;
-    }
+    view_t * v = &g_view[k];
+    v->tile = v->img = v->info = v->name = v->sub = v->cap = NULL;
+    v->want = 0;
+    int left = 0;
+    for (int i = 0; i < CAM_MAX; i++) left += g_view[i].tile != NULL;
     pthread_mutex_unlock(&g_mtx);
-    if (g_tick) { lv_timer_del(g_tick); g_tick = NULL; }
+    if (!left && g_tick) { lv_timer_del(g_tick); g_tick = NULL; }
 }
 
 void camtile_reset(int k) {
