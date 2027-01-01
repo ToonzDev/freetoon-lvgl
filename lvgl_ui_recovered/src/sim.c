@@ -2172,7 +2172,7 @@ SIM_WIN(open_ketel_modal)         SIM_WIN(open_vent_homey_modal)
 SIM_WIN(open_cameras_modal)      SIM_WIN(open_stekkers_modal) SIM_WIN(open_ventilatie_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
 SIM_WIN(open_meters_modal)       SIM_WIN(open_water_modal)          SIM_WIN(open_zon_modal)
 SIM_WIN(open_news_modal)         SIM_WIN(open_news_add_modal)   SIM_WIN(open_news_known_modal)   SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
-SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
+SIM_WIN(open_telegram_modal)
 SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
 SIM_WIN(open_restart_confirm)
 SIM_WIN(open_restart_after_change)
@@ -2509,11 +2509,10 @@ extern void open_vh_pick_sim(void);
 static lv_obj_t * sim_win_vent_homey_pick(void) {
     lv_obj_t * s = sim_win_vent_homey_on(); open_vh_pick_sim(); return s;
 }
-extern void screen_settings_open_tile_slot_single_modal(int slot);
-static lv_obj_t * sim_win_slot(void) {
-    /* SIM_SLOT=n: another tile slot (4 = page 2's first tile, 20 = the dim Integratie block) */
+static lv_obj_t * sim_tile_content(void) {
+    /* the layout editor on what a tile shows; SIM_SLOT=n: another slot (4 = page 2's first tile, 20 = the dim Integratie block) */
     lv_obj_t * s = screen_settings_create();
-    screen_settings_open_tile_slot_single_modal(getenv("SIM_SLOT") ? atoi(getenv("SIM_SLOT")) : 0); return s;
+    screen_layout_editor_show_slot(getenv("SIM_SLOT") ? atoi(getenv("SIM_SLOT")) : 0); return s;
 }
 /* Made-up news: four sources, one of them without articles. longn: names as long as some feeds have. */
 static void sim_news_sources(int longn) {
@@ -2688,14 +2687,13 @@ static const sim_screen_t SCREENS[] = {
     { "win_notify",       sim_win_open_notify_modal,       SCR_WINDOW, NULL },
     { "win_sound",        sim_win_open_sound_modal,        SCR_WINDOW, NULL },
     { "win_telegram",     sim_win_open_telegram_modal,     SCR_WINDOW, NULL },
-    { "win_tile_slots",   sim_win_open_tile_slots_modal,   SCR_WINDOW, NULL },
-    { "win_slot",         sim_win_slot,                    SCR_WINDOW, NULL },
     { "win_uimode",       sim_win_open_uimode_modal,       SCR_WINDOW, NULL },
     { "meteradapters", screen_meteradapters_create,       0,         NULL },
     { "domoticz",      screen_domoticz_create,            0,         NULL },
     { "ha_devices",    screen_ha_devices_create,          0,         NULL },
     { "layout",        screen_layout_editor_create,       0,         NULL },
     { "dim_layout",    screen_dim_layout_editor_create,   0,         NULL },
+    { "tile_content",  sim_tile_content,                  0,         NULL },
     { "dim_grid",      screen_dim_create,                 0,         NULL },   /* old name of "dim", kept for scripts */
     { "bootpick",      screen_bootpick_create,            0,         NULL },
     { "bootpick_chosen", screen_bootpick_chosen_create,   0,         NULL },
@@ -3211,6 +3209,7 @@ static int sim_settingstest(const char * dir) {
  * not, "Kies app" and "Geen app gekozen" on the dim editor. Exit 1 when a check fails.
  * Run it with TOONUI_DATA_DIR pointing at an empty directory: it saves layouts. */
 #include "layout_edit_ui.h"
+#include "tile_rot.h"
 #include <sys/wait.h>
 static int lt_n, lt_fail;
 static const char * lt_dir;                   /* when given: a picture of the main states goes here */
@@ -3312,6 +3311,7 @@ static void lt_moves(const lt_ed_t * e) {
     lt_open(e, S1, 5);
     lt_check(!e->changed() && lt_off(e->obj(3)), "nothing changed: Opslaan is grey", v);
     lt_check(!lt_clickable(e->obj(0)) && !lt_clickable(e->obj(1)), "no tile chosen: the switch is grey and dead", v);
+    lt_check(lt_clickable(e->obj(-1)) && !e->obj(-2), "no tile chosen: Inhoud works, its panel is not open", v);
     lt_check(lt_off(e->obj(2)), "no tile chosen: the trash can is grey", v);
     lt_pick(e, 2);
     lt_check(lt_clickable(e->obj(0)) && lt_clickable(e->obj(1)), "tile chosen: the switch works", v);
@@ -3479,6 +3479,13 @@ static void lt_session(void) {
     lt_check(screen_layout_editor_sim_obj(8) == NULL, "Dimscherm tab: the home editor is gone", v);
     lt_check(screen_dim_layout_editor_sim_obj(8) != NULL, "Dimscherm tab: the dim editor is open", v);
     lt_check(screen_dim_layout_editor_sim_obj(9) == NULL, "Dimscherm tab: no popup", v);
+    {   /* of the tabs only Dimscherm is lit */
+        lv_obj_t * dt = screen_dim_layout_editor_sim_obj(7), * row = lv_obj_get_parent(dt);
+        lv_color_t lit = lv_obj_get_style_bg_color(dt, 0);
+        int same = 0;
+        for (uint32_t i = 0; i < lv_obj_get_child_cnt(row); i++) same += lv_obj_get_style_bg_color(lv_obj_get_child(row, (int32_t)i), 0).full == lit.full;
+        lt_check(same == 1, "Dimscherm tab: that tab is lit, the others are not", v);
+    }
     lt_check(screen_layout_editor_changed(), "the home edit is kept while the dim editor is open", v);
     lt_check(!lt_off(screen_dim_layout_editor_sim_obj(3)), "the dim editor's Opslaan is active (the home edit counts)", v);
     lt_check(!screen_dim_layout_editor_changed(), "nothing changed in the dim layout itself", v);
@@ -3564,39 +3571,36 @@ static void lt_session(void) {
 
 static void lt_dim_only(void) {
     const char * v = "dim extra";
-    /* the Integratie block: Kies app, and what the block says about its app */
-    static const lt_box B[] = { {0,3,3,2}, {4,3,4,2} };
+    /* Inhoud: the Integratie block gets its choices, the others say that their content is fixed */
     for (int i = 0; i < DB_COUNT; i++) g_dim_blocks[i].visible = 0;
     g_dim_blocks[DB_INTEG] = (dim_block_t){ 0, 3, 3, 2, 1 };
     g_dim_blocks[DB_THERMO] = (dim_block_t){ 4, 3, 4, 2, 1 };
-    (void)B;
     tile_slots_bind(TILE_SLOT_DIM, "");
     screen_layout_editor_close(); screen_dim_layout_editor_close();
     screen_dim_layout_editor_show(); pump(30);
     lt_dump("dim", "integratie_none_chosen");
-    lv_obj_t * app = screen_dim_layout_editor_sim_obj(10);
     lv_obj_t * integ = screen_dim_layout_editor_sim_obj(20 + DB_INTEG);
-    lv_obj_t * thermo = screen_dim_layout_editor_sim_obj(20 + DB_THERMO);
-    lt_check(app && lv_obj_get_child_cnt(app) == 2, "Kies app has two lines", v);
-    lt_check(app && !strcmp(lv_label_get_text(lv_obj_get_child(app, 0)), tr("Kies app", "Pick app")), "line 1: Kies app", v);
-    lt_check(app && !strcmp(lv_label_get_text(lv_obj_get_child(app, 1)), tr("Integratie", "Integration")), "line 2: Integratie", v);
-    lt_check(lt_off(app), "no block chosen: Kies app is grey", v);
-    lt_check(integ && lv_obj_get_child_cnt(integ) == 2, "the Integratie block has a second line", v);
-    lt_check(integ && !strcmp(lv_label_get_text(lv_obj_get_child(integ, 1)), tr("Geen app gekozen", "No app chosen")), "no app chosen: 'Geen app gekozen' in the block", v);
-    lt_check(thermo && lv_obj_get_child_cnt(thermo) == 1, "other blocks have no second line", v);
-    lt_tap_obj(thermo); pump(5);
-    lt_check(lt_off(app), "another block chosen: Kies app is grey", v);
-    lt_tap_obj(integ); pump(5);
-    lt_check(!lt_off(app), "the Integratie block chosen: Kies app is active", v);
+    lt_check(integ && ect_find_label(integ, tr("Nog niets gekozen", "Nothing chosen yet")), "no app chosen: the block says so", v);
+    lt_tap_obj(screen_dim_layout_editor_sim_obj(-1)); pump(10);
+    lv_obj_t * pan = screen_dim_layout_editor_sim_obj(-2);
+    lt_check(pan != NULL, "Inhoud: the panel", v);
+    lt_tap_obj(screen_dim_layout_editor_sim_obj(20 + DB_THERMO)); pump(5);
+    lt_check(pan && ect_find_label(pan, tr("Dit blok heeft een vaste inhoud.", "This block has fixed content.")), "the thermostat block: fixed content", v);
+    lt_tap_obj(screen_dim_layout_editor_sim_obj(20 + DB_INTEG)); pump(5);
+    lv_obj_t * dd = pan ? htt_find_dd(pan, tr("Geen", "None")) : NULL;
+    lt_check(dd != NULL && !ect_find_label(pan, tr("Wisselen", "Rotate")), "the Integratie block: a list, and no Wisselen", v);
     lt_dump("dim", "integratie_chosen");
-    lt_tap_obj(thermo); pump(5);
-    lt_check(lt_off(app), "back to another block: grey again", v);
-    tile_slots_bind(TILE_SLOT_DIM, "testapp");
-    pump(90);                                                                       /* the block looks at its app once a second */
-    lt_check(!strcmp(lv_label_get_text(lv_obj_get_child(integ, 1)), "testapp"), "an app is chosen: its name shows in the block", v);
+    if (dd && lv_dropdown_get_option_cnt(dd) > 1) {
+        char nm[64];
+        lv_dropdown_set_selected(dd, 1); lv_dropdown_get_selected_str(dd, nm, sizeof nm);
+        lv_event_send(dd, LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+        lt_check(ect_find_label(screen_dim_layout_editor_sim_obj(20 + DB_INTEG), nm) != NULL, "an app is chosen: its name shows in the block", v);
+        lt_check(screen_dim_layout_editor_changed() && !screen_dim_layout_editor_restarts(), "that is a change that needs no restart", v);
+        lt_check(!settings.tile_slot_dim[0], "and it is not kept before Opslaan", v);
+        lt_tap_obj(screen_dim_layout_editor_sim_obj(3)); pump(20);
+        lt_check(settings.tile_slot_dim[0] && !screen_dim_layout_editor_sim_obj(8), "Opslaan: kept, the editor is closed", v);
+    }
     tile_slots_bind(TILE_SLOT_DIM, "");
-    pump(90);
-    lt_check(!strcmp(lv_label_get_text(lv_obj_get_child(integ, 1)), tr("Geen app gekozen", "No app chosen")), "the app is removed: 'Geen app gekozen' again", v);
     screen_dim_layout_editor_close();
 
     /* hide with the trash can, bring back with + Tegel */
@@ -4054,6 +4058,7 @@ static int sim_layouttest(const char * dir) {
 #include <stdarg.h>
 extern void modal_close(lv_event_t * e);
 extern lv_obj_t * screen_home_sim_kind(int type, int * page);
+extern lv_obj_t * screen_home_sim_update(int which);
 static void sim_ext_color_devices(int open);
 #ifdef __SANITIZE_ADDRESS__           /* the exact number of bytes in use; mallinfo counts glibc's own cache too, so without ASan it is not looked at */
 size_t __sanitizer_get_current_allocated_bytes(void);
@@ -4120,11 +4125,188 @@ static void pt_page_ok(int pg, const char * what) {
                  (int)a.x1, (int)a.y1, (int)lv_area_get_width(&a), (int)lv_area_get_height(&a), x, y, w, h);
     }
 }
+/* No button of a tile lies under the gear, which is on every page. */
+static int pt_under_gear(lv_obj_t * o, const lv_area_t * g) {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return 0;
+    if (lv_obj_check_type(o, &lv_btn_class)) {
+        lv_area_t a; lv_obj_get_coords(o, &a);
+        int cx = (g->x1 + g->x2) / 2, cy = (g->y1 + g->y2) / 2, r = (g->x2 - g->x1) / 2;
+        int dx = cx < a.x1 ? a.x1 - cx : cx > a.x2 ? cx - a.x2 : 0, dy = cy < a.y1 ? a.y1 - cy : cy > a.y2 ? cy - a.y2 : 0;
+        if (dx * dx + dy * dy < r * r) return 1;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) if (pt_under_gear(lv_obj_get_child(o, (int32_t)i), g)) return 1;
+    return 0;
+}
+static void pt_gear_ok(int pg, const char * what) {
+    lv_obj_t * gear = screen_home_sim_update(3);
+    if (!gear) { pt_check(0, "%s: a gear", what); return; }
+    lv_area_t g; lv_obj_get_coords(gear, &g);
+    for (int i = 0; i < g_layout.count; i++) {
+        const layout_tile_t * L = &g_layout.tiles[i];
+        lv_obj_t * o = L->page == pg && L->type != LT_SLOT ? screen_home_sim_kind(L->type, NULL) : NULL;
+        if (L->type == LT_THERMO_DIAL && L->h <= 3 && DISP_VER < 600) continue;   /* too low on a Toon 1 to move its stands below the gear */
+        if (o) pt_check(!pt_under_gear(o, &g), "%s: '%s' %dx%d on page %d has no button under the gear", what, layout_type_name(L->type), L->w, L->h, pg + 1);
+    }
+}
 static void pt_load(const char * txt) {
     char p[300]; snprintf(p, sizeof p, "%s/toonui_layout_pt.cfg", getenv("TOONUI_DATA_DIR") ? getenv("TOONUI_DATA_DIR") : ".");
     FILE * f = fopen(p, "w");
     if (f) { fputs(txt, f); fclose(f); }
     layout_load_named("pt");
+}
+/* What a tile shows, in the editor: nothing is kept before Opslaan, and then without a restart. */
+static lv_obj_t * pt_dd(void) { lv_obj_t * p = screen_layout_editor_sim_obj(-2); return p ? htt_find_dd(p, "") : NULL; }
+static int pt_choose(lv_obj_t * dd, const char * name) {
+    char b[64];
+    for (int i = 0; dd && i < lv_dropdown_get_option_cnt(dd); i++) {
+        lv_dropdown_set_selected(dd, (uint16_t)i); lv_dropdown_get_selected_str(dd, b, sizeof b);
+        if (!strcmp(b, name)) { lv_event_send(dd, LV_EVENT_VALUE_CHANGED, NULL); pump(5); return 1; }
+    }
+    return 0;
+}
+static lv_obj_t * pt_box(lv_obj_t * o, const char * t) {
+    if (lv_obj_check_type(o, &lv_checkbox_class)) return strcmp(lv_checkbox_get_text(o), t) ? NULL : o;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) { lv_obj_t * r = pt_box(lv_obj_get_child(o, (int32_t)i), t); if (r) return r; }
+    return NULL;
+}
+static void pt_press(const char * t) {                     /* a button of the panel, by its text */
+    lv_obj_t * p = screen_layout_editor_sim_obj(-2), * l = p ? ect_find_label(p, t) : NULL;
+    pt_check(l != NULL, "the panel has '%s'", t);
+    if (l) { lt_tap_obj(lv_obj_get_parent(l)); pump(5); }
+}
+static void pt_panel_fits(const char * what) {             /* nothing of the panel sticks out, and nothing overlaps */
+    lv_obj_t * p = screen_layout_editor_sim_obj(-2);
+    if (!p) { pt_check(0, "%s: a panel", what); return; }
+    lv_obj_update_layout(p);
+    lv_area_t pa, a, b; lv_obj_get_coords(p, &pa);
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(p); i++) {
+        lv_obj_t * o = lv_obj_get_child(p, (int32_t)i);
+        if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) continue;
+        lv_obj_get_coords(o, &a);
+        pt_check(a.x1 >= pa.x1 && a.y1 >= pa.y1 && a.x2 <= pa.x2 && a.y2 <= pa.y2, "%s: part %d is inside the panel", what, (int)i);
+        for (uint32_t k = i + 1; k < lv_obj_get_child_cnt(p); k++) {
+            lv_obj_t * q = lv_obj_get_child(p, (int32_t)k);
+            if (lv_obj_has_flag(q, LV_OBJ_FLAG_HIDDEN)) continue;
+            lv_obj_get_coords(q, &b);
+            pt_check(a.y2 < b.y1 || b.y2 < a.y1 || a.x2 < b.x1 || b.x2 < a.x1, "%s: parts %d and %d do not overlap", what, (int)i, (int)k);
+        }
+        if (lv_obj_check_type(o, &lv_btn_class)) {
+            lv_obj_get_coords(lv_obj_get_child(o, 0), &b);
+            pt_check(b.x1 >= a.x1 && b.x2 <= a.x2, "%s: '%s' fits its button", what, lv_label_get_text(lv_obj_get_child(o, 0)));
+        }
+    }
+}
+static void pt_content(const char * dir) {
+    int ha = settings.enable_ha, dz = settings.enable_domoticz, hy = settings.enable_homey;
+    char dh[sizeof settings.domoticz_host], hh[sizeof settings.homey_host];
+    memcpy(dh, settings.domoticz_host, sizeof dh); memcpy(hh, settings.homey_host, sizeof hh);
+    settings.enable_ha = settings.enable_domoticz = settings.enable_homey = 1;      /* the longest panel */
+    snprintf(settings.domoticz_host, sizeof settings.domoticz_host, "192.0.2.1");
+    snprintf(settings.homey_host, sizeof settings.homey_host, "192.0.2.2");
+    lv_obj_t * home = lv_scr_act();
+
+    /* a tile with a device, from the home screen: page 5, that tile, its panel */
+    screen_layout_editor_show_slot(48); pump(20); pt_dump(dir, "content_5");
+    pt_check(screen_layout_editor_sim_page() == 4 && screen_layout_editor_sim_obj(-2), "a long press on a tile of page 5: the editor there, in Inhoud");
+    pt_check(!screen_layout_editor_changed() && lt_off(screen_layout_editor_sim_obj(3)), "nothing changed yet");
+    pt_panel_fits("a device");
+    pt_press(tr("Aan = rood", "On = red"));
+    pt_check(screen_layout_editor_changed() && !screen_layout_editor_restarts(), "a colour is a change, without a restart");
+    pt_check(tile_ext_color_mode(48) == TILE_EXT_COL_NONE, "not kept before Opslaan");
+    lt_tap_obj(screen_layout_editor_sim_obj(8)); pump(10);
+    pt_check(screen_layout_editor_sim_obj(9) != NULL, "the X asks");
+    lt_tap_obj(screen_layout_editor_sim_popup_btn(2)); pump(10);
+    pt_check(!screen_layout_editor_sim_obj(8) && tile_ext_color_mode(48) == TILE_EXT_COL_NONE, "Behoud oude indeling: closed, no colour");
+
+    /* another tile in the same window, another app, Opslaan */
+    screen_layout_editor_show_slot(48); pump(10);
+    pt_press(tr("Ontkoppel", "Unlink"));
+    pt_check(pt_choose(pt_dd(), tr("Weer nu", "Weather now")), "the list has Weer nu");
+    pt_panel_fits("Weer nu");
+    pt_check(ect_find_label(screen_layout_editor_sim_obj(10 + 6), tr("Weer nu", "Weather now")) != NULL, "the tile in the editor says what it shows");
+    lt_tap_obj(screen_layout_editor_sim_obj(10 + 7)); pump(10);          /* Energie, on the same page */
+    pt_check(pt_dd() && !strncmp(lv_dropdown_get_options(pt_dd()), tr("Ingebouwd", "Built-in"), 5), "a tap on Energie: its own list");
+    pt_press(tr("Wisselen", "Rotate"));
+    lv_obj_t * p = screen_layout_editor_sim_obj(-2), * box = p ? pt_box(p, tr("Agenda", "Calendar")) : NULL;
+    pt_check(box && pt_box(p, tr("Ingebouwd", "Built-in")) && lv_obj_has_state(pt_box(p, tr("Ingebouwd", "Built-in")), LV_STATE_CHECKED), "Wisselen starts with what it shows now");
+    if (box) { lv_obj_add_state(box, LV_STATE_CHECKED); lv_event_send(box, LV_EVENT_VALUE_CHANGED, NULL); }
+    pt_press("20 s");
+    pt_dump(dir, "content_rot");
+    pt_panel_fits("Wisselen");
+    pt_check(!tile_slots_rotating(TILE_SLOT_ENERGY), "Energie does not rotate before Opslaan");
+    settings_save();                                                       /* something else saves meanwhile */
+    lt_tap_obj(screen_layout_editor_sim_obj(3)); pump(20);
+    pt_check(!screen_layout_editor_sim_obj(8) && lv_scr_act() == home && !le_applying(), "Opslaan: the editor is closed, without a restart");
+    const char * b = tile_slots_binding_raw(48);
+    pt_check(b && !strcmp(b, "local:weathernow") && !settings.tile_slot_ext_p45[12][0], "Weer nu is on the tile, the device is gone");
+    pt_check(tile_slots_rotating(TILE_SLOT_ENERGY) && tile_rot_secs(TILE_SLOT_ENERGY) == 20 && tile_rot_has(TILE_SLOT_ENERGY, "local:agenda"), "Energie rotates with the calendar, every 20 s");
+    tile_rot_clear(TILE_SLOT_ENERGY);
+    settings_load();
+    b = tile_slots_binding_raw(48);
+    pt_check(b && !strcmp(b, "local:weathernow") && tile_slots_rotating(TILE_SLOT_ENERGY) && !tile_rot_count(TILE_ROT_SCRATCH), "and it is in the settings file, without the editor's own notes");
+
+    /* a tile with fixed content, and nothing selected */
+    screen_layout_editor_show_slot(TILE_SLOT_ENERGY); pump(5);
+    lt_tap_obj(screen_layout_editor_sim_obj(4)); pump(10);
+    pt_dump(dir, "content_none");
+    lt_tap_obj(screen_layout_editor_sim_obj(10)); pump(10);
+    p = screen_layout_editor_sim_obj(-2);
+    pt_check(p && ect_find_label(p, tr("Deze tegel heeft een vaste inhoud.", "This tile has fixed content.")), "the clock: fixed content");
+    pt_panel_fits("fixed");
+    pt_dump(dir, "content_fixed");
+    /* back to Formaat: the big grid again; a change of size does need a restart */
+    lt_tap_obj(screen_layout_editor_sim_obj(1)); pump(10);
+    pt_check(!screen_layout_editor_sim_obj(-2) && !screen_layout_editor_changed(), "Formaat: no panel");
+    screen_layout_editor_close(); pump(10);
+    /* the screen goes back to home: an editor without changes closes, one with changes stays */
+    screen_layout_editor_show_slot(48); pump(5);
+    screen_layout_editor_close_unchanged(); pump(5);
+    pt_check(!screen_layout_editor_sim_obj(8), "without changes the editor closes by itself");
+    screen_layout_editor_show_slot(48); pump(5);
+    pt_choose(pt_dd(), tr("Agenda", "Calendar"));
+    screen_layout_editor_close_unchanged(); pump(5);
+    pt_check(screen_layout_editor_sim_obj(8) != NULL, "with changes it stays");
+    screen_layout_editor_close(); pump(5);
+
+    /* page 1 copied to page 2: the real tiles, with what they show */
+    layout_t keep = g_layout;
+    g_layout.count = 0;
+    pt_add(LT_CLOCK, 0, 0, 0, 4, 2); pt_add(LT_THERMOSTAT, 0, 0, 2, 4, 3); pt_add(LT_SLOT, 0, 4, 0, 4, 3); pt_add(LT_ENERGY, 0, 8, 0, 4, 3);
+    pt_add(LT_WASTE, 1, 0, 0, 6, 4);
+    tile_slots_bind(TILE_SLOT_HOME_0, "local:clock");
+    screen_layout_editor_show(); pump(5);
+    screen_layout_editor_sim_copy(); pump(10);
+    pt_check(screen_layout_editor_sim_page() == 1 && screen_layout_editor_sim_count() == 8, "page 2 is a copy: four tiles (%d)", screen_layout_editor_sim_count());
+    pt_check(screen_layout_editor_sim_type(4) == LT_SLOT && screen_layout_editor_sim_type(5) == LT_CLOCK && screen_layout_editor_sim_type(6) == LT_THERMOSTAT &&
+             screen_layout_editor_sim_type(7) == LT_ENERGY, "the same kinds of tiles");
+    pt_check(screen_layout_editor_restarts(), "that needs a restart");
+    screen_layout_editor_commit(); screen_layout_editor_close(); pump(5);
+    b = tile_slots_binding_raw(layout_tile_slot(&g_layout, 4));
+    pt_check(b && !strcmp(b, "local:clock"), "and the Integratie tile shows the same (%s)", b ? b : "-");
+    tile_slots_bind(TILE_SLOT_HOME_0, ""); tile_slots_bind(TILE_SLOT_P1_0, "");
+
+    /* page 2 without tiles: an edit of page 1 leaves its four fixed places alone; a long press on one makes them tiles */
+    g_layout.count = 4;
+    tile_slots_bind(TILE_SLOT_P1_0 + 1, "local:clock");
+    screen_layout_editor_show(); screen_layout_editor_commit(); screen_layout_editor_close(); pump(5);
+    b = tile_slots_binding_raw(TILE_SLOT_P1_0 + 1);
+    pt_check(b && !strcmp(b, "local:clock"), "page 2 without tiles keeps what its places show");
+    screen_layout_editor_show_slot(TILE_SLOT_P1_0 + 1); pump(5);
+    pt_check(screen_layout_editor_sim_page() == 1 && screen_layout_editor_sim_count() == 8 && !screen_layout_editor_changed(), "a long press on one: four tiles to edit, nothing changed yet");
+    screen_layout_editor_close(); pump(5);
+    tile_slots_bind(TILE_SLOT_P1_0 + 1, "");
+
+    g_layout = keep;
+    layout_save_named(settings.active_layout);
+    settings.enable_ha = ha; settings.enable_domoticz = dz; settings.enable_homey = hy;
+    memcpy(settings.domoticz_host, dh, sizeof dh); memcpy(settings.homey_host, hh, sizeof hh);
+    tile_rot_clear(TILE_SLOT_ENERGY);
+    tile_ext_bind(36, TEXT_HY, "gd", "Garagedeur");                        /* as it was, for the checks below */
+    tile_slots_bind(37, "local:clock");
+    tile_ext_bind(38, TEXT_HY, "lamp", "Lamp keuken");
+    tile_ext_set_color_mode(38, TILE_EXT_COL_ON_GREEN);
+    tile_ext_bind(48, TEXT_HY, "gd", "Garagedeur");
+    pt_home();
 }
 static int sim_pagestest(const char * dir) {
     ui_init();
@@ -4142,6 +4324,7 @@ static int sim_pagestest(const char * dir) {
             screen_home_force_page(order[i]); pump(2);
             pt_check(screen_home_page() == order[i], "%s: page %d is on show", what, order[i] + 1);
             pt_page_ok(order[i], what);
+            pt_gear_ok(order[i], what);
             if (i < 5) { snprintf(nm, sizeof nm, "%02d_%d", s, order[i] + 1); pt_dump(dir, nm); }
         }
         if (s) continue;
@@ -4157,6 +4340,17 @@ static int sim_pagestest(const char * dir) {
     for (int i = 1; i <= LAYOUT_PAGES; i++) {
         sim_tap(DISP_HOR - SX(20), DISP_VER - SY(10)); pump(20);
         pt_check(screen_home_page() == i % LAYOUT_PAGES, "the page button: page %d", i % LAYOUT_PAGES + 1);
+    }
+    /* the two tiles with something to press in that corner, in the sizes that have it */
+    static const struct { int type, w, h; } corner[] = { { LT_RAINFALL, 4, 3 }, { LT_RAINFALL, 6, 4 }, { LT_THERMO_DIAL, 4, 4 }, { LT_THERMO_DIAL, 6, 5 }, { LT_THERMO_DIAL, 8, 7 } };
+    for (unsigned i = 0; i < sizeof corner / sizeof corner[0]; i++) {
+        g_layout.count = 0;
+        pt_add(LT_CLOCK, 0, 0, 0, 4, 2); pt_add(LT_THERMOSTAT, 0, 0, 2, 4, 3);
+        pt_add(corner[i].type, 2, 12 - corner[i].w, 0, corner[i].w, corner[i].h);
+        pt_home();
+        screen_home_force_page(2); pump(3);
+        pt_page_ok(2, "corner"); pt_gear_ok(2, "corner");
+        snprintf(nm, sizeof nm, "gear_%u", i); pt_dump(dir, nm);
     }
     /* page 2 without tiles lies over page 1: what page 1 and page 3 share is back on page 1 then */
     g_layout.count = 0;
@@ -4226,8 +4420,7 @@ static int sim_pagestest(const char * dir) {
     screen_home_force_page(3); pump(20); pt_dump(dir, "slots_4");
     screen_home_force_page(4); pump(20); pt_dump(dir, "slots_5");
     screen_home_force_page(0); pump(5);
-    screen_settings_open_tile_map_for(48); pump(20); pt_dump(dir, "content_5");
-    modal_close(NULL); pump(10);
+    pt_content(dir);
 
     /* 4. the editor */
     screen_layout_editor_show(); pump(30); pt_dump(dir, "editor");
@@ -6600,10 +6793,10 @@ static int sim_formstest(const char * dir) {
 
     /* ---- the other settings windows: no text cut off with dots ---- */
     static void (* const sweep[])(lv_event_t *) = { open_pin_settings_modal, open_anim_modal, open_calendar_modal, open_waste_modal,
-        open_ketel_modal, open_stekkers_modal, open_ventilatie_modal, open_water_modal, open_zon_modal, open_news_modal, open_telegram_modal, open_tile_slots_modal, open_vnc_modal,
+        open_ketel_modal, open_stekkers_modal, open_ventilatie_modal, open_water_modal, open_zon_modal, open_news_modal, open_telegram_modal, open_vnc_modal,
         open_display_modal, open_homey, open_client_modal, open_restart_confirm, open_restart_after_change };
     static const char * const sweep_name[] = { "pin", "anim", "calendar", "waste", "ketel", "stekkers", "ventilatie", "water", "zon", "news", "telegram",
-        "tile slots", "vnc", "display", "homey", "client", "restart", "restart, after a change" };
+        "vnc", "display", "homey", "client", "restart", "restart, after a change" };
     for (size_t k = 0; k < sizeof sweep / sizeof *sweep; k++) { fo_open(sweep[k]); fo_cut_check(sweep_name[k]); }
     screen_settings_close_modals();
     pump(20);
@@ -10436,7 +10629,7 @@ int main(int argc, char ** argv) {
 
     /* Philips Hue rooms (#148): the + in the Hue screen puts rooms and zones on the Apparaten tile (several, with
      * their place number), says so when the tile is full or not there; the separate Hue tile's room is chosen in
-     * Tegelinhoud, which a long press on that tile opens. `toonui-sim hue-tile-test [dir]`: 0 = pass. */
+     * the layout editor (Inhoud), which a long press on that tile opens. `toonui-sim hue-tile-test [dir]`: 0 = pass. */
     if (!strcmp(mode, "stats-sun-test")) return sim_stats_sun_test(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "day-totals-test")) return sim_daytot_test(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "hue-tile-test")) {
@@ -10518,7 +10711,7 @@ int main(int argc, char ** argv) {
         HTT(found, "the Hue tile is in the layout");
         tap_x = (ta.x1 + ta.x2) / 2; tap_y = (ta.y1 + ta.y2) / 2; tap_pressed = 1; pump(50); tap_pressed = 0; pump(30);
         lv_obj_t * dd = htt_find_dd(lv_layer_top(), "Hue: ");
-        HTT(dd != NULL, "a long press on the Hue tile: Tegelinhoud, with the room of the tile");
+        HTT(dd != NULL, "a long press on the Hue tile: the editor, with the room of the tile");
         HTT(lv_scr_act() == home, "... and not also the Hue screen");
         HSHOT("tegelinhoud");
         if (!dd) return 1;
@@ -10529,8 +10722,14 @@ int main(int argc, char ** argv) {
         HTT(lv_dropdown_get_option_cnt(dd) == 3 && !strncmp(lv_dropdown_get_options(dd), tr("Hue: alle lampen\nHue: Woonkamer\n", "Hue: all lights\nHue: Woonkamer\n"),
                                                             strlen(tr("Hue: alle lampen\nHue: Woonkamer\n", "Hue: all lights\nHue: Woonkamer\n"))), "the choices: all lamps, the room, the zone");
         lv_dropdown_set_selected(dd, 1); lv_event_send(dd, LV_EVENT_VALUE_CHANGED, NULL);
-        HTT(!strcmp(settings.hue_tile_group, "1"), "the room picked: on the Hue tile");
+        HTT(!strcmp(settings.hue_tile_group, "7") && screen_layout_editor_changed(), "the room picked: kept after Opslaan only");
+        lt_tap_obj(screen_layout_editor_sim_obj(3)); pump(20);
+        HTT(!strcmp(settings.hue_tile_group, "1") && lv_scr_act() == home && !screen_layout_editor_sim_obj(8), "Opslaan: the room is on the Hue tile, no restart");
+        screen_layout_editor_show_slot(TILE_SLOT_ENERGY); pump(20);
+        dd = htt_find_dd(lv_layer_top(), "Hue: ");
+        if (!dd) return 1;
         lv_dropdown_set_selected(dd, 0); lv_event_send(dd, LV_EVENT_VALUE_CHANGED, NULL);
+        screen_layout_editor_commit();
         HTT(!settings.hue_tile_group[0], "all lamps picked");
         lv_dropdown_open(dd); pump(10); HSHOT("tegelinhoud_open");
         lv_area_t la; lv_obj_get_coords(lv_dropdown_get_list(dd), &la);
@@ -10541,10 +10740,9 @@ int main(int argc, char ** argv) {
         snprintf(hue_state.groups[0].name, sizeof hue_state.groups[0].name, "%s", "Slaapkamer achter naast de grote badkamer (oost)");
         snprintf(hue_state.groups[1].name, sizeof hue_state.groups[1].name, "%s", hue_state.groups[0].name);
         snprintf(settings.hue_tile_group, sizeof settings.hue_tile_group, "99");
-        screen_settings_open_tile_map_for(TILE_SLOT_ENERGY); pump(20);
-        lv_obj_t * top = lv_layer_top();       /* the window opened last (over the first one) */
-        for (int i = (int)lv_obj_get_child_cnt(lv_layer_top()) - 1; i >= 0; i--)
-            if (htt_find_dd(lv_obj_get_child(lv_layer_top(), i), "Hue: ")) { top = lv_obj_get_child(lv_layer_top(), i); break; }
+        screen_layout_editor_close(); screen_layout_editor_show_slot(TILE_SLOT_ENERGY); pump(20);
+        lv_obj_t * top = screen_layout_editor_sim_obj(-2);
+        if (!top) return 1;
         dd = htt_find_dd(top, "Hue: ");
         if (dd) lv_dropdown_get_selected_str(dd, sel, sizeof sel);
         HTT(dd && !strcmp(sel, tr("Hue: (niet gevonden)", "Hue: (not found)")) && !strcmp(settings.hue_tile_group, "99"), "an unknown room is kept, and says so");

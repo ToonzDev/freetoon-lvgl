@@ -69,7 +69,7 @@ static ent_t * find(int slot) {
 static ent_t * get(int slot) {                 /* find or create */
     ent_t * e = find(slot);
     if (e) return e;
-    if (slot < 0 || slot > TILE_ROT_SLOT_MAX) return NULL;
+    if (slot < 0 || slot > TILE_ROT_SCRATCH) return NULL;
     if (g_n >= g_cap) {
         int nc = g_cap ? g_cap * 2 : 8;
         ent_t * p = realloc(g_e, (size_t)nc * sizeof *g_e);
@@ -161,6 +161,7 @@ void tile_rot_write(FILE * f) {
     if (g_n > 1) qsort(g_e, (size_t)g_n, sizeof *g_e, ent_cmp);   /* (qsort(NULL, 0) is undefined: gcc -O2 on x86 crashed on it) */
     for (int i = 0; i < g_n; i++) {
         const ent_t * e = &g_e[i];
+        if (e->slot == TILE_ROT_SCRATCH) continue;
         fprintf(f, "tile_rot_%d_on=%d\n", e->slot, e->on);
         if (e->secs) fprintf(f, "tile_rot_%d_secs=%d\n", e->slot, e->secs);
         for (int k = 0; k < e->nm; k++) fprintf(f, "tile_rot_%d_m%d=%s\n", e->slot, k, e->m[k].id);   /* renumbered: no gaps */

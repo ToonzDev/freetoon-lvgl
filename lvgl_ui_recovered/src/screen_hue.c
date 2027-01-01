@@ -5,7 +5,7 @@
  * with on/off toggles and brightness sliders, a place button per room or zone
  * (+ = put it on the Apparaten tile, as in the Apparaten screen), "Alles uit" /
  * "Alles aan" and, with HomeWizard sockets set up, a way to them ("Stekkers").
- * The room of the separate Hue tile is chosen in Tegelinhoud (settings_tiles.c).
+ * The room of the separate Hue tile is chosen in the layout editor (tile_content.c).
  */
 #include "screens.h"
 #include "display.h"

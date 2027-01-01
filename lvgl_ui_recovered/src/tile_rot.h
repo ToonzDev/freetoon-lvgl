@@ -34,6 +34,7 @@
 #define TILE_ROT_SECS_DEFAULT  10
 #define TILE_ROT_MEMBERS_MAX   512      /* per tile; more are not stored */
 #define TILE_ROT_SLOT_MAX      4095     /* a larger slot number is not stored */
+#define TILE_ROT_SCRATCH       (TILE_ROT_SLOT_MAX + 1)   /* the layout editor works here; never written to the file */
 
 void tile_rot_reset(void);                          /* forget everything (before a config load) */
 int  tile_rot_kv(const char * key, const char * v); /* one cfg line, key WITHOUT the "tile_rot_" prefix; 1 if used */

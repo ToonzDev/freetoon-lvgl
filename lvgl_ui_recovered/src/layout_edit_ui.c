@@ -10,21 +10,38 @@
 #include <math.h>
 #include <string.h>
 
-#define MODE_X 345   /* design px: left edge of the Verplaats | Formaat switch in the header */
+#define MODE_X 345   /* design px: left edge of the Verplaats | Formaat | Inhoud switch in the header */
+#define MODE_W 370
+#define PANEL_W 390  /* design px: the panel of Inhoud */
+
+int le_mode = LE_MODE_RESIZE;
 
 void le_grid_init(le_grid_t * g, const ui_page_t * pg) {
     g->x0 = LE_EDGE_X;
     g->y0 = lv_obj_get_height(pg->header) + 2;
-    g->cw = (DISP_HOR - 2 * LE_EDGE_X) / LAYOUT_COLS;
+    g->cw = (DISP_HOR - 2 * LE_EDGE_X - (le_mode == LE_MODE_CONTENT ? SX(PANEL_W) + SX(10) : 0)) / LAYOUT_COLS;
     g->ch = (DISP_VER - g->y0 - LE_BOT_H - 4) / LAYOUT_ROWS;
 }
 
+lv_obj_t * le_panel_create(const ui_page_t * pg, const le_grid_t * g) {
+    lv_obj_t * p = lv_obj_create(pg->root);
+    lv_obj_set_size(p, SX(PANEL_W), g->ch * LAYOUT_ROWS - 6);
+    lv_obj_set_pos(p, DISP_HOR - LE_EDGE_X - SX(PANEL_W), g->y0 + 3);
+    lv_obj_set_style_radius(p, 14, 0);
+    lv_obj_set_style_bg_color(p, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(p, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_set_style_border_width(p, 1, 0);
+    lv_obj_set_style_shadow_width(p, 0, 0);
+    return p;
+}
+
 /* ---- header ------------------------------------------------------------ */
-void le_mode_build(ui_page_t * pg, lv_obj_t * btn[2], lv_event_cb_t cb) {
+void le_mode_build(ui_page_t * pg, lv_obj_t * btn[LE_MODES], lv_event_cb_t cb) {
     const int h = DISP_VER < 600 ? 46 : 50;
     lv_obj_t * c = lv_obj_create(pg->header);
     lv_obj_remove_style_all(c);
-    lv_obj_set_size(c, SX(250), h);
+    lv_obj_set_size(c, SX(MODE_W), h);
     lv_obj_set_pos(c, SX(MODE_X), SY(12));
     lv_obj_set_style_bg_color(c, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
@@ -33,49 +50,23 @@ void le_mode_build(ui_page_t * pg, lv_obj_t * btn[2], lv_event_cb_t cb) {
     lv_obj_set_style_pad_column(c, 0, 0);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW);
     lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
-    for (int m = 0; m < 2; m++) {
+    int wl[LE_MODES], room = SX(MODE_W) - 8;
+    for (int m = 0; m < LE_MODES; m++) {
         lv_obj_t * b = lv_btn_create(c);
         btn[m] = b;
-        lv_obj_set_flex_grow(b, 1);
         lv_obj_set_height(b, h - 8);
         lv_obj_set_style_radius(b, 9, 0);
         lv_obj_set_style_shadow_width(b, 0, 0);
         lv_obj_set_style_pad_all(b, 0, 0);
         lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)(intptr_t)m);
         lv_obj_t * l = lv_label_create(b);
-        lv_label_set_text(l, m == LE_MODE_MOVE ? tr("Verplaats", "Move") : tr("Formaat", "Size"));
+        lv_label_set_text(l, m == LE_MODE_MOVE ? tr("Verplaats", "Move") : m == LE_MODE_RESIZE ? tr("Formaat", "Size") : tr("Inhoud", "Content"));
         lv_obj_set_style_text_font(l, UI_FONT_LABEL, 0);
         lv_obj_center(l);
+        wl[m] = lv_txt_get_width(lv_label_get_text(l), (uint32_t)strlen(lv_label_get_text(l)), UI_FONT_LABEL, 0, LV_TEXT_FLAG_NONE);
+        room -= wl[m];
     }
-}
-
-lv_obj_t * le_header_app(ui_page_t * pg, int slot, const char * line1, const char * line2, lv_event_cb_t cb) {
-    const int h = DISP_VER < 600 ? 46 : 50, iw = h + 6, w = SX(116);
-    lv_obj_t * b = lv_btn_create(pg->header);
-    lv_obj_set_size(b, w, h);
-    lv_obj_set_pos(b, SX(MODE_X) + SX(250) + 8 + slot * (iw + 8), SY(12));
-    lv_obj_set_style_radius(b, 12, 0);
-    lv_obj_set_style_shadow_width(b, 0, 0);
-    lv_obj_set_style_pad_all(b, 0, 0);
-    lv_obj_set_style_bg_color(b, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * l1 = lv_label_create(b);               /* child 0: the action */
-    lv_label_set_text(l1, line1);
-    lv_obj_set_style_text_font(l1, UI_FONT_BODY, 0);
-    lv_obj_align(l1, LV_ALIGN_CENTER, 0, -8);
-    lv_obj_t * l2 = lv_label_create(b);               /* child 1: what it is for */
-    lv_label_set_text(l2, line2);
-    lv_obj_set_style_text_font(l2, UI_FONT_CAPTION, 0);
-    lv_obj_align(l2, LV_ALIGN_CENTER, 0, 9);
-    return b;
-}
-
-void le_header_app_style(lv_obj_t * btn, int enabled) {
-    if (!btn) return;
-    lv_obj_set_style_bg_color(btn, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_text_color(lv_obj_get_child(btn, 0), lv_color_hex(enabled ? THEME_TEXT_HI : THEME_TEXT_MUTED), 0);
-    lv_obj_set_style_text_color(lv_obj_get_child(btn, 1), lv_color_hex(enabled ? THEME_ACCENT_BLUE : THEME_TEXT_MUTED), 0);
-    if (enabled) lv_obj_clear_state(btn, LV_STATE_DISABLED); else lv_obj_add_state(btn, LV_STATE_DISABLED);
+    for (int m = 0; m < LE_MODES; m++) lv_obj_set_width(btn[m], wl[m] + room / LE_MODES);   /* as much room around each word, whatever its length */
 }
 
 lv_obj_t * le_banner(lv_obj_t * parent, const char * text) {
@@ -101,7 +92,7 @@ lv_obj_t * le_header_icon(ui_page_t * pg, int slot, const char * symbol, lv_even
     const int h = DISP_VER < 600 ? 46 : 50, w = h + 6;
     lv_obj_t * b = lv_btn_create(pg->header);
     lv_obj_set_size(b, w, h);
-    lv_obj_set_pos(b, SX(MODE_X) + SX(250) + 8 + slot * (w + 8), SY(12));
+    lv_obj_set_pos(b, SX(MODE_X) + SX(MODE_W) + 8 + slot * (w + 8), SY(12));
     lv_obj_set_style_radius(b, 12, 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_pad_all(b, 0, 0);
@@ -114,21 +105,23 @@ lv_obj_t * le_header_icon(ui_page_t * pg, int slot, const char * symbol, lv_even
     return b;
 }
 
-void le_mode_style(lv_obj_t * btn[2], int selected, int mode) {
-    for (int m = 0; m < 2; m++) {
+void le_mode_style(lv_obj_t * btn[LE_MODES], int selected) {
+    for (int m = 0; m < LE_MODES; m++) {
         lv_obj_t * b = btn[m];
         if (!b) continue;
         lv_obj_t * l = lv_obj_get_child(b, 0);
-        int on = selected && m == mode;
+        int can = selected || m == LE_MODE_CONTENT || le_mode == LE_MODE_CONTENT;   /* from Inhoud you can always go back */
+        int on = can && m == le_mode;
         lv_obj_set_style_bg_color(b, lv_color_hex(THEME_ACCENT_BLUE), 0);
         lv_obj_set_style_bg_opa(b, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_set_style_text_color(l, lv_color_hex(!selected ? THEME_TEXT_MUTED : on ? THEME_BG : THEME_TEXT_HI), 0);
-        if (selected) lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE); else lv_obj_clear_flag(b, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_text_color(l, lv_color_hex(!can ? THEME_TEXT_MUTED : on ? THEME_BG : THEME_TEXT_HI), 0);
+        if (can) lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE); else lv_obj_clear_flag(b, LV_OBJ_FLAG_CLICKABLE);
     }
 }
 
 const char * le_hint(int selected, int mode, int no_room) {
     if (!selected) return tr("Tik een tegel om te selecteren", "Tap a tile to select it");
+    if (mode == LE_MODE_CONTENT) return tr("Kies rechts wat de tegel toont", "Choose on the right what it shows");
     if (mode == LE_MODE_MOVE)
         return no_room ? tr("Geen vrije plek voor deze tegel", "No free place for this tile")
                        : tr("Tik een stippel-tegel om te verplaatsen", "Tap a dashed tile to move");
@@ -209,6 +202,27 @@ void le_rect_style(lv_obj_t * r, int state) {
     lv_obj_set_style_bg_color(r, lv_color_hex(state == 2 ? THEME_ROW_BG : THEME_CARD_BG), 0);
     lv_obj_set_style_border_color(r, lv_color_hex(state == 0 ? THEME_BORDER : THEME_ACCENT_BLUE), 0);
     lv_obj_set_style_border_width(r, state == 0 ? 1 : 3, 0);
+}
+
+void le_rect_name(lv_obj_t * r, const char * name, int fixed, int rotating) {
+    lv_obj_t * l = r ? lv_obj_get_child(r, 0) : NULL;
+    if (!l) return;
+    int content = le_mode == LE_MODE_CONTENT;
+    lv_label_set_text(l, name);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_obj_set_style_text_font(l, content ? UI_FONT_CAPTION : UI_FONT_BODY, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(content && fixed ? THEME_TEXT_DIM : THEME_TEXT_HI), 0);
+    while (lv_obj_get_child_cnt(r) > 1) lv_obj_del(lv_obj_get_child(r, 1));
+    for (int k = 0; rotating && k < 3; k++) {
+        lv_obj_t * d = lv_obj_create(r);
+        lv_obj_remove_style_all(d);
+        lv_obj_set_size(d, 6, 6);
+        lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(d, lv_color_hex(k ? THEME_TEXT_MUTED : THEME_TEXT_HI), 0);
+        lv_obj_clear_flag(d, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_align(d, LV_ALIGN_BOTTOM_LEFT, 2 + k * 11, -2);
+    }
 }
 
 int le_ctl_d(void) { return DISP_VER < 600 ? 30 : 34; }

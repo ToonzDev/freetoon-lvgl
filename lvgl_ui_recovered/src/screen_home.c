@@ -223,7 +223,7 @@ static lv_obj_t * home_dot[LAYOUT_PAGES] = {0};   /* pagination dots */
 static lv_obj_t * home_pg_btn = NULL, * home_pg_lbl = NULL;
 static int        home_tile_page  = 0;
 static int        home_npages     = 2;      /* how many pages exist (home_order) */
-static lv_obj_t * page_edit_btn[LAYOUT_PAGES] = {0};   /* pencil on the pages after page 1 */
+static lv_obj_t * gear_btn         = NULL; /* top right, on every page */
 /* The Integratie tiles of all pages. What one shows is bound to its slot (tile_slots.h), which follows from its page
  * and its place in the layout (layout_tile_slot()); unbound it says "tap to assign". */
 #define HOME_SLOTS_MAX (TILE_SLOT_HOME_N + TILE_SLOT_P1_N + TILE_SLOT_P3_N + TILE_SLOT_P4_N + TILE_SLOT_P5_N)
@@ -622,12 +622,9 @@ static void on_tile_preset(lv_event_t * e) {
     pin_gate(preset_apply, (void *)(intptr_t)s);
 }
 
-/* Long-press on any of the four right-column tiles. We don't yet know
- * which tile triggered this — the modal lets the user pick the slot
- * anyway — so the handler just opens the shared picker. Cheaper UI and
- * no fragile tile-→-slot mapping. */
+/* A long press on Energie, Familie, Ventilatie or Water: the editor, on what this tile shows. */
 static void on_tile_longpress(lv_event_t * e) {
-    screen_settings_open_tile_map_for((int)(intptr_t)lv_event_get_user_data(e));   /* Tegelinhoud, this tile selected */
+    screen_layout_editor_show_slot((int)(intptr_t)lv_event_get_user_data(e));   /* what this tile shows */
 }
 
 static void open_family_map(lv_event_t * e);
@@ -1453,9 +1450,9 @@ static void on_slot_waste_tap(lv_event_t * e) {
 
 /* ---- Philips Hue tile ("local:hue") ------------------------------------
  * Assigned to a free tile slot in Settings -> Tegels, so it never covers
- * another app's control. Shows the room/zone picked in Tegelinhoud
+ * another app's control. Shows the room/zone picked in the layout editor
  * (settings.hue_tile_group; none = all lamps) with an on/off button; tapping
- * the rest of the tile opens the Hue screen, a long press Tegelinhoud. */
+ * the rest of the tile opens the Hue screen, a long press the layout editor. */
 typedef struct {
     lv_obj_t * root;
     lv_obj_t * lbl_name;
@@ -1916,7 +1913,7 @@ static int render_tile_slot(int slot, lv_obj_t * lbl_main, lv_obj_t * lbl_sub) {
     if (!m) {
         const char * lb = tile_slots_binding(slot);
         slot_text_view_t * v = (slot >= 0 && slot < 4) ? &slot_text[slot] : NULL;
-        if (v && v->root && lb && !strncmp(lb, "local:", 6)) {   /* a built-in content chosen in Tegelinhoud */
+        if (v && v->root && lb && !strncmp(lb, "local:", 6)) {   /* a built-in content chosen in the layout editor */
             render_local_into(lb, v->title, v->main, v->sub);
             ui_obj_clear_flag(v->root, LV_OBJ_FLAG_HIDDEN);
             lv_obj_move_foreground(v->root);
@@ -2639,6 +2636,7 @@ static void on_home_root_deleted(lv_event_t * e) {
     if (lv_event_get_target(e) != scr_root) return;
     if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
     scr_root = NULL;
+    gear_btn = gear_badge = NULL;
     home_forget_all();
 }
 
@@ -3109,8 +3107,10 @@ static void home_show_page(int n) {
     }
     if (n > 0) {
         lv_obj_move_foreground(home_pg[n]);        /* over the buttons of page 1 */
-        if (page_edit_btn[n]) lv_obj_move_foreground(page_edit_btn[n]);
+        if (gear_btn) lv_obj_move_foreground(gear_btn);
+        if (gear_badge) lv_obj_move_foreground(gear_badge);
     }
+    if (gear_btn) lv_obj_set_ext_click_area(gear_btn, n > 0 ? 7 : 25);   /* page 2 and up: up to the edges of the screen, not over what is beside it */
     if (built) {                                   /* their values at once, not at the next tick; lists count their lines from the height */
         lv_obj_update_layout(home_pg[n]);
         refresh_cb(NULL);
@@ -3225,33 +3225,11 @@ static void on_slot_tap(lv_event_t * e) {
             ui_push_owned(screen_efanlamp_create());
             return;
         }
-        screen_settings_open_tile_slot_single_modal(slot);
+        screen_layout_editor_show_slot(slot);
         return;
     }
 }
 static void on_slot_longpress(lv_event_t * e);
-/* Pencil top right on the pages after page 1: the layout editor, on that page. */
-static void on_page_edit(lv_event_t * e) {
-    screen_layout_editor_show_page((int)(intptr_t)lv_event_get_user_data(e));
-}
-static void add_page_edit_btn(lv_obj_t * page, int page_no) {
-    lv_obj_t * b = lv_btn_create(page);
-    lv_obj_set_size(b, SX(44), SX(44));
-    lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -SX(6), SY(6));
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
-    ui_obj_set_style_bg_color(b, lv_color_hex(settings.home_light_mode ? 0xdde3ea : 0x101820), 0);
-    ui_obj_set_style_bg_opa(b, LV_OPA_80, 0);
-    lv_obj_set_style_shadow_width(b, 0, 0);
-    lv_obj_set_ext_click_area(b, 10);
-    lv_obj_add_event_cb(b, on_page_edit, LV_EVENT_CLICKED, (void *)(intptr_t)page_no);
-    if (page_no >= 0 && page_no < LAYOUT_PAGES) page_edit_btn[page_no] = b;
-    lv_obj_t * l = lv_label_create(b);
-    ui_label_set_text(l, LV_SYMBOL_EDIT);
-    ui_obj_set_style_text_color(l, lv_color_hex(settings.home_light_mode ? 0x1e2838 : 0xdddddd), 0);
-    ui_obj_set_style_text_font(l, SF(18), 0);
-    lv_obj_center(l);
-    lv_obj_move_foreground(b);
-}
 /* One Integratie tile (x, y, w, h in px) for `slot`, on a page: title / value / subtitle labels; a long press opens
  * the picker for the slot. */
 static void make_slot_tile(int page, int x, int y, int w, int h, uint32_t col, int slot) {
@@ -3285,8 +3263,7 @@ static void make_slot_tile(int page, int x, int y, int w, int h, uint32_t col, i
     rot_dots_attach(s.tile, slot);
 }
 static void on_slot_longpress(lv_event_t * e) {
-    int slot = (int)(intptr_t)lv_event_get_user_data(e);
-    screen_settings_open_tile_slot_single_modal(slot);
+    screen_layout_editor_show_slot((int)(intptr_t)lv_event_get_user_data(e));
 }
 void screen_home_dismiss_modals(void) {
     wq_close_big();
@@ -3304,7 +3281,7 @@ void screen_home_force_page(int n) { home_show_page(n); }
 lv_obj_t * screen_home_sim_camera(int k) { return kind_obj[cam_tile_type(k)]; }
 /* the object of a kind of tile (NULL: not built) and the page it is on */
 lv_obj_t * screen_home_sim_kind(int type, int * page) { if (page) *page = kind_page[type]; return kind_obj[type]; }
-lv_obj_t * screen_home_sim_update(int which) { return which == 0 ? update_banner : which == 1 ? update_env_btn : gear_badge; }
+lv_obj_t * screen_home_sim_update(int which) { return which == 0 ? update_banner : which == 1 ? update_env_btn : which == 2 ? gear_badge : gear_btn; }
 #endif
 int screen_home_page(void) { return home_tile_page; }
 /* The page button (bottom right): the next page, after the last the first. */
@@ -3810,6 +3787,13 @@ static void tile_place_px(const layout_tile_t * L, int * x, int * y, int * w, in
     *x += 4; *y += 4; *w -= 8; *h -= 8;     /* inter-tile margin */
 }
 
+/* The gear is on every page, over the top right corner: a tile that lies there keeps its buttons out of it. */
+#define GEAR_SZ 54
+#define GEAR_X  6
+#define GEAR_Y  4
+#define GEAR_BOTTOM (GEAR_Y + GEAR_SZ + 3)
+static int under_gear(const layout_tile_t * L) { return L && L->row == 0 && L->col + L->w >= LAYOUT_COLS; }
+
 /* The thermostat (LT_THERMOSTAT): the temperature with the flame next to it, the setpoint, - and +. A tap opens the
  * thermostat screen. L NULL: at its old fixed place. */
 static lv_obj_t * thermo_tile_make(lv_obj_t * pg, const layout_tile_t * L) {
@@ -3872,13 +3856,14 @@ static lv_obj_t * rain_tile_make(lv_obj_t * pg, const layout_tile_t * L) {
      * "3u" while the 24 hours are (two buttons ran into the tile's text on a small tile). Big enough
      * for a finger (they were 42 x 24 px), with a touch margin into the free corner. Only when the tile
      * is wide enough to keep its title beside it; a narrow tile shows the 3 hours (a tap still opens
-     * the weather screen with both). */
+     * the weather screen with both). Under the gear it sits left of it. */
     rain_btn = NULL;
-    if (w >= SX(200)) {
+    int dx = under_gear(L) ? GEAR_X + GEAR_SZ + 8 : 0;
+    if (w >= (dx ? SX(190) + dx : SX(200))) {
         int bw = SX(52) < 46 ? 46 : SX(52), bh = SY(34) < 30 ? 30 : SY(34);
         lv_obj_t * b = lv_btn_create(t);
         lv_obj_set_size(b, bw, bh);
-        lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -rin, rin + SY(4));
+        lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -rin - dx, rin + SY(4));
         lv_obj_set_style_radius(b, 6, 0);
         lv_obj_set_style_shadow_width(b, 0, 0);
         lv_obj_set_ext_click_area(b, SX(6));
@@ -3887,7 +3872,7 @@ static lv_obj_t * rain_tile_make(lv_obj_t * pg, const layout_tile_t * L) {
         ui_obj_set_style_text_font(bl, SF(13), 0);
         lv_obj_center(bl);
         rain_btn = b;
-        rg_reserve_corner(rain_rg, bw + SX(4), SY(4) + bh + SY(2));
+        rg_reserve_corner(rain_rg, dx + bw + SX(4), SY(4) + bh + SY(2));
     }
     update_rain_tile_ui();
     return t;
@@ -3995,7 +3980,7 @@ static lv_obj_t * home_tile_make(const layout_tile_t * L, lv_obj_t * pg) {
         break;
     case LT_PINNED:
         MK(tr("HA-favorieten", "HA favourites"), 0x4a6fa5, pn_tile_tap);
-        pn_tile_build(t.tile, t.title);                     /* the HA devices flagged Home */
+        pn_tile_build(t.tile, t.title, under_gear(L) ? GEAR_BOTTOM : 0);                     /* the HA devices flagged Home */
         break;
     case LT_CLIMATE:                                        /* (#56) not tappable: no detail screen */
         MK(tr("Binnenklimaat", "Indoor climate"), 0x4fb3a9, NULL);
@@ -4003,7 +3988,7 @@ static lv_obj_t * home_tile_make(const layout_tile_t * L, lv_obj_t * pg) {
         break;
     case LT_THERMO_DIAL:                                    /* dial + knob, - / +; tap in the middle = thermostat screen */
         MK(tr("Thermostaat", "Thermostat"), 0x3b6fb0, NULL);
-        td_tile_build(t.tile, t.title, open_thermostat);
+        td_tile_build(t.tile, t.title, open_thermostat, under_gear(L) ? GEAR_BOTTOM : 0);
         break;
     case LT_WIFIQR:                                         /* tap = big QR, long press = settings */
         MK("WiFi", 0x2f8f6f, NULL);
@@ -4167,7 +4152,6 @@ static void home_build_pages(void) {
         for (int i = 0; i < 4; i++)
             make_slot_tile(1, SX(dx[i]), SY(dy[i]), SX(214), SY(196), COL2[i], TILE_SLOT_P1_0 + i);
     }
-    for (int p = 1; p < LAYOUT_PAGES; p++) if (home_pg[p]) add_page_edit_btn(home_pg[p], p);
 }
 
 lv_obj_t * screen_home_create(void) {
@@ -4327,10 +4311,10 @@ lv_obj_t * screen_home_create(void) {
     }
 
     /* Gear in the very top-right corner of the screen. */
-    lv_coord_t gear_sz = 54;
-    lv_obj_t * gear = lv_btn_create(scr_root);
+    lv_coord_t gear_sz = GEAR_SZ;
+    lv_obj_t * gear = gear_btn = lv_btn_create(scr_root);
     lv_obj_set_size(gear, gear_sz, gear_sz);
-    ui_obj_align(gear, LV_ALIGN_TOP_RIGHT, -6, 4);
+    ui_obj_align(gear, LV_ALIGN_TOP_RIGHT, -GEAR_X, GEAR_Y);
     ui_obj_set_style_bg_color(gear, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_set_style_radius(gear, gear_sz / 2, 0);
     lv_obj_set_ext_click_area(gear, 25);
@@ -4367,9 +4351,9 @@ void screen_home_destroy(void) {
         update_banner = NULL;
         update_banner_lbl = NULL;
         update_env_btn = NULL;
-        gear_badge = NULL;
+        gear_badge = gear_btn = NULL;
         for (int k = 0; k < LAYOUT_PAGES; k++) home_pg[k] = NULL;
-        for (int k = 0; k < LAYOUT_PAGES; k++) home_dot[k] = page_edit_btn[k] = NULL;
+        for (int k = 0; k < LAYOUT_PAGES; k++) home_dot[k] = NULL;
         home_npages = 2;
         devices_btn = NULL;
         if (s == lv_scr_act()) {

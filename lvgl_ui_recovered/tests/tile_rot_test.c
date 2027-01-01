@@ -137,7 +137,7 @@ static void test_odd_input(void) {
     CHECK(!tile_rot_set_member(6, "", 1) && !tile_rot_set_member(6, NULL, 1) && !tile_rot_set_member(6, "tab\there", 1));
     char longid[300]; memset(longid, 'x', sizeof longid - 1); longid[sizeof longid - 1] = 0;
     CHECK(!tile_rot_set_member(6, longid, 1));
-    CHECK(!tile_rot_set_member(-1, "a", 1) && !tile_rot_set_member(TILE_ROT_SLOT_MAX + 1, "a", 1));
+    CHECK(!tile_rot_set_member(-1, "a", 1) && !tile_rot_set_member(TILE_ROT_SCRATCH + 1, "a", 1));
     CHECK(tile_rot_count(-1) == 0 && tile_rot_secs(-5) == 10 && !tile_rot_on(100000));
 }
 
@@ -151,8 +151,10 @@ static void test_limits(void) {
     CHECK(tile_rot_count(2) == TILE_ROT_MEMBERS_MAX);
     CHECK(tile_rot_member(2, 511, id, sizeof id) && !strcmp(id, "app-511"));
     CHECK(tile_rot_set_member(TILE_ROT_SLOT_MAX, "z", 1) && tile_rot_count(TILE_ROT_SLOT_MAX) == 1);   /* a big slot number */
+    CHECK(tile_rot_set_member(TILE_ROT_SCRATCH, "z", 1) && tile_rot_count(TILE_ROT_SCRATCH) == 1);     /* the layout editor's notes: */
     roundtrip();
     CHECK(tile_rot_count(TILE_ROT_SLOT_MAX) == 1);
+    CHECK(tile_rot_count(TILE_ROT_SCRATCH) == 0);                                                      /* not in the file */
     /* many tiles */
     tile_rot_reset();
     for (int s = 0; s < 200; s++) tile_rot_set_member(s, "q", 1);

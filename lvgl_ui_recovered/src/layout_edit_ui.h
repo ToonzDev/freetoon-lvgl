@@ -12,7 +12,10 @@
 #include "lvgl.h"
 #include "ui_page.h"
 
-enum { LE_MODE_MOVE = 0, LE_MODE_RESIZE = 1 };
+enum { LE_MODE_MOVE = 0, LE_MODE_RESIZE, LE_MODE_CONTENT, LE_MODES };
+/* Verplaats, Formaat or Inhoud: one setting for both editors, so a tab keeps it. In Inhoud the grid is smaller and the
+ * panel with the choices stands beside it (tile_content.h), so every tile stays in sight. */
+extern int le_mode;
 enum { LE_D_RIGHT = 0, LE_D_LEFT, LE_D_BOTTOM, LE_D_TOP };
 
 #define LE_TILE_R   8     /* corner radius of a tile and of the dashed outline */
@@ -22,21 +25,18 @@ enum { LE_D_RIGHT = 0, LE_D_LEFT, LE_D_BOTTOM, LE_D_TOP };
 
 /* The grid area between the page header and the bottom row. */
 typedef struct { int x0, y0, cw, ch; } le_grid_t;
-void le_grid_init(le_grid_t * g, const ui_page_t * pg);
+void le_grid_init(le_grid_t * g, const ui_page_t * pg);           /* follows le_mode */
+lv_obj_t * le_panel_create(const ui_page_t * pg, const le_grid_t * g);   /* the panel beside the grid, in Inhoud */
 
-/* Header: the Verplaats | Formaat switch (two buttons, both get `cb` with the mode as user data),
+/* Header: the Verplaats | Formaat | Inhoud switch (the buttons get `cb` with the mode as user data),
  * the line under the title, and the look of Opslaan and of an icon button. */
-void le_mode_build(ui_page_t * pg, lv_obj_t * btn[2], lv_event_cb_t cb);
-void le_mode_style(lv_obj_t * btn[2], int selected, int mode);   /* grey while nothing is selected */
+void le_mode_build(ui_page_t * pg, lv_obj_t * btn[LE_MODES], lv_event_cb_t cb);
+void le_mode_style(lv_obj_t * btn[LE_MODES], int selected);      /* Verplaats and Formaat are grey while nothing is selected */
 /* An icon button in the header right of the switch (slot 0, 1, ...): what to do with the selected
  * tile belongs with the switch, not with Opslaan. Call after le_mode_build(). */
 lv_obj_t * le_header_icon(ui_page_t * pg, int slot, const char * symbol, lv_event_cb_t cb);
 /* The line under the title. no_room: the tile is in Verplaats mode and has nowhere to go. */
 const char * le_hint(int selected, int mode, int no_room);
-/* The two-line button of the dim editor: "Kies app" with the block it belongs to under it (slot as
- * le_header_icon). Grey (and dead) while that block is not the selected one. */
-lv_obj_t * le_header_app(ui_page_t * pg, int slot, const char * line1, const char * line2, lv_event_cb_t cb);
-void le_header_app_style(lv_obj_t * btn, int enabled);
 /* A pill with a line of text near the bottom of the grid; delete it to remove it. */
 lv_obj_t * le_banner(lv_obj_t * parent, const char * text);
 void le_set_subtitle(ui_page_t * pg, const char * text);          /* kept clear of the switch */
@@ -51,6 +51,8 @@ void le_tabs_style(lv_obj_t * tab[LE_TABS], int active);
 
 /* A tile as drawn in the editor: state 0 normal, 1 selected, 2 lifted (held, about to be dragged). */
 void le_rect_style(lv_obj_t * r, int state);
+/* The name on a tile (child 0). In Inhoud: small, grey when its content is fixed, three dots when it shows things in turn. */
+void le_rect_name(lv_obj_t * r, const char * name, int fixed, int rotating);
 
 /* Round + (plus != 0) or - button centred on (cx, cy) in `parent`; `cb` gets LV_EVENT_CLICKED. */
 int  le_ctl_d(void);

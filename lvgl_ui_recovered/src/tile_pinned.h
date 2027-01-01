@@ -9,7 +9,8 @@
 #include "lvgl/lvgl.h"
 
 void pn_tile_tap(lv_event_t * e);                       /* make_tile() tap: the devices hub */
-void pn_tile_build(lv_obj_t * tile, lv_obj_t * title);  /* make_tile() result */
+/* tile, title: from make_tile(). keep_bottom > 0: above this line of the screen the top right corner is taken (the gear). */
+void pn_tile_build(lv_obj_t * tile, lv_obj_t * title, int keep_bottom);
 void pn_tile_update(void);                              /* from the home refresh */
 void pn_tile_preview(lv_obj_t * tile, lv_obj_t * title);   /* a picture of the tile for the add window; leaves the home tile alone */
 void pn_tile_forget(void);                              /* home screen torn down */

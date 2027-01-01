@@ -120,10 +120,17 @@ int  screen_dim_layout_editor_changed(void);
 void screen_dim_layout_editor_commit(void);
 void screen_dim_layout_editor_discard(void);
 void screen_dim_layout_editor_show(void);
+void screen_dim_layout_editor_show_slot(int slot);      /* in Inhoud, with the Integratie block of this slot selected */
+int  screen_layout_editor_restarts(void);               /* saving needs a restart of the app: more than the content of tiles changed */
+int  screen_dim_layout_editor_restarts(void);
+/* Opslaan of either editor: saves both, closes, and restarts the app only when that is needed. */
+void screen_layout_editor_save_all(lv_obj_t * modal);
+void screen_layout_editor_close_unchanged(void);        /* the screen dims or goes back to home: an editor without changes closes */
 #ifdef SIM
 /* test hooks of the two layout editors (sim.c, `layouttest`) */
 int  screen_layout_editor_sim_geo(int * x0, int * y0, int * cw, int * ch);
 lv_obj_t * screen_layout_editor_sim_obj(int which);
+void screen_layout_editor_sim_copy(void);
 lv_obj_t * screen_layout_editor_sim_popup_btn(int i);
 void screen_layout_editor_sim_add(void);           /* sim: open the "+ Tegel" list */
 void screen_layout_editor_sim_pick(int type);      /* sim: pick a type in it */
@@ -149,6 +156,7 @@ lv_obj_t * screen_crypto_picker_create(void);   /* Settings -> Crypto coin live-
 lv_obj_t * screen_ha_picker_create(void);       /* Settings -> HA entity picker (domain-filtered list) */
 void screen_ha_picker_open(const char * domain, lv_obj_t * target_ta);  /* sets domain+target, then ui_push */
 void screen_ha_picker_open_add(const char * domain, int dev_type);      /* add-mode: pick -> ha_device_add */
+void screen_ext_picker_open(int src, void (*cb)(int kind, const char * id, const char * name));   /* the same list, the pick goes to cb (kind TEXT_*) */
 void screen_ext_picker_open_tile(int slot, int src);  /* Integratie tile: pick an HA entity (0) / Domoticz device (1) / Homey device (2) */
 void screen_settings_open_wifiqr_modal(void);   /* WiFi QR tile settings (guest network) */
 void open_cameras_tab(int k);   /* the window Camera's (settings_camera.c) on the tab of camera k */
@@ -197,14 +205,9 @@ static inline lv_obj_t * screen_templogger_create(void) {
     return screen_chart_24h_create(NULL);
 }
 
-/* Open the Tile-slots picker modal — used both by the Settings → Tiles
- * tile and the long-press handler on the four right-column home tiles. */
-void screen_settings_open_tile_slots_modal(void);
-/* Open single-slot assignment modal for a specific tile slot
- * (0..TILE_SLOT_COUNT-1, tile_slots.h). */
-void screen_settings_open_tile_slot_single_modal(int slot);
-/* The Tegelinhoud window (map + tabs) with the tile of this slot selected. */
-void screen_settings_open_tile_map_for(int slot);
+/* The layout editor in Inhoud, with the tile (or the dim screen's block) of this slot selected: what a long press on
+ * a tile and a tap on an empty one open. */
+void screen_layout_editor_show_slot(int slot);
 
 /* Open detail screen or app for an integration ID (or local: ID). Returns 1 if handled. */
 int open_integration_by_id(const char * b);

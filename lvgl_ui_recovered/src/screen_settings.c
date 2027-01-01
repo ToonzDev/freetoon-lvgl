@@ -465,8 +465,7 @@ lv_obj_t * modal_open(const char * title, int panel_h) {
 
 void on_clockstudio_open(lv_event_t * e) { (void)e; cs_open_settings(CS_HOME); }
 
-static void open_layout_editor(lv_event_t * e) { (void)e; screen_layout_editor_show(); }
-static void open_dim_layout_editor(lv_event_t * e) { (void)e; screen_dim_layout_editor_show(); }
+static void open_layout_editor(lv_event_t * e) { (void)e; screen_layout_editor_show_page(screen_home_page()); }   /* on the page you came from */
 
 static void open_about_modal(lv_event_t * e) {
     (void)e;
@@ -735,11 +734,8 @@ static void fill_group(int g) {
         tile(tr("Scherm", "Display"),        tr("scherminstellingen", "display settings"),              open_display_modal);
         tile(tr("Schoonmaken", "Clean"),     tr("30 s schermvergrendeling", "30 s screen lock"),        open_clean_modal);
         sec("Hoofdscherm", "Home screen");
-        tile(tr("Tegelindeling", "Tile layout"),   tr("tegelindeling bewerken", "tile layout editor"),  open_layout_editor);
-        tile(tr("Tegelinhoud", "Tile content"),    tr("inhoud kiezen, wisselen", "choose, rotate"), open_tile_slots_modal);
+        tile(tr("Tegelindeling", "Tile layout"),   tr("hoofdscherm en dimscherm", "home and dim screen"), open_layout_editor);
         tile_st(tr("Animaties", "Animations"),        tr("effecten & feest", "effects & party"),           open_anim_modal, settings.anim_enabled ? 1 : 0);
-        sec("Dimscherm", "Dim screen");
-        tile(tr("Dim indeling", "Dim layout"),     tr("blokken dimscherm", "dim screen blocks"),        open_dim_layout_editor);
         break;
     case SG_APPS: {
         sec("Winkel", "Store");

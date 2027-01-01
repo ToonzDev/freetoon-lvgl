@@ -21,19 +21,20 @@ What was built and how is in the merged PRs; this file keeps the state and what 
 | | Home Assistant (other tabs), Verwarming (Telegram: done 30 Dec 2026) | open |
 | 5 Small screens | Voorkeuren, Geluid, Meldingen, Weer, Stijl en systeem, Vent Homey | done |
 | | Nieuwslezer (30 Dec 2026, PR #163) | done |
-| | Animaties, Tegelinhoud (still own layout) | open |
+| | Tegelinhoud: part of the layout editor now (1 Jan 2027, backlog 155) | done |
+| | Animaties (still own layout) | open |
 | 6 Full screens | WiFi, WiFi delen, Gastnetwerk instellen | done (PR #134) |
 | | Z-Wave, Bluetooth (mockups round 40), Marktplaats, layout editors | open |
 | 7 Docs | README screenshots | open |
 
 Decided: no header switch on Afval, Weer (their switches only cover the dim screen), Webtoegang, Nieuwslezer, Verwarming,
-OT Bridge, Stijl en systeem, Voorkeuren, Tegelinhoud. WiFi has a condition word on its tile, not aan/uit.
+OT Bridge, Stijl en systeem, Voorkeuren. WiFi has a condition word on its tile, not aan/uit.
 
 ## Open points
 - **Z-Wave / Bluetooth**: header switch "Inschakelen" (Z-Wave: "Bediening aan" becomes it, the list stays visible and
   greyed; Bluetooth: replaces "Luisteren"), aan/uit on their Settings tiles. Bluetooth still has two drop-downs.
-- **Drop-downs left** (STYLEGUIDE buttons rule 9): `screen_ble.c` (2), `settings_tiles.c`.
-- **Old 860 px column**: windows not on `ui_form` yet (Animaties, Tegelinhoud) get the full width
+- **Drop-downs left** (STYLEGUIDE buttons rule 9): `screen_ble.c` (2), `tile_content.c` (what a tile shows: a long list).
+- **Old 860 px column**: windows not on `ui_form` yet (Animaties) get the full width
   when rebuilt. Same margin left and right in every window.
 - **Scrolling allowed for now** (`k_scroll_ok` in `sim.c`): Weer, MQTT (topic ticks), and on purpose
   formgrid, Webtoegang, OT Bridge. Off the list when rebuilt.
@@ -49,7 +50,7 @@ OT Bridge, Stijl en systeem, Voorkeuren, Tegelinhoud. WiFi has a condition word 
 - **Klok Studio**: its own tile in the Weergave group (now in Scherm, block "Taal en meer").
 - **Energy**: feed-in (negative power) as a filled bar in one colour, "Terug 1200 W", same square-root scale, also on the vertical
   bar and the Tegel-stijl Stroom tile. Decide if "Zon nu" uses the solar array size.
-- **Tegelinhoud**: the dim Integratie block may rotate (`dim_integ_update()` needs the built-in contents as a shared text helper);
+- **Tegelindeling, Inhoud**: the dim Integratie block may rotate (`dim_integ_update()` needs the built-in contents as a shared text helper);
   more than one Integratie block on the dim screen; pause per tile with a pause sign; weather icon in "Weer nu"; check that
   Marktplaats is easy to find from Settings. Swapping the big one-of-a-kind tiles is not planned.
 - **WiFi**: test a real guest network and the fixed build on a Toon 1; Toon 2 and ReToon not tested.

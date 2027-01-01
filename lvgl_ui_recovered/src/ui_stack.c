@@ -237,6 +237,7 @@ void ui_dim_now(void) {
     screen_waste_close();
     screen_home_dismiss_modals();
     screen_settings_close_modals();
+    screen_layout_editor_close_unchanged();
     cs_close_settings();
     if (want_black()) {
         backlight_set(0);
@@ -504,6 +505,7 @@ void ui_idle_tick(void) {
             screen_waste_close();
             screen_home_dismiss_modals();
             screen_settings_close_modals();
+            screen_layout_editor_close_unchanged();
             cs_close_settings();
             screen_home_reset_to_main();
             /* A sub-screen that hid the top layer (HA entity picker, HA

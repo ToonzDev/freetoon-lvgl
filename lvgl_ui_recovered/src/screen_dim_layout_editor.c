@@ -5,12 +5,11 @@
  * layout_edit_ui.c), for the blocks of the dim/ambient screen (DB_* in layout.h: thermostat readout,
  * weather, forecast strip, waste, Life360, ventilation, clock, date, energy, gas, agenda, an app, ...)
  * on the same LAYOUT_COLS×LAYOUT_ROWS grid. It edits a copy (edit_dim); Opslaan writes g_dim_blocks
- * and restarts the UI to apply.
+ * and restarts the UI to apply (not when only what the Integratie blocks show was changed).
  *
- * - Verplaats | Formaat switch in the header: hold a block and drag it (a swap with the block it is
- *   dropped on is the fallback), or tap + / - to grow into free cells / give an edge cell back.
+ * - Verplaats | Formaat | Inhoud switch in the header: the places a block can go, + / - to grow into free
+ *   cells / give an edge cell back, or the panel with what an Integratie block shows (tile_content.c).
  * - The trash can hides the selected block; "+ Blok" brings a hidden block back.
- * - The gear in the header chooses the app of the Integratie block.
  * - Opslaan is grey until something changed; the X asks what to do with changes.
  * - The tabs at the bottom go to the home pages.
  */
@@ -22,6 +21,7 @@
 #include "theme.h"
 #include "i18n.h"
 #include "tile_slots.h"
+#include "tile_content.h"
 #include "ui_page.h"
 #include "ui_style.h"
 #include "layout_edit_ui.h"
@@ -53,18 +53,18 @@ static lv_obj_t * reset_modal = NULL;      /* "Standaard indeling?" */
 static lv_obj_t * rects[DB_COUNT];
 static dim_block_t edit_dim[DB_COUNT];
 static int sel = -1;
-static int ed_mode = LE_MODE_RESIZE;       /* what a touch on the selected block does */
 static int have_copy;                      /* edit_dim is a working copy that outlives the page: it stays while the home editor is open */
 static void show_impl(int keep);           /* fwd */
-static lv_obj_t * save_btn, * del_btn, * app_btn;   /* header: Opslaan, trash can, Kies app (the app of the Integratie block) */
+static lv_obj_t * save_btn, * del_btn;     /* header: Opslaan, trash can */
 static lv_obj_t * add_btn, * reset_btn;             /* bottom row: + Tegel, Gebruik standaard */
-static lv_obj_t * mode_btn[2];
+static lv_obj_t * mode_btn[LE_MODES];
+static lv_obj_t * panel;                   /* Inhoud: what the selected block shows; NULL in the other modes */
 static lv_obj_t * tab_btn[LE_TABS];
 static lv_obj_t * fx;                      /* transparent layer: dashed outlines and the move icon */
 static lv_obj_t * ctl_obj[40];             /* + and - buttons of the selected block */
 static int        n_ctl;
 
-static lv_timer_t * integ_tmr;             /* keeps "Geen app gekozen" / the app name on the Integratie block up to date */
+static tc_t g_ct[TILE_SLOT_DIM_N];         /* what the Integratie blocks show, in the working copy (tile_content.h) */
 
 static void place_rect(int i);
 static void create_rect(int i);
@@ -73,6 +73,7 @@ static void update_sel_label(void);
 static void close_chooser(void);
 static void open_add_modal(lv_event_t * e);
 static void ctl_clear(void);
+static void panel_update(void);
 
 /* Smallest size of a block. */
 static void block_min(int idx, int * mw, int * mh) {
@@ -89,7 +90,12 @@ static int dim_diff(void) {
     return 0;
 }
 
-int screen_dim_layout_editor_changed(void) { return have_copy && dim_diff(); }
+static int ct_changed(void) {
+    for (int k = 0; k < TILE_SLOT_DIM_N; k++) if (!tc_same(&g_ct[k], tile_slot_dim_k(k))) return 1;
+    return 0;
+}
+int screen_dim_layout_editor_changed(void) { return have_copy && (dim_diff() || ct_changed()); }
+int screen_dim_layout_editor_restarts(void) { return have_copy && dim_diff(); }
 /* Something changed in this editor or in the home editor (they are one editing session). */
 static int any_changed(void) { return screen_dim_layout_editor_changed() || screen_layout_editor_changed(); }
 
@@ -97,6 +103,7 @@ static void select_block(int i) {
     sel = i;
     for (int k = 0; k < DB_COUNT; k++) if (rects[k]) le_rect_style(rects[k], k == i ? 1 : 0);
     update_sel_label();
+    panel_update();
 }
 
 static int would_overlap(int idx, int c, int r, int w, int h) {
@@ -128,27 +135,20 @@ static void rect_event(lv_event_t * e) {
     if (sel != i) select_block(i);
 }
 
-/* The app of Integratie block k, or NULL when none is chosen yet. */
-static const char * integ_app_name(int k) {
-    const char * id = tile_slots_binding(tile_slot_dim_k(k));
-    if (!id || !id[0]) return NULL;
-    const integration_meta_t * m = tile_slots_integration_by_id(id);
-    if (m) return tile_slots_integration_name(m);
-    for (int k = 0; k < tile_slots_local_count(); k++)
-        if (!strcmp(tile_slots_local_id(k), id)) return tile_slots_local_label(k);
-    return id;
-}
-static void integ_label_update(lv_obj_t * rect, int k) {
-    lv_obj_t * l = lv_obj_get_child(rect, 1);
-    if (!l) return;
-    const char * app = integ_app_name(k);
-    lv_label_set_text(l, app ? app : tr("Geen app gekozen", "No app chosen"));
-    lv_obj_set_style_text_color(l, lv_color_hex(app ? THEME_TEXT_DIM : UI_AMBER), 0);
-}
-static void integ_tick(lv_timer_t * t) {
-    (void)t;
-    for (int k = 0; k < TILE_SLOT_DIM_N; k++)
-        if (rects[dim_integ_block(k)]) integ_label_update(rects[dim_integ_block(k)], k);
+/* What block i is called: an Integratie block by what it shows, once that is chosen. */
+static void rect_name(int i) {
+    int k = dim_integ_index(i);
+    const char * l = k >= 0 ? tc_label(&g_ct[k]) : "";
+    le_rect_name(rects[i], l[0] ? l : dim_block_name(i), k < 0, 0);
+    if (k >= 0 && !l[0]) {                        /* nothing yet: say so, under the name */
+        lv_obj_t * t = lv_label_create(rects[i]);
+        lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+        lv_label_set_text(t, tr("Nog niets gekozen", "Nothing chosen yet"));
+        lv_obj_set_width(t, LV_PCT(100));
+        lv_obj_set_style_text_font(t, UI_FONT_CAPTION, 0);
+        lv_obj_set_style_text_color(t, lv_color_hex(UI_AMBER), 0);
+        lv_obj_align(t, LV_ALIGN_TOP_LEFT, 2, lv_font_get_line_height(UI_FONT_BODY) + 2);
+    }
 }
 
 static void place_rect(int i) {
@@ -175,18 +175,9 @@ static void create_rect(int i) {
     lv_obj_add_event_cb(r, rect_event, LV_EVENT_ALL, NULL);
 
     lv_obj_t * l = lv_label_create(r);
-    lv_label_set_text(l, dim_block_name(i));
     lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(l, UI_FONT_BODY, 0);
     lv_obj_align(l, LV_ALIGN_TOP_LEFT, 2, 0);
-    if (dim_integ_index(i) >= 0) {                /* the app it shows, under the name */
-        lv_obj_t * l2 = lv_label_create(r);
-        lv_label_set_long_mode(l2, LV_LABEL_LONG_DOT);
-        lv_obj_set_style_text_font(l2, UI_FONT_CAPTION, 0);
-        lv_obj_align(l2, LV_ALIGN_TOP_LEFT, 2, lv_font_get_line_height(UI_FONT_BODY) + 2);
-        integ_label_update(r, dim_integ_index(i));
-    }
+    rect_name(i);
     le_rect_style(r, i == sel ? 1 : 0);
     place_rect(i);
 }
@@ -231,7 +222,7 @@ static lm_step_t mv_step[4], mv_jump[MV_MAX_JUMPS];
 static int mv_ns, mv_nj;
 static void move_options(void) {
     mv_ns = mv_nj = 0;
-    if (sel < 0 || sel >= DB_COUNT || !edit_dim[sel].visible || ed_mode != LE_MODE_MOVE || !rects[sel]) return;
+    if (sel < 0 || sel >= DB_COUNT || !edit_dim[sel].visible || le_mode != LE_MODE_MOVE || !rects[sel]) return;
     lm_rect_t o[DB_COUNT]; int n = 0;
     for (int k = 0; k < DB_COUNT; k++) {
         if (k == sel || !edit_dim[k].visible) continue;
@@ -291,7 +282,7 @@ static void ctl_target(int x, int y, int w, int h, const char * symbol, int act)
 static void ctl_rebuild(void) {
     ctl_clear();
     move_options();
-    if (sel < 0 || sel >= DB_COUNT || !rects[sel]) {
+    if (sel < 0 || sel >= DB_COUNT || !rects[sel] || le_mode == LE_MODE_CONTENT) {
         for (int k = 0; k < DB_COUNT; k++)
             if (rects[k] && lv_obj_get_child(rects[k], 0)) lv_obj_align(lv_obj_get_child(rects[k], 0), LV_ALIGN_TOP_LEFT, 2, 0);
         return;
@@ -300,7 +291,7 @@ static void ctl_rebuild(void) {
     const int tx = G.x0 + b->col * CELL_W + 3, ty = G.y0 + b->row * CELL_H + 3;
     const int tw = b->w * CELL_W - 6, th = b->h * CELL_H - 6;
     int cx, cy;
-    if (ed_mode == LE_MODE_RESIZE) {
+    if (le_mode == LE_MODE_RESIZE) {
         for (int d = 0; d < 4; d++)
             if (grow_ok(d))   { le_plus_pos(&G, d, tx, ty, tw, th, &cx, &cy); ctl_add(cx, cy, 1, ACT_GROW + d); }
         for (int d = 0; d < 4; d++)
@@ -326,17 +317,17 @@ static void ctl_rebuild(void) {
     for (int k = 0; k < DB_COUNT; k++) {
         if (!rects[k]) continue;
         lv_obj_t * l = lv_obj_get_child(rects[k], 0);
-        if (l) lv_obj_align(l, LV_ALIGN_TOP_LEFT, (k == sel && ed_mode == LE_MODE_RESIZE && th < 2 * CELL_H && shrink_ok(LE_D_LEFT)) ? le_ctl_d() + 8 : 2, 0);
+        if (l) lv_obj_align(l, LV_ALIGN_TOP_LEFT, (k == sel && le_mode == LE_MODE_RESIZE && th < 2 * CELL_H && shrink_ok(LE_D_LEFT)) ? le_ctl_d() + 8 : 2, 0);
     }
 }
 
 static void fx_draw(lv_event_t * e) {
     lv_draw_ctx_t * dc = lv_event_get_draw_ctx(e);
-    if (sel < 0 || sel >= DB_COUNT || !rects[sel]) return;
+    if (sel < 0 || sel >= DB_COUNT || !rects[sel] || le_mode == LE_MODE_CONTENT) return;
     const dim_block_t * b = &edit_dim[sel];
     float X = G.x0 + b->col * CELL_W + 3, Y = G.y0 + b->row * CELL_H + 3;
     float W = b->w * CELL_W - 6, H = b->h * CELL_H - 6;
-    if (ed_mode == LE_MODE_RESIZE) {
+    if (le_mode == LE_MODE_RESIZE) {
         for (int d = 0; d < 4; d++) if (grow_ok(d)) le_draw_grow_outline(dc, &G, d, X, Y, W, H);
     } else {
         lv_area_t hide = { (lv_coord_t)X, (lv_coord_t)Y, (lv_coord_t)(X + W), (lv_coord_t)(Y + H) };
@@ -357,29 +348,55 @@ static void on_hide_sel(lv_event_t * e) {
     if (rects[i]) { lv_obj_del(rects[i]); rects[i] = NULL; }
     sel = -1;
     update_sel_label();
+    panel_update();
 }
-/* Gear: which app the Integratie block shows. */
-static void on_app(lv_event_t * e) {
-    (void)e;
-    if (dim_integ_index(sel) >= 0) screen_settings_open_tile_slot_single_modal(tile_slot_dim_k(dim_integ_index(sel)));
+/* ---- Inhoud: the panel of the selected block ---- */
+static void on_content(void * ud) {
+    (void)ud;
+    if (sel >= 0 && sel < DB_COUNT && rects[sel]) rect_name(sel);
+    le_save_style(save_btn, any_changed());
+}
+static void panel_update(void) {
+    if (!panel) return;
+    tc_panel_t p = { .changed = on_content, .kind = TC_DIM };
+    if (sel < 0 || sel >= DB_COUNT || !edit_dim[sel].visible) {
+        p.note = tr("Tik op een Integratie-blok om te kiezen wat het laat zien. De andere blokken hebben een vaste inhoud.",
+                    "Tap an Integratie block to choose what it shows. The other blocks have fixed content.");
+    } else {
+        int k = dim_integ_index(sel);
+        p.title = dim_block_name(sel);
+        if (k >= 0) p.c = &g_ct[k];
+        else p.note = tr("Dit blok heeft een vaste inhoud.", "This block has fixed content.");
+    }
+    tc_panel_show(panel, &p);
+}
+static void set_mode(int m) {
+    if (m == le_mode || !modal) return;
+    int was = le_mode;
+    le_mode = m;
+    if (was == LE_MODE_CONTENT || m == LE_MODE_CONTENT) {
+        if (panel) { lv_obj_del(panel); panel = NULL; }
+        le_grid_init(&G, &pg);
+        if (m == LE_MODE_CONTENT) panel = le_panel_create(&pg, &G);
+        lv_obj_invalidate(pg.content);
+        build_canvas_rects();
+    }
+    update_sel_label();
+    panel_update();
 }
 static void on_mode(lv_event_t * e) {
-    int m = (int)(intptr_t)lv_event_get_user_data(e);
-    if (sel < 0 || m == ed_mode) return;
-    ed_mode = m;
-    update_sel_label();
+    if (!close_modal && !reset_modal) set_mode((int)(intptr_t)lv_event_get_user_data(e));
 }
 
 static void update_sel_label(void) {
     if (!modal) return;
     int have = sel >= 0 && sel < DB_COUNT && edit_dim[sel].visible;
     ctl_rebuild();                               /* first: it works out where the block can go */
-    le_set_subtitle(&pg, le_hint(have, ed_mode, have && ed_mode == LE_MODE_MOVE && mv_ns + mv_nj == 0));
-    le_mode_style(mode_btn, have, ed_mode);
+    le_set_subtitle(&pg, le_hint(have, le_mode, have && le_mode == LE_MODE_MOVE && mv_ns + mv_nj == 0));
+    le_mode_style(mode_btn, have);
     le_save_style(save_btn, any_changed());
     le_icon_style(del_btn, have, UI_BAD);
-    le_header_app_style(app_btn, have && dim_integ_index(sel) >= 0);
-    le_tabs_style(tab_btn, 3);
+    le_tabs_style(tab_btn, LE_TABS - 1);
     if (fx) lv_obj_invalidate(fx);
 }
 
@@ -425,6 +442,7 @@ static void on_restore_block(lv_event_t * e) {
     close_chooser();
     build_canvas_rects();
     select_block(idx);
+    if (dim_integ_index(idx) >= 0 && !g_ct[dim_integ_index(idx)].bind[0]) set_mode(LE_MODE_CONTENT);   /* the next thing to choose */
 }
 
 static void open_add_modal(lv_event_t * e) {
@@ -530,13 +548,12 @@ static void open_add_modal(lv_event_t * e) {
 
 /* ---- save, close, tabs --------------------------------------------------- */
 static void destroy_ui(void) {
-    if (integ_tmr) { lv_timer_del(integ_tmr); integ_tmr = NULL; }
     close_chooser();
     if (modal) { lv_obj_del(modal); modal = NULL; }
     for (int i = 0; i < DB_COUNT; i++) rects[i] = NULL;
     close_modal = reset_modal = NULL; fx = NULL;
-    save_btn = del_btn = app_btn = add_btn = reset_btn = NULL;
-    mode_btn[0] = mode_btn[1] = NULL;
+    save_btn = del_btn = add_btn = reset_btn = panel = NULL;
+    memset(mode_btn, 0, sizeof mode_btn);
     for (int i = 0; i < LE_TABS; i++) tab_btn[i] = NULL;
     n_ctl = 0;
     memset(&pg, 0, sizeof pg);
@@ -553,21 +570,17 @@ void screen_dim_layout_editor_close(void) { on_cancel(NULL); }
 void screen_dim_layout_editor_discard(void) { have_copy = 0; }
 void screen_dim_layout_editor_commit(void) {
     if (!have_copy) return;
+    int blocks = dim_diff(), ask = 0, content = ct_changed();
+    for (int k = 0; k < TILE_SLOT_DIM_N; k++) ask |= tc_apply(&g_ct[k], tile_slot_dim_k(k));
+    if (content) settings_save();
+    tc_ask(ask);
+    if (!blocks) return;
     for (int i = 0; i < DB_COUNT; i++) g_dim_blocks[i] = edit_dim[i];
     dim_layout_save();
 }
 
-/* Opslaan: a note with a spinner first (see screen_layout_editor.c), then the saving and the restart. */
-static void save_now(void) {
-    screen_dim_layout_editor_commit();
-    screen_layout_editor_commit();               /* one session: the home layout goes along */
-    fprintf(stderr, "[dim-layout] saved — restarting UI to apply\n");
-    ui_request_restart();
-}
-static void on_save(lv_event_t * e) {
-    (void)e;
-    le_apply_then(modal, tr("Indeling wordt toegepast", "Applying the layout"), save_now);
-}
+/* Opslaan: both editors are one session (screen_layout_editor.c). */
+static void on_save(lv_event_t * e) { (void)e; screen_layout_editor_save_all(modal); }
 
 /* The close popup: the X (or a home tab) with unsaved changes. */
 static void on_close_apply(lv_event_t * e) { (void)e; on_save(NULL); }
@@ -637,19 +650,28 @@ void screen_dim_layout_editor_show(void) {
     screen_layout_editor_discard();              /* a new session */
     show_impl(0);
 }
+/* In Inhoud, with the Integratie block of this slot selected. */
+void screen_dim_layout_editor_show_slot(int slot) {
+    screen_dim_layout_editor_show();
+    set_mode(LE_MODE_CONTENT);
+    int k = tile_slot_dim_index(slot);
+    if (k >= 0 && edit_dim[dim_integ_block(k)].visible) select_block(dim_integ_block(k));
+}
 /* From the home editor's Dimscherm tab: open with the edits made so far. */
 void screen_dim_layout_editor_switch(void) { show_impl(1); }
 
 static void show_impl(int keep) {
     if (modal) lv_obj_del(modal);
     modal = NULL; chooser_modal = NULL; close_modal = NULL; reset_modal = NULL; fx = NULL; sel = -1;
-    save_btn = del_btn = app_btn = add_btn = reset_btn = NULL; n_ctl = 0;
-    mode_btn[0] = mode_btn[1] = NULL;
+    save_btn = del_btn = add_btn = reset_btn = panel = NULL; n_ctl = 0;
+    memset(mode_btn, 0, sizeof mode_btn);
     for (int i = 0; i < LE_TABS; i++) tab_btn[i] = NULL;
     for (int i = 0; i < DB_COUNT; i++) rects[i] = NULL;
     if (!(keep && have_copy)) {
         for (int i = 0; i < DB_COUNT; i++) edit_dim[i] = g_dim_blocks[i];
+        for (int k = 0; k < TILE_SLOT_DIM_N; k++) tc_load(&g_ct[k], tile_slot_dim_k(k));
         have_copy = 1;
+        if (!keep && le_mode == LE_MODE_CONTENT) le_mode = LE_MODE_RESIZE;
     }
 
     /* The page frame: title, subtitle, Opslaan and the X, on the display's top layer. */
@@ -659,8 +681,8 @@ static void show_impl(int keep) {
     save_btn = ui_page_add_button_ex(&pg, tr("Opslaan", "Save"), on_save, NULL, UI_PAGE_BTN_ACCENT, 0);
     le_mode_build(&pg, mode_btn, on_mode);
     del_btn = le_header_icon(&pg, 0, LV_SYMBOL_TRASH, on_hide_sel);
-    app_btn = le_header_app(&pg, 1, tr("Kies app", "Pick app"), tr("Integratie", "Integration"), on_app);
     le_grid_init(&G, &pg);
+    if (le_mode == LE_MODE_CONTENT) panel = le_panel_create(&pg, &G);
     lv_obj_add_event_cb(pg.content, dots_draw, LV_EVENT_DRAW_MAIN_END, NULL);
     lv_obj_add_event_cb(pg.content, on_bg_click, LV_EVENT_CLICKED, NULL);
 
@@ -672,7 +694,6 @@ static void show_impl(int keep) {
     lv_obj_add_event_cb(fx, fx_draw, LV_EVENT_DRAW_POST, NULL);
 
     build_canvas_rects();
-    integ_tmr = lv_timer_create(integ_tick, 1000, NULL);   /* the app is chosen in another window */
 
     lv_obj_t * row = le_bottom_row(modal);
     le_tabs_build(row, tab_btn, on_tab);
@@ -680,6 +701,7 @@ static void show_impl(int keep) {
     lv_obj_t * rs = reset_btn = le_bot_btn(row, tr("Gebruik standaard", "Use default"), on_reset, NULL);
     lv_obj_set_flex_grow(rs, 1);
     update_sel_label();
+    panel_update();
 }
 
 #ifdef SIM
@@ -689,13 +711,15 @@ int screen_dim_layout_editor_sim_geo(int * x0, int * y0, int * cw, int * ch) {
     *x0 = G.x0; *y0 = G.y0; *cw = G.cw; *ch = G.ch;
     return 1;
 }
-/* 0 Verplaats, 1 Formaat, 2 trash, 3 Opslaan, 4..6 and 7 the tabs of pages 1..3 and Dimscherm, -4 and -5 those of pages 4 and 5, 8 X, 9 the close popup, 10 Kies app, 11 + Tegel,
+/* 0 Verplaats, 1 Formaat, -1 Inhoud, -2 its panel, 2 trash, 3 Opslaan, 4..6 and 7 the tabs of pages 1..3 and Dimscherm, -4 and -5 those of pages 4 and 5, 8 X, 9 the close popup, 11 + Tegel,
  * 12 Gebruik standaard, 13 the reset popup, 14 the first button of the + Tegel list, 20+i the rect of block i */
 lv_obj_t * screen_dim_layout_editor_sim_obj(int which) {
     if (!modal) return NULL;
     if (which >= 20) return which - 20 < DB_COUNT ? rects[which - 20] : NULL;
     switch (which) {
     case 0: case 1: return mode_btn[which];
+    case -1: return mode_btn[LE_MODE_CONTENT];
+    case -2: return panel;
     case 2: return del_btn;
     case 3: return save_btn;
     case 4: case 5: case 6: return tab_btn[which - 4];
@@ -703,7 +727,6 @@ lv_obj_t * screen_dim_layout_editor_sim_obj(int which) {
     case -4: case -5: return tab_btn[-which - 1];
     case 8: return pg.close;
     case 9: return close_modal;
-    case 10: return app_btn;
     case 11: return add_btn;
     case 12: return reset_btn;
     case 13: return reset_modal;

@@ -26,8 +26,6 @@ int modal_form_w(void);       /* design px a form gets in the window opened last
 lv_obj_t * panel_row(lv_obj_t * parent, int y, const char * title, lv_obj_t ** out_val_lbl);
 lv_obj_t * row_slider(lv_obj_t * row, int lo, int hi, int val, lv_event_cb_t cb);
 lv_obj_t * row_switch(lv_obj_t * row, int checked, lv_event_cb_t cb);
-lv_obj_t * modal_small_btn(lv_obj_t * parent, int w, const char * txt, uint32_t col,
-                           lv_event_cb_t cb, int ud);
 void ft_lan_ip(char * out, size_t n);   /* the LAN address, for "open in a browser" hints (settings_access.c) */
 void ta_make_numeric(lv_obj_t * ta);    /* this text field gets the numeric on-screen keyboard */
 void kb_hide(void);                     /* close the on-screen keyboard */
@@ -112,10 +110,6 @@ int  settings_meters_adopt(void);                              /* a meter was ad
 void settings_meters_adapter_removed(void);                    /* the last Toon meter adapter was removed: its values move */
 void settings_meters_use_for_all(int meter, lv_obj_t * popup_parent);   /* "<meter> voor alles" (ENERGY_SRC_*) */
 
-/* ---- settings_tiles.c: Tegels (and the single-slot picker, public in screens.h) ---- */
-void open_tile_slots_modal(lv_event_t * e);
-lv_obj_t * marketplace_button(lv_obj_t * parent);   /* "Marketplace openen" at the bottom right */
-
 /* ---- settings_uimode.c: UI-modus ---- */
 enum { UIM_QTGUI, UIM_TO_RETOON, UIM_BACK_TO_RETOON, UIM_START_RETOON };   /* the confirm dialog's kind */
 void open_uimode_modal(lv_event_t * e);
@@ -138,8 +132,6 @@ void open_homey(lv_event_t * e);
 void open_hue(lv_event_t * e);
 void open_ble(lv_event_t * e);
 void open_wifi(lv_event_t * e);
-
-/* ---- settings_tiles.c (continued) ---- */
 
 /* ---- settings_clients.c: Ketel via Toon and Clientmodus ---- */
 void open_boiler_remote_modal(lv_event_t * e);

@@ -197,6 +197,7 @@ const integration_meta_t * tile_slots_meta_for(int slot);
 
 /* Bind/unbind. Empty id (or NULL) unbinds. Persists via settings_save. */
 void tile_slots_bind(int slot, const char * integration_id);
+void tile_slots_set(int slot, const char * integration_id);   /* the same, without saving */
 
 /* Called by boxtalk.c when a notify frame arrives for any service we
  * subscribed to. Looks up the matching integration and updates its

@@ -157,7 +157,7 @@ static void build_row(lv_obj_t * tile, int dev, lv_coord_t y, lv_coord_t w, lv_c
     row_count++;
 }
 
-void pn_tile_build(lv_obj_t * tile, lv_obj_t * title) {
+void pn_tile_build(lv_obj_t * tile, lv_obj_t * title, int keep_bottom) {
     row_count = 0;
     lbl_empty = NULL;
     lv_obj_update_layout(tile);
@@ -172,6 +172,11 @@ void pn_tile_build(lv_obj_t * tile, lv_obj_t * title) {
         if (y < 0) y = 0;
     }
     int wide = w >= SX(440);
+    if (wide && keep_bottom > 0) {               /* the buttons are at the right end of the first row */
+        lv_area_t ca;
+        lv_obj_get_content_coords(tile, &ca);
+        if (y < keep_bottom - ca.y1) y = keep_bottom - ca.y1;
+    }
     lv_coord_t bh = (DISP_VER < 600) ? 30 : SY(32);
     lv_coord_t rh = wide ? bh + SY(6) : SY(22) + 6 + SY(8) + bh;   /* label + bar + buttons */
     lv_coord_t gap = SY(10);
@@ -250,7 +255,7 @@ void pn_tile_preview(lv_obj_t * t, lv_obj_t * title) {
     memcpy(s_rows, rows, sizeof s_rows);
     int s_count = row_count;
     lv_obj_t * s_empty = lbl_empty;
-    pn_tile_build(t, title);
+    pn_tile_build(t, title, 0);
     pn_tile_update();
     memcpy(rows, s_rows, sizeof rows);
     row_count = s_count; lbl_empty = s_empty;

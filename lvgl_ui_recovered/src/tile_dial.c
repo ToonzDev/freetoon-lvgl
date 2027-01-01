@@ -127,18 +127,22 @@ static int ring_for(int w, int h) {               /* the largest ring in w x h *
     return d < w - KNOB ? d : w - KNOB;
 }
 
-static void place(int cw, int ch) {
+/* corner: what the gear takes of the height at the top right (0: nothing). */
+static void place(int cw, int ch, int corner) {
     int gap = T1 ? 8 : 10;
     /* wide: the ring at the left, the stands (or, in a low tile, the state in words) at the right */
     int d = ring_for(cw, ch), colw = cw - (d + KNOB) - gap;
     if (colw >= (T1 ? 68 : 84)) {
         int maxw = T1 ? 190 : 240, maxh = T1 ? 48 : 58, rh = (ch - 3 * 8) / 4, y0 = 0;
-        int stands = rh >= (T1 ? 32 : 38);
+        int stands = rh >= (T1 ? 32 : 38), vgap = 8, under = (ch - corner - 3 * 8) / 4;
+        if (corner > 0 && under < 38) { vgap = 5; under = (ch - corner - 3 * 5) / 4; }
         if (colw > maxw) colw = maxw;
-        if (rh > maxh) { rh = maxh; y0 = (ch - 4 * rh - 3 * 8) / 2; }
+        if (corner > 0 && under >= 32) { rh = under; y0 = corner; }   /* the stands start below the gear */
+        else vgap = 8;
+        if (rh > maxh) { rh = maxh; if ((ch - 4 * rh - 3 * 8) / 2 > y0) y0 = (ch - 4 * rh - 3 * 8) / 2; }
         int x0 = (cw - (d + KNOB + gap + colw)) / 2, x1 = x0 + d + KNOB + gap;
         ring_at(x0 + (d + KNOB) / 2, (ch - ring_h(d)) / 2 + d / 2 + 1, d, stands ? 0 : THERMO_RING_BESIDE);
-        if (stands) for (int i = 0; i < 4; i++) stand(i, x1, y0 + i * (rh + 8), colw, rh, colw >= (T1 ? 136 : 140));
+        if (stands) for (int i = 0; i < 4; i++) stand(i, x1, y0 + i * (rh + vgap), colw, rh, colw >= (T1 ? 136 : 140));
         else info(x1 - 2, colw + 8, ch);                      /* a little into the padding of the tile: the words are long */
         return;
     }
@@ -165,7 +169,7 @@ static void place(int cw, int ch) {
     }
 }
 
-void td_tile_build(lv_obj_t * tile, lv_obj_t * title, lv_event_cb_t on_open) {
+void td_tile_build(lv_obj_t * tile, lv_obj_t * title, lv_event_cb_t on_open, int keep_bottom) {
     g_tile = tile;
     g_open = on_open;
     lv_obj_add_event_cb(tile, on_tile_delete, LV_EVENT_DELETE, NULL);
@@ -173,7 +177,9 @@ void td_tile_build(lv_obj_t * tile, lv_obj_t * title, lv_event_cb_t on_open) {
 
     lv_obj_update_layout(tile);
     int cw = lv_obj_get_content_width(tile), ch = lv_obj_get_content_height(tile);
-    place(cw, ch);
+    lv_area_t a;
+    lv_obj_get_content_coords(tile, &a);
+    place(cw, ch, keep_bottom > a.y1 ? keep_bottom - a.y1 : 0);
 
     /* ReToon's thermostat off: over the whole tile */
     if (rt_hvac_ui_active()) {
@@ -228,7 +234,7 @@ void td_tile_preview(lv_obj_t * tile, lv_obj_t * title) {
     TD_STATE(TD_SAVE)
     g_info = g_boiler = g_pct = g_prog = g_hvac = NULL;
     memset(g_pre, 0, sizeof g_pre); memset(g_name, 0, sizeof g_name); memset(g_temp, 0, sizeof g_temp);
-    td_tile_build(tile, title, NULL);
+    td_tile_build(tile, title, NULL, 0);
     TD_STATE(TD_LOAD)
 #undef TD_SAVE
 #undef TD_LOAD

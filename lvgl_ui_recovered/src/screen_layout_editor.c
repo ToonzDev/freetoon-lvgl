@@ -5,13 +5,16 @@
  * copy of the grid tiles of the home pages (layout.c). The tabs at the bottom switch page
  * (1..5) or go to the dim screen editor.
  *
- * Select a tile, then pick what a touch does with the Verplaats | Formaat switch in the header
- * (grey while no tile is selected):
+ * Select a tile, then pick what you do with it with the Verplaats | Formaat | Inhoud switch in the header
+ * (the first two are grey while no tile is selected):
  *   Verplaats  hold the tile, then drag it: the other tiles are pushed out of the way and the grid
  *              re-packs (layout_reflow_push); green = fits, red = no room.
  *   Formaat    a dashed outline with a + shows where the tile grows (only where the cells are free);
  *              a - inside the tile takes the edge cell back (not below the type's minimum).
- * Opslaan (grey until something changed) writes the layout and restarts the UI. The X asks what to
+ *   Inhoud     the grid makes room for a panel with what the tile shows: one thing or several in turn, its app,
+ *              its device and colour, or another type of tile (tile_content.c).
+ * Opslaan (grey until something changed) writes everything; the UI restarts only when more than the content
+ * of tiles changed. The X asks what to
  * do with changes: apply them, go on editing, or keep the old layout.
  */
 #include "lvgl/lvgl.h"
@@ -22,6 +25,7 @@
 #include "tile_rot.h"
 #include "tile_ext.h"
 #include "tile_slots.h"
+#include "tile_content.h"
 #include "settings.h"
 #include "theme.h"
 #include "i18n.h"
@@ -60,91 +64,79 @@ static lv_obj_t * rects[LAYOUT_MAX_TILES];
 static layout_t   edit;
 static int        sel = -1;
 
-/* #57: the app bound to each Integratie tile while editing, by tile index (parallel to
- * edit.tiles[], kept in step on delete / insert / copy). The home screen does not store a
- * binding on the tile: it binds by position (see ed_slot_of), so a deleted tile used to
- * shift every later binding by one. Loaded when the editor opens, written back on save. */
-static char g_bind[LAYOUT_MAX_TILES][INTEG_ID_MAX + 8];
-/* The same for the auto-rotate setup of each Integratie tile (tile_rot.h, as text; NULL = none):
- * it has to move with the tile too, or deleting a tile gives the next one the wrong rotation. */
-static char * g_rot[LAYOUT_MAX_TILES];
-static void rot_set(int i, char * blob) { free(g_rot[i]); g_rot[i] = blob; }
+/* #57: what each Integratie tile shows while editing, by tile index (parallel to edit.tiles[], kept in step on
+ * delete / insert / copy). The home screen does not store it on the tile: it goes by position (layout_tile_slot), so a
+ * deleted tile used to shift every later one by one. Loaded when the editor opens, written back on save. */
+static tc_t g_ct[LAYOUT_MAX_TILES];
+static tc_t g_own[4];              /* Energie, Familie, Ventilatie, Water: one content each, on whatever page they stand */
+static layout_t base;              /* the layout the editor started from: what "changed" is measured against */
+static int  other_preset;          /* "Bewerk" loaded a layout that the home screen does not show (yet): saving restarts */
 
-/* And for its device (HA, Domoticz, Homey) and the colour that goes with it (tile_ext.h). */
-static char g_ext[LAYOUT_MAX_TILES][TILE_EXT_RAW_MAX];
-static int  g_ext_col[LAYOUT_MAX_TILES];
-static void bind_clear(int i) { g_bind[i][0] = 0; g_ext[i][0] = 0; g_ext_col[i] = 0; rot_set(i, NULL); }
-static void bind_move(int to, int from) {          /* g_rot moves: `from` gives it up */
-    memcpy(g_bind[to], g_bind[from], sizeof g_bind[to]);
-    memcpy(g_ext[to], g_ext[from], sizeof g_ext[to]);
-    g_ext_col[to] = g_ext_col[from];
-    g_rot[to] = g_rot[from];
-    g_rot[from] = NULL;
+/* The slot of tile i on the home screen (-1: a tile with fixed content, or hidden). The place of an Integratie tile among
+ * the tiles of its page decides, so it can change when a tile goes. */
+static int ed_slot_of(const layout_t * L, int i) { return i >= 0 && i < L->count ? layout_tile_slot(L, i) : -1; }
+/* The content of tile i in the working copy; NULL when it is fixed. */
+static tc_t * ct_of(int i) {
+    int sl = ed_slot_of(&edit, i);
+    return sl < 0 ? NULL : sl < 4 ? &g_own[sl] : &g_ct[i];
 }
 
-/* The slot of an Integratie tile on the home screen (-1: another type, or hidden). Its place among the tiles of the
- * page decides, so it can change when a tile goes. */
-static int ed_slot_of(const layout_t * L, int i) { return L->tiles[i].type == LT_SLOT ? layout_tile_slot(L, i) : -1; }
-
-static void bind_load(void) {
-    for (int i = 0; i < LAYOUT_MAX_TILES; i++) bind_clear(i);
+static void ct_load(void) {
+    for (int i = 0; i < LAYOUT_MAX_TILES; i++) tc_clear(&g_ct[i]);
+    for (int i = 0; i < edit.count; i++) if (edit.tiles[i].type == LT_SLOT) tc_load(&g_ct[i], ed_slot_of(&edit, i));
+    for (int k = 0; k < 4; k++) tc_load(&g_own[k], k);
+    tc_hue_load();
+}
+static int ct_changed(void) {                        /* only asked while the tiles themselves are as they were */
     for (int i = 0; i < edit.count; i++) {
         int sl = ed_slot_of(&edit, i);
-        const char * b = sl >= 0 ? tile_slots_binding_raw(sl) : NULL;
-        snprintf(g_bind[i], sizeof g_bind[i], "%s", b ? b : "");
-        if (sl < 0) continue;
-        g_rot[i] = tile_rot_export(sl);
-        tile_ext_raw(sl, g_ext[i], sizeof g_ext[i], &g_ext_col[i]);
+        if (edit.tiles[i].type == LT_SLOT && sl >= 0 && !tc_same(&g_ct[i], sl)) return 1;
     }
+    for (int k = 0; k < 4; k++) if (!tc_same(&g_own[k], k)) return 1;
+    return tc_hue_changed();
 }
 
-/* Write the editor's bindings to the slots the saved layout will show, and clear the slots of
- * a page that no longer have a tile. Only changed slots are written (binding page 2's first
- * slot switches auto-rotate off). */
-static void bind_one(int slot, const char * want) {
-    const char * cur = tile_slots_binding_raw(slot);
-    if (strcmp(cur ? cur : "", want)) tile_slots_bind(slot, want);
-}
-static void bind_apply(const layout_t * L) {
+/* Write the contents to the slots the saved layout will show, and clear the slots that have no tile any more. The
+ * settings are not saved here. A page 2 without tiles shows its first four slots beside the thermostat: those stay. */
+static void ct_apply(const layout_t * L) {
     char used[TILE_SLOT_COUNT] = {0};
+    int ask = 0, n2 = 0;
     for (int i = 0; i < L->count; i++) {
+        if (L->tiles[i].visible && L->tiles[i].page == 1) n2++;
         int sl = ed_slot_of(L, i);
-        if (sl < 0 || sl >= TILE_SLOT_COUNT) continue;
+        if (L->tiles[i].type != LT_SLOT || sl < 0 || sl >= TILE_SLOT_COUNT) continue;
         used[sl] = 1;
-        tile_ext_raw_set(sl, g_ext[i], g_ext_col[i]);      /* before the binding, which saves */
-        bind_one(sl, g_bind[i]);
-        tile_rot_import(sl, g_rot[i]);                     /* the rotation follows the tile */
+        ask |= tc_apply(&g_ct[i], sl);
     }
+    for (int k = 0; k < 4; k++) ask |= tc_apply(&g_own[k], k);
+    tc_hue_apply();
+    static const tc_t none;
     for (int p = 0; p < LAYOUT_PAGES; p++)
         for (int k = 0; k < tile_slot_page_n(p); k++) {
             int sl = tile_slot_page_first(p) + k;
-            if (used[sl]) continue;
-            tile_ext_raw_set(sl, "", 0);
-            bind_one(sl, "");
-            tile_slots_rot_clear(sl);
+            if (!used[sl] && !(p == 1 && !n2 && k < 4)) tc_apply(&none, sl);
         }
+    tc_ask(ask);
 }
 
-/* What the editor shows on tile i: the bound app's own name on an Integratie tile. */
+/* What the editor shows on tile i: what it shows on the home screen, or its type. */
 static const char * tile_label(int i) {
-    const layout_tile_t * t = &edit.tiles[i];
-    if (t->type == LT_SLOT && g_bind[i][0]) {
-        const integration_meta_t * m = tile_slots_integration_by_id(g_bind[i]);
-        if (m) return tile_slots_integration_name(m);
-        for (int k = 0; k < tile_slots_local_count(); k++)
-            if (!strcmp(tile_slots_local_id(k), g_bind[i])) return tile_slots_local_label(k);
-    }
-    return layout_type_name(t->type);
+    tc_t * c = ct_of(i);
+    const char * l = c ? tc_label(c) : "";
+    return l[0] ? l : layout_type_name(edit.tiles[i].type);
+}
+static void rect_name(int i) {
+    tc_t * c = ct_of(i);
+    le_rect_name(rects[i], tile_label(i), !c, c && tc_rotating(c));
 }
 static int        edit_page = 0;   /* which page the editor is currently editing */
 #define MODE_MOVE   LE_MODE_MOVE
 #define MODE_RESIZE LE_MODE_RESIZE
-static int        ed_mode = MODE_RESIZE;   /* what a touch on the selected tile does */
 static ui_page_t  pg;                      /* the page frame (modal is pg.root) */
 static lv_obj_t * save_btn;                /* header Opslaan: grey until something changed */
 static lv_obj_t * del_btn;                 /* header trash can: grey while no tile is selected */
-static lv_obj_t * type_btn;                /* header "Type wijzigen": the selected tile becomes another type */
-static lv_obj_t * mode_btn[2];             /* the Verplaats | Formaat switch */
+static lv_obj_t * mode_btn[LE_MODES];      /* the Verplaats | Formaat | Inhoud switch */
+static lv_obj_t * panel;                   /* Inhoud: what the selected tile shows; NULL in the other modes */
 static lv_obj_t * tab_btn[LE_TABS];        /* bottom tabs: the pages, then Dimscherm */
 static lv_obj_t * fx;                      /* transparent layer: dashed outlines and the move icon */
 static lv_obj_t * ctl_obj[40];             /* + / - / trash buttons of the selected tile */
@@ -176,6 +168,7 @@ static const int PALETTE[] = {
 static void place_rect(int i);
 static void create_rect(int i);
 static void update_sel_label(void);
+static void panel_update(void);
 
 /* True if grid rect (c,r,w,h) overlaps any OTHER visible tile on edit_page.
  * Still used by the "find a free hole" / un-hide paths. */
@@ -199,6 +192,7 @@ static int find_free_cell(int idx, int w, int h, int * oc, int * orow) {
 }
 
 static void delete_tile(int i);   /* fwd */
+static void set_mode(int m);      /* fwd */
 /* ---- looks of a tile --------------------------------------------------- */
 enum { RS_NORMAL = 0, RS_SELECTED, RS_LIFTED };
 static void rect_style(int i, int st) { le_rect_style(rects[i], st); }
@@ -207,6 +201,7 @@ static void select_tile(int i) {
     sel = i;
     for (int k = 0; k < edit.count; k++) rect_style(k, k == i ? RS_SELECTED : RS_NORMAL);
     update_sel_label();
+    panel_update();
 }
 
 /* A touch on a tile selects it. Moving goes with the dashed tiles (see ctl_rebuild), not with dragging. */
@@ -240,11 +235,9 @@ static void create_rect(int i) {
     lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(r, rect_event, LV_EVENT_ALL, NULL);
     lv_obj_t * l = lv_label_create(r);
-    lv_label_set_text(l, tile_label(i));
     lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(l, UI_FONT_BODY, 0);
     lv_obj_align(l, LV_ALIGN_TOP_LEFT, 2, 0);
+    rect_name(i);
     rect_style(i, i == sel ? RS_SELECTED : RS_NORMAL);
     place_rect(i);
 }
@@ -289,7 +282,7 @@ static lm_step_t mv_step[4], mv_jump[MV_MAX_JUMPS];
 static int mv_ns, mv_nj;
 static void move_options(void) {
     mv_ns = mv_nj = 0;
-    if (sel < 0 || sel >= edit.count || ed_mode != MODE_MOVE || !rects[sel]) return;
+    if (sel < 0 || sel >= edit.count || le_mode != MODE_MOVE || !rects[sel]) return;
     lm_rect_t o[LAYOUT_MAX_TILES]; int n = 0;
     for (int k = 0; k < edit.count; k++) {
         const layout_tile_t * t = &edit.tiles[k];
@@ -356,7 +349,7 @@ static void ctl_target(int x, int y, int w, int h, const char * symbol, int act)
 static void ctl_rebuild(void) {
     ctl_clear();
     move_options();
-    if (sel < 0 || sel >= edit.count || !rects[sel]) {
+    if (sel < 0 || sel >= edit.count || !rects[sel] || le_mode == LE_MODE_CONTENT) {
         for (int k = 0; k < edit.count; k++)
             if (rects[k] && lv_obj_get_child(rects[k], 0)) lv_obj_align(lv_obj_get_child(rects[k], 0), LV_ALIGN_TOP_LEFT, 2, 0);
         return;
@@ -365,7 +358,7 @@ static void ctl_rebuild(void) {
     const int tx = g_cx0 + t->col * CELL_W + 3, ty = g_cy0 + t->row * CELL_H + 3;
     const int tw = t->w * CELL_W - 6, th = t->h * CELL_H - 6;
     int cx, cy;
-    if (ed_mode == MODE_RESIZE) {
+    if (le_mode == MODE_RESIZE) {
         for (int d = 0; d < 4; d++) {
             if (grow_ok(d))   { le_plus_pos(&G, d, tx, ty, tw, th, &cx, &cy); ctl_add(cx, cy, 1, ACT_GROW + d); }
         }
@@ -393,7 +386,7 @@ static void ctl_rebuild(void) {
     for (int k = 0; k < edit.count; k++) {
         if (!rects[k]) continue;
         lv_obj_t * l = lv_obj_get_child(rects[k], 0);
-        if (l) lv_obj_align(l, LV_ALIGN_TOP_LEFT, (k == sel && ed_mode == MODE_RESIZE && th < 2 * CELL_H && shrink_ok(D_LEFT)) ? le_ctl_d() + 8 : 2, 0);
+        if (l) lv_obj_align(l, LV_ALIGN_TOP_LEFT, (k == sel && le_mode == MODE_RESIZE && th < 2 * CELL_H && shrink_ok(D_LEFT)) ? le_ctl_d() + 8 : 2, 0);
     }
 }
 
@@ -401,11 +394,11 @@ static void ctl_rebuild(void) {
  * (Verplaats; the part inside the tile itself is left out). */
 static void fx_draw(lv_event_t * e) {
     lv_draw_ctx_t * dc = lv_event_get_draw_ctx(e);
-    if (sel < 0 || sel >= edit.count || !rects[sel]) return;
+    if (sel < 0 || sel >= edit.count || !rects[sel] || le_mode == LE_MODE_CONTENT) return;
     const layout_tile_t * t = &edit.tiles[sel];
     float X = g_cx0 + t->col * CELL_W + 3, Y = g_cy0 + t->row * CELL_H + 3;
     float W = t->w * CELL_W - 6, H = t->h * CELL_H - 6;
-    if (ed_mode == MODE_RESIZE) {
+    if (le_mode == MODE_RESIZE) {
         for (int d = 0; d < 4; d++) if (grow_ok(d)) le_draw_grow_outline(dc, &G, d, X, Y, W, H);
     } else {
         lv_area_t hide = { (lv_coord_t)X, (lv_coord_t)Y, (lv_coord_t)(X + W), (lv_coord_t)(Y + H) };
@@ -461,7 +454,7 @@ static void do_insert(int type, int w, int h) {
     if (edit.count >= LAYOUT_MAX_TILES) { ed_msg(tr("Maximum bereikt", "Maximum reached")); return; }
     int i = edit.count;
     int c, r;
-    bind_clear(i);                             /* a new tile: no app (le_pick sets one) */
+    tc_clear(&g_ct[i]);                        /* a new tile: no app (le_pick sets one) */
     if (pick_cell(-1, w, h, &c, &r)) {
         edit.tiles[i] = (layout_tile_t){ .type = type, .page = edit_page, .col = c, .row = r,
                                          .w = w, .h = h, .visible = 1, .slot = -1 };
@@ -515,8 +508,8 @@ static void le_pick(int type, int w, int h, int col, int row, const char * app, 
     int rep = (int)(intptr_t)ud - 1;
     if (rep >= 0 && rep < edit.count) {                 /* "Type wijzigen": the selected tile becomes this type */
         edit.tiles[rep].type = type;
-        if (app) snprintf(g_bind[rep], sizeof g_bind[rep], "%s", app);
-        else bind_clear(rep);                           /* an empty Integratie tile, or no slot at all */
+        tc_clear(&g_ct[rep]);                           /* an empty Integratie tile, or no slot at all */
+        if (app) snprintf(g_ct[rep].bind, sizeof g_ct[rep].bind, "%s", app);
         build_canvas_rects();
         select_tile(rep);
         return;
@@ -527,18 +520,20 @@ static void le_pick(int type, int w, int h, int col, int row, const char * app, 
     ins_pc = ins_pr = -1;
     if (app && sel >= 0 && sel < edit.count && edit.tiles[sel].type == LT_SLOT) {
         int i = sel;
-        snprintf(g_bind[i], sizeof g_bind[i], "%s", app);
+        snprintf(g_ct[i].bind, sizeof g_ct[i].bind, "%s", app);
         build_canvas_rects();                           /* the label shows the app now */
         select_tile(i);
     }
+    /* an Integratie tile with nothing on it yet: that is the next thing to choose */
+    else if (type == LT_SLOT && sel >= 0 && edit.tiles[sel].type == LT_SLOT) set_mode(LE_MODE_CONTENT);
 }
 
 static void on_add(lv_event_t * e);   /* fwd */
-/* "Type wijzigen": the list of types for the selected tile, at its size (an Integratie tile on page 2
+/* "Andere tegel" in the panel: the list of types for the selected tile, at its size (an Integratie tile on page 2
  * can become Energiestroom). */
 static int g_change_idx = -1;
-static void on_change_type(lv_event_t * e) {
-    (void)e;
+static void on_change_type(void * ud) {
+    (void)ud;
     if (sel < 0 || sel >= edit.count || ui_tile_add_is_open()) return;
     g_change_idx = sel;
     on_add(NULL);
@@ -566,18 +561,19 @@ static void on_add(lv_event_t * e) {
 static void delete_tile(int i) {
     if (i < 0 || i >= edit.count) return;
     if (rects[i]) { lv_obj_del(rects[i]); rects[i] = NULL; }
-    rot_set(i, NULL);
     for (int k = i; k < edit.count - 1; k++) {
         edit.tiles[k] = edit.tiles[k + 1];
-        bind_move(k, k + 1);                                   /* the app, its device and its rotation move with the tile */
+        tc_move(&g_ct[k], &g_ct[k + 1]);                       /* the app, its device and its rotation move with the tile */
         rects[k] = rects[k + 1];
         if (rects[k]) lv_obj_set_user_data(rects[k], (void *)(intptr_t)k);  /* fix stored index */
     }
     edit.count--;
     rects[edit.count] = NULL;
-    bind_clear(edit.count);
+    tc_clear(&g_ct[edit.count]);
     sel = -1;
+    for (int k = 0; k < edit.count; k++) rect_name(k);
     update_sel_label();
+    panel_update();
 }
 
 static void restart_now(void) { ui_request_restart(); }   /* after the note "Indeling wordt toegepast" is up */
@@ -602,6 +598,7 @@ static void on_reset(lv_event_t * e) {
 static char g_preset_names[LAYOUT_MAX_PRESETS][LAYOUT_NAME_MAX];  /* row idx → name */
 static int  g_preset_count;
 static void preset_mgr_refresh(void);
+static int home_diff(void);
 
 /* Mirror layout.c's filename sanitiser so active_layout matches on-disk names
  * (alnum/-/_ kept, spaces→'_'); used when storing the active preset name. */
@@ -624,12 +621,15 @@ static void on_name_ok(lv_event_t * e) {
     if (name_ta) name_sanitize(lv_textarea_get_text(name_ta), nm, sizeof nm);
     if (!nm[0]) return;                 /* need a usable name */
     g_layout = edit;
-    bind_apply(&edit);                  /* becomes the active layout: its tiles' apps too */
+    ct_apply(&edit);                    /* becomes the active layout: what its tiles show too */
+    if (home_diff()) other_preset = 1;  /* the home screen shows it after a restart */
+    base = edit;
     layout_save_named(nm);
     snprintf(settings.active_layout, sizeof settings.active_layout, "%s", nm);
     settings_save();
     name_close();
     preset_mgr_refresh();
+    update_sel_label();
 }
 static void open_name_modal(lv_event_t * e) {
     (void)e;
@@ -696,6 +696,7 @@ static void on_preset_load(lv_event_t * e) {
     const char * name = (idx < 0) ? "" : g_preset_names[idx];
     snprintf(settings.active_layout, sizeof settings.active_layout, "%s", name);
     layout_load_named(name);          /* → g_layout */
+    other_preset = 1;
     preset_mgr_close();
     show_impl(0);                     /* re-open the editor on the loaded layout */
 }
@@ -848,16 +849,17 @@ static void open_preset_mgr(lv_event_t * e) {
 
 /* True when the working copy differs from the layout that is in use. */
 static int home_diff(void) {
-    if (edit.count != g_layout.count) return 1;
+    if (edit.count != base.count) return 1;
     for (int i = 0; i < edit.count; i++) {
-        const layout_tile_t * a = &edit.tiles[i], * b = &g_layout.tiles[i];
+        const layout_tile_t * a = &edit.tiles[i], * b = &base.tiles[i];
         if (a->type != b->type || a->page != b->page || a->col != b->col || a->row != b->row ||
             a->w != b->w || a->h != b->h || a->visible != b->visible || a->slot != b->slot) return 1;
     }
     return 0;
 }
 
-int screen_layout_editor_changed(void) { return have_copy && home_diff(); }
+int screen_layout_editor_changed(void) { return have_copy && (home_diff() || ct_changed()); }
+int screen_layout_editor_restarts(void) { return have_copy && screen_layout_editor_changed() && (home_diff() || other_preset); }
 /* Something changed in this editor or in the dim editor (they are one editing session). */
 static int any_changed(void) { return screen_layout_editor_changed() || screen_dim_layout_editor_changed(); }
 
@@ -875,8 +877,8 @@ static void destroy_ui(void) {
     for (int i = 0; i < LAYOUT_MAX_TILES; i++) rects[i] = NULL;
     preset_mgr = preset_list = NULL;
     name_modal = name_ta = NULL;
-    close_modal = NULL; fx = NULL; save_btn = NULL; del_btn = NULL; type_btn = NULL;
-    mode_btn[0] = mode_btn[1] = NULL;
+    close_modal = NULL; fx = NULL; save_btn = NULL; del_btn = NULL; panel = NULL;
+    memset(mode_btn, 0, sizeof mode_btn);
     for (int i = 0; i < LE_TABS; i++) tab_btn[i] = NULL;
     n_ctl = 0;
     memset(&pg, 0, sizeof pg);
@@ -893,25 +895,42 @@ void screen_layout_editor_close(void) { on_cancel(NULL); }
 void screen_layout_editor_discard(void) { have_copy = 0; }
 void screen_layout_editor_commit(void) {
     if (!have_copy) return;
+    int tiles = home_diff();
     g_layout = edit;
-    bind_apply(&edit);                           /* the tiles' apps onto the slots they will show */
-    layout_save_named(settings.active_layout);   /* save to the ACTIVE preset */
+    ct_apply(&edit);                             /* what the tiles show onto their slots */
+    if (tiles || other_preset) layout_save_named(settings.active_layout);   /* save to the ACTIVE preset */
     settings_save();
 }
-/* Opslaan saves both layouts and restarts the UI, which takes a few seconds on the Toon: first a note
- * with a spinner ("Indeling wordt toegepast"), so the touch is answered at once, then the real work. */
-static void save_now(void) {
+/* Opslaan of either editor: they are one session, so both are saved. Only what tiles show: the home screen and the dim
+ * screen follow by themselves, the editor just closes. More than that: the UI restarts (ui_launcher.sh respawns it, the
+ * same clean path as the "Restart UI" tile), which takes a few seconds on the Toon: first a note with a spinner, so the
+ * touch is answered at once, then the real work. */
+static void save_restart(void) {
     screen_layout_editor_commit();
-    screen_dim_layout_editor_commit();           /* one session: the dim layout goes along */
-    /* Apply by restarting the UI (ui_launcher.sh respawns us) — same clean path
-     * the "Restart UI" tile uses; the new layout is read on boot. */
+    screen_dim_layout_editor_commit();
     fprintf(stderr, "[layout] saved preset '%s' — restarting UI to apply\n",
             settings.active_layout[0] ? settings.active_layout : "(standaard)");
     ui_request_restart();
 }
-static void on_save(lv_event_t * e) {
-    (void)e;
-    le_apply_then(modal, tr("Indeling wordt toegepast", "Applying the layout"), save_now);
+static void save_close(void * ud) {
+    (void)ud;
+    screen_layout_editor_commit();
+    screen_dim_layout_editor_commit();
+    fprintf(stderr, "[layout] saved what the tiles show\n");
+    screen_layout_editor_close();                /* either one is open; both drop their copy */
+    screen_dim_layout_editor_close();
+}
+void screen_layout_editor_save_all(lv_obj_t * over) {
+    if (screen_layout_editor_restarts() || screen_dim_layout_editor_restarts())
+        le_apply_then(over, tr("Indeling wordt toegepast", "Applying the layout"), save_restart);
+    else lv_async_call(save_close, NULL);        /* the button that was tapped goes with the editor */
+}
+static void on_save(lv_event_t * e) { (void)e; screen_layout_editor_save_all(modal); }
+/* The screen dims or goes back to home: an editor nothing was changed in closes, one with changes stays. */
+void screen_layout_editor_close_unchanged(void) {
+    if (!have_copy || any_changed() || le_applying()) return;
+    screen_layout_editor_close();
+    screen_dim_layout_editor_close();
 }
 
 /* The close popup: the X (or the Dimscherm tab) with unsaved changes. */
@@ -942,12 +961,46 @@ static int on_page_close(void * ud) {
 /* Header trash can: removes the selected tile (grey while no tile is selected). */
 static void on_delete_sel(lv_event_t * e) { (void)e; if (sel >= 0) delete_tile(sel); }
 
-/* Verplaats | Formaat (header) */
-static void on_mode(lv_event_t * e) {
-    int m = (int)(intptr_t)lv_event_get_user_data(e);
-    if (sel < 0 || m == ed_mode) return;
-    ed_mode = m;
+/* ---- Inhoud: the panel of the selected tile ---- */
+static void on_content(void * ud) {              /* something was chosen: the tiles that show it, and Opslaan */
+    (void)ud;
+    for (int i = 0; i < edit.count; i++) if (rects[i]) rect_name(i);
+    le_save_style(save_btn, any_changed());
+}
+static void panel_update(void) {
+    if (!panel) return;
+    tc_panel_t p = { .changed = on_content, .other = on_change_type };
+    if (sel < 0 || sel >= edit.count) {
+        p.note = tr("Tik op een tegel om te kiezen wat hij laat zien.", "Tap a tile to choose what it shows.");
+    } else {
+        int sl = ed_slot_of(&edit, sel), n = 0;
+        p.title = layout_type_name(edit.tiles[sel].type);
+        p.c = ct_of(sel);
+        p.kind = tc_kind(sl);
+        for (int i = 0; i < edit.count; i++) if (edit.tiles[i].visible && edit.tiles[i].type == edit.tiles[sel].type) n++;
+        if (!p.c) p.note = tr("Deze tegel heeft een vaste inhoud.", "This tile has fixed content.");
+        else if (sl < 4 && n > 1) p.note = tr("Geldt voor deze tegel op elke pagina.", "Applies to this tile on every page.");
+    }
+    tc_panel_show(panel, &p);
+}
+
+/* Verplaats | Formaat | Inhoud (header). In Inhoud the grid is smaller, with the panel beside it. */
+static void set_mode(int m) {
+    if (m == le_mode || !modal) return;
+    int was = le_mode;
+    le_mode = m;
+    if (was == LE_MODE_CONTENT || m == LE_MODE_CONTENT) {
+        if (panel) { lv_obj_del(panel); panel = NULL; }
+        le_grid_init(&G, &pg);
+        if (m == LE_MODE_CONTENT) panel = le_panel_create(&pg, &G);
+        lv_obj_invalidate(pg.content);           /* the dots of the grid */
+        build_canvas_rects();
+    }
     update_sel_label();
+    panel_update();
+}
+static void on_mode(lv_event_t * e) {
+    if (!close_modal) set_mode((int)(intptr_t)lv_event_get_user_data(e));
 }
 
 /* Bottom row: tabs (pages, then the dim screen), + Tegel, saved layouts */
@@ -976,11 +1029,10 @@ static void on_bg_click(lv_event_t * e) { (void)e; if (sel >= 0 && !close_modal)
 static void update_sel_label(void) {
     if (!modal) return;
     ctl_rebuild();                               /* first: it works out where the tile can go */
-    ed_msg(le_hint(sel >= 0, ed_mode, sel >= 0 && ed_mode == MODE_MOVE && mv_ns + mv_nj == 0));
-    le_mode_style(mode_btn, sel >= 0, ed_mode);
+    ed_msg(le_hint(sel >= 0, le_mode, sel >= 0 && le_mode == MODE_MOVE && mv_ns + mv_nj == 0));
+    le_mode_style(mode_btn, sel >= 0);
     le_save_style(save_btn, any_changed());
     le_icon_style(del_btn, sel >= 0, UI_BAD);
-    le_header_app_style(type_btn, sel >= 0);
     le_tabs_style(tab_btn, edit_page);
     if (fx) lv_obj_invalidate(fx);
 }
@@ -999,35 +1051,36 @@ static void set_edit_page(int p) {
     sel = -1;
     build_canvas_rects();
     update_sel_label();
+    panel_update();
 }
 
-/* Copy the SHAPE of page-0's visible tiles onto page 1 as generic slots (no
- * integrations) — replaces any existing page-1 tiles. The user then assigns an
- * integration per slot. */
+/* Page 2 becomes a copy of page 1: the same tiles, at the same places, showing the same. */
 static void copy_page0_to_page1(void) {
-    int w = 0;                                   /* drop existing page-1 tiles */
-    for (int i = 0; i < edit.count; i++)
-        if (edit.tiles[i].page == 1) bind_clear(i);
-        else { if (w != i) bind_move(w, i); edit.tiles[w++] = edit.tiles[i]; }
-    edit.count = w;
-    for (int i = w; i < LAYOUT_MAX_TILES; i++) bind_clear(i);      /* the copies start empty */
-    int base = edit.count;
-    for (int i = 0; i < base && edit.count < LAYOUT_MAX_TILES; i++) {
-        layout_tile_t * s = &edit.tiles[i];
-        if (s->page != 0 || !s->visible) continue;
-        layout_tile_t t = *s;
-        t.page = 1; t.type = LT_SLOT; t.slot = -1; t.visible = 1;
-        edit.tiles[edit.count++] = t;
+    int w = 0;                                   /* drop the tiles of page 2 */
+    for (int i = 0; i < edit.count; i++) {
+        if (edit.tiles[i].page == 1) { tc_clear(&g_ct[i]); continue; }
+        if (w != i) { tc_move(&g_ct[w], &g_ct[i]); edit.tiles[w] = edit.tiles[i]; }
+        w++;
     }
+    int n = edit.count = w;
+    for (int slots = 1; slots >= 0; slots--)     /* the Integratie tiles first: on page 2 only the first 12 tiles can be one */
+        for (int i = 0; i < n && edit.count < LAYOUT_MAX_TILES; i++) {
+            const layout_tile_t * s = &edit.tiles[i];
+            if (s->page != 0 || !s->visible || (s->type == LT_SLOT) != slots) continue;
+            tc_copy(&g_ct[edit.count], &g_ct[i]);
+            edit.tiles[edit.count] = *s;
+            edit.tiles[edit.count].page = 1;
+            edit.tiles[edit.count++].slot = -1;
+        }
 }
 
-/* "Kopieer pagina 1 -> 2": seed page 2 from page 1's shape, then switch to it. */
+/* "Kopieer pagina 1 -> 2", then show page 2. */
 static void on_copy_p2(lv_event_t * e) {
     (void)e;
     copy_page0_to_page1();
     preset_mgr_close();
     set_edit_page(1);
-    ed_msg(tr("Pagina 2 - gekopieerd; wijs integraties toe", "Page 2 - copied; assign integrations"));
+    ed_msg(tr("Pagina 2 is nu een kopie van pagina 1", "Page 2 is a copy of page 1 now"));
 }
 
 /* Create-style wrapper so the headless sim (render_one expects a screen) can
@@ -1044,16 +1097,17 @@ static void show_impl(int keep) {
     modal = NULL; sel = -1;
     for (int i = 0; i < LAYOUT_MAX_TILES; i++) rects[i] = NULL;
     preset_mgr = NULL; preset_list = NULL; name_modal = NULL; name_ta = NULL;
-    close_modal = NULL; fx = NULL; save_btn = NULL; del_btn = NULL; type_btn = NULL; n_ctl = 0;
-    mode_btn[0] = mode_btn[1] = NULL;
+    close_modal = NULL; fx = NULL; save_btn = NULL; del_btn = NULL; panel = NULL; n_ctl = 0;
+    memset(mode_btn, 0, sizeof mode_btn);
     for (int i = 0; i < LE_TABS; i++) tab_btn[i] = NULL;
     edit_page = 0; g_change_idx = -1;
     /* Working copy; ensure we have something to edit. */
     if (!(keep && have_copy)) {
         if (g_layout.count == 0) layout_reset_default();
-        edit = g_layout;
-        bind_load();
+        base = edit = g_layout;
+        ct_load();
         have_copy = 1;
+        if (le_mode == LE_MODE_CONTENT) le_mode = LE_MODE_RESIZE;
     }
 
     /* The page frame: title, subtitle, Opslaan and the X. It sits on the display's top layer, so a
@@ -1064,8 +1118,8 @@ static void show_impl(int keep) {
     save_btn = ui_page_add_button_ex(&pg, tr("Opslaan", "Save"), on_save, NULL, UI_PAGE_BTN_ACCENT, 0);
     le_mode_build(&pg, mode_btn, on_mode);
     del_btn = le_header_icon(&pg, 0, LV_SYMBOL_TRASH, on_delete_sel);
-    type_btn = le_header_app(&pg, 1, tr("Type", "Type"), tr("wijzigen", "change"), on_change_type);   /* short: the button is narrow on a Toon 1 */
     le_grid_init(&G, &pg);      /* the area between the header and the bottom row */
+    if (le_mode == LE_MODE_CONTENT) panel = le_panel_create(&pg, &G);
     lv_obj_add_event_cb(pg.content, dots_draw, LV_EVENT_DRAW_MAIN_END, NULL);
     lv_obj_add_event_cb(pg.content, on_bg_click, LV_EVENT_CLICKED, NULL);
 
@@ -1079,6 +1133,7 @@ static void show_impl(int keep) {
     build_canvas_rects();
     bot_build();
     update_sel_label();
+    panel_update();
 }
 
 /* Open the editor directly on home page `page`: the pencil on the home screen's
@@ -1091,6 +1146,30 @@ void screen_layout_editor_show_page(int page) {
 void screen_layout_editor_show(void) {
     screen_dim_layout_editor_discard();          /* a new session */
     show_impl(0);
+}
+/* In Inhoud, with the tile of this slot selected: the one on the page that is on show first. */
+void screen_layout_editor_show_slot(int slot) {
+    if (tile_slot_dim_index(slot) >= 0) { screen_dim_layout_editor_show_slot(slot); return; }
+    int now = screen_home_page(), at = -1, n2 = 0;
+    screen_layout_editor_show_page(now);
+    for (int i = 0; i < edit.count; i++) {
+        if (edit.tiles[i].visible && edit.tiles[i].page == 1) n2++;
+        if (ed_slot_of(&edit, i) == slot && (at < 0 || edit.tiles[i].page == now)) at = i;
+    }
+    if (at < 0 && !n2 && slot >= TILE_SLOT_P1_0 && slot < TILE_SLOT_P1_0 + 4 && edit.count + 4 <= LAYOUT_MAX_TILES) {
+        /* page 2 without tiles: its four fixed places become real tiles, so that they can be edited */
+        for (int k = 0; k < 4; k++) {
+            edit.tiles[edit.count] = (layout_tile_t){ .type = LT_SLOT, .page = 1, .col = (k % 2) * 6, .row = (k / 2) * 4, .w = 6, .h = 4, .visible = 1, .slot = -1 };
+            tc_load(&g_ct[edit.count++], TILE_SLOT_P1_0 + k);
+        }
+        base = edit;
+        other_preset = 1;
+        at = edit.count - 4 + slot - TILE_SLOT_P1_0;
+    }
+    set_mode(LE_MODE_CONTENT);
+    if (at < 0) return;
+    if (edit.tiles[at].page != edit_page) set_edit_page(edit.tiles[at].page);
+    select_tile(at);
 }
 /* From the dim editor's tabs: open on home page `page`, with the edits made so far. */
 void screen_layout_editor_switch(int page) {
@@ -1105,12 +1184,14 @@ int screen_layout_editor_sim_geo(int * x0, int * y0, int * cw, int * ch) {
     *x0 = G.x0; *y0 = G.y0; *cw = G.cw; *ch = G.ch;
     return 1;
 }
-/* 0 Verplaats, 1 Formaat, 2 trash, 3 Opslaan, 4..6 and 7 the tabs of pages 1..3 and Dimscherm, -4 and -5 those of pages 4 and 5, 8 X, 9 the close popup, 10+i the rect of tile i */
+/* 0 Verplaats, 1 Formaat, -1 Inhoud, -2 its panel, 2 trash, 3 Opslaan, 4..6 and 7 the tabs of pages 1..3 and Dimscherm, -4 and -5 those of pages 4 and 5, 8 X, 9 the close popup, 10+i the rect of tile i */
 lv_obj_t * screen_layout_editor_sim_obj(int which) {
     if (!modal) return NULL;
     if (which >= 10) return which - 10 < LAYOUT_MAX_TILES ? rects[which - 10] : NULL;
     switch (which) {
     case 0: case 1: return mode_btn[which];
+    case -1: return mode_btn[LE_MODE_CONTENT];
+    case -2: return panel;
     case 2: return del_btn;
     case 3: return save_btn;
     case 4: case 5: case 6: return tab_btn[which - 4];
@@ -1135,8 +1216,9 @@ int screen_layout_editor_sim_tile(int i, int * col, int * row, int * w, int * h)
 }
 int screen_layout_editor_sim_count(void) { return modal ? edit.count : -1; }
 int screen_layout_editor_sim_page(void) { return modal ? edit_page : -1; }
-/* For the simulator: "Type wijzigen" for the selected tile, and a tile's type. */
+/* For the simulator: "Andere tegel" for the selected tile, and a tile's type. */
 void screen_layout_editor_sim_change_type(void) { on_change_type(NULL); }
+void screen_layout_editor_sim_copy(void) { if (modal) on_copy_p2(NULL); }   /* "Kopieer pagina 1 -> 2" */
 int screen_layout_editor_sim_type(int i) { return modal && i >= 0 && i < edit.count ? edit.tiles[i].type : -1; }
 /* For the simulator: open the "+ Tegel" list of the open editor. */
 void screen_layout_editor_sim_add(void) { if (modal) on_add(NULL); }

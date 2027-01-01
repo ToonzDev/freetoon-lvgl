@@ -16,7 +16,8 @@
 
 /* Fill a tile made by the home screen (make_tile). on_open: tap in the
  * middle (the thermostat screen). Update once a second. */
-void td_tile_build(lv_obj_t * tile, lv_obj_t * title, lv_event_cb_t on_open);
+void td_tile_build(lv_obj_t * tile, lv_obj_t * title, lv_event_cb_t on_open,
+                   int keep_bottom);   /* > 0: above this line of the screen the top right corner is taken (the gear): no stand there */
 void td_tile_update(void);
 void td_tile_preview(lv_obj_t * tile, lv_obj_t * title);   /* a picture of the tile for the add window; leaves the home tile alone */
 

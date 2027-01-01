@@ -1376,9 +1376,15 @@
 - **What the kinds need**: most have a build, an update and a forget function of their own (tile_*.c), ready to be built one by one. Still inside `screen_home_create()`: the thermostat, Weer, Lampen en scenes, Agenda and Neerslag, and the four tiles that can show an app as well (Energie, Ventilatie, Familie, Water: also their overlays and rotation dots). Each gets one function "build this tile on this page at this place"; `home_show_page()` then needs no block per tile any more. The places where `layout_find()` takes the only tile of a kind have to ask for the tile on the page on show.
 - **Watch out**: only tiles on the page on show are drawn, refreshed and kept moving.
 - **Built, step (b)** (2027-01-01): five pages, every kind on every page, the same kind on several pages with its own place and size on each (once per page; Integratie more often). Pages 4 and 5 have 12 Integratie slots each (tile slots 36..59, `tile_slot_p4_<n>`, `tile_slot_p5_<n>`). Layout files start with `pages=5`; a file without that line is from before, and lines in it that were never shown (a kind a page could not have, a second one of a kind) are still left out. In the editor an Integratie tile now takes its device and colour along when a tile before it is deleted (only the app and the rotation did). Test: `toonui-sim pages-test`.
-- **For step (c)**: pages after page 1 have a pencil but no gear, and the pencil lies over a button of a tile in that corner (Neerslag's "24u"); "Kopieer pagina 1 -> 2" still makes empty Integratie tiles of the copies, it could now copy the tiles themselves; page 2 without tiles is still the fixed block of four beside the thermostat.
+- **Page changes measured on the Toon 1 .24** with five pages: 0.1 to 0.3 s when the pages share no tiles; a page with 6 tiles that are also on another page 0.75 s, and 0.6 s back (about 0.08 s per shared tile).
+- **Built, step (c)** (2027-01-01): one editor for everything. The switch at the top has a third position, **Inhoud**: the grid gets smaller and a panel at the right says what the chosen tile shows (Vast / Wisselen, the list, a Home Assistant, Domoticz or Homey device with its colour, WiFi-QR, a Hue room, "Andere tegel..."). The dim editor has the same panel. The windows Tegelinhoud (`settings_tiles.c`) and the button "Dim indeling" in Instellingen are gone; a long press on a tile, or a tap on an empty one, opens the editor with that tile chosen.
+  - Nothing changes before Opslaan (it did at once in Tegelinhoud). When only content changed, Opslaan needs no restart. An editor without changes closes when the screen dims or goes back to the home screen; one with changes stays.
+  - "Kopieer pagina 1 -> 2" copies the real tiles and what they show. Page 2 without tiles is still the fixed block of four beside the thermostat; a long press there makes four tiles of it.
+  - The gear is on every page, in place of the pencil; Tegelindeling opens on the page you came from. Tiles in that corner keep their buttons out of it (Neerslag, the round thermostat, HA-favorieten). Two cases left: the digits of Klok Studio's digital clock, and the round thermostat of 3 rows high on a Toon 1 (too low to move its stands).
+  - Fixed: since step (b) the dim editor lit the button "4" instead of "Dimscherm".
+  - Code: `tile_content.c` (what one tile shows, as a working copy, and the panel), `layout_edit_ui.c` (shared by both editors). Tests: `pages-test`, `layouttest`, `hue-tile-test`.
 - **Found on the way**: the web version leaves out Integratie tiles of page 1 that were placed in the editor (pwa_server.c uses the slot number in the layout file, which the editor does not fill; `layout_tile_slot()` knows it), and its page has no name for a tile with a device ("local:ext").
-- **Status**: (a) and (b) done (2027-01-01); (c) is next.
+- **Status**: (a), (b) and (c) done (2027-01-01), for 1.0.55; (d) is next.
 
 ### 156. A smaller notice for a new version
 - **Request** (forum, 2026-12-29): the green update bar covers the top of the tile under it (the waste calendar) and the people at home do not dare to touch it; a red number on the gear would do.
@@ -1622,3 +1628,19 @@
 - **Fixed**: while dimmed only the press itself wakes the Toon, not a finger that was there already (`touch_tap_activity()`), as on a Toon 1. Test: `make test-touch-tap`.
 - **Status**: fixed, for 1.0.54.
 
+
+### 185. Dim screen photo: categories in the gallery
+- **Question** (user, 2027-01-01): how many photos can the gallery on GitHub hold, before asking the community for more?
+- **Now**: 28 photos, at most 40 (`WALL_MAX`). The number does not matter for the dim screen: only the chosen photos are fetched. The gallery window loads every preview at once. Calculated, not measured, while it is open: 28 photos about 1 MB on a Toon 1 and 3 MB on a Toon 2, 40: 1.3 and 4.5 MB, 100: 3.3 and 11.5 MB.
+- **Proposal**: a category per photo in `index.json` and a tab per category in the window, which loads only the previews of the open tab (subfolders alone do not help). Then 100 to 200 photos are fine. Also raise `WALL_MAX` and the limit of 16,384 bytes for `index.json` (now 2,948). FreeToon 1.0.54 must still be able to read the list: it takes the first 40, and no more than 16,384 bytes (about 155 photos at the length of a line now).
+- **Then** ask the community, only for photos people made themselves and release for free use.
+- **Status**: to do, 1.0.55.
+
+### 186. Ready-made pages by topic, and filling the gaps of a page
+- **Idea** (maintainer, 2027-01-01): a layout wizard that makes a whole page for the user, or fills the free places with other tiles; each page about one topic, feeling or intention. Or are the preferences of users too different?
+- **Proposal**: no wizard with questions, but ready-made pages to start from, in the layout editor: on an empty page "Kies een voorbeeldpagina", each with a small picture (`tile_preview.c` draws the tiles already). The user changes what they like afterwards; nothing is kept before Opslaan.
+- **Topics, first list**: Ochtend (clock, Weer nu, Neerslag, Agenda, Afval, Nieuws), Energie (Energiestroom, Energie, Water, Slimme stekker), Huis (round thermostat, Lampen en scenes, Ventilatie, Binnenklimaat), Camera's, Rust (a big clock, the thermostat, the weather).
+- **Only what works here**: a tile without a source (no camera, no calendar, no solar panels) is left out and another one of the topic takes its place, or the tile next to it gets bigger. A topic with too little left is not offered.
+- **Filling gaps**: a button "Vul lege plekken": tiles of the same topic as the page that are not on it yet and fit the free places (the editor knows those). Shown as a proposal: Opslaan keeps it, and there must be one tap to take it back.
+- **Order**: after step (d) of 155, when a page carries its content along. Then a page is one small file, and users could share theirs in the Marketplace later (without addresses, devices or names in it).
+- **Status**: idea, not decided.

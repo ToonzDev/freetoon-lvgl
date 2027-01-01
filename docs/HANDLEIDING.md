@@ -127,7 +127,7 @@ Je kunt tot **vijf pagina's** maken. Op elke pagina kan elke tegel staan, ook ee
 
 Op pagina 2 staan in het begin vier **Integratie-tegels**. Dat zijn tegels die je zelf koppelt aan een app uit de Marktplaats, een apparaat uit Home Assistant, Domoticz of Homey, of de WiFi-QR-code. Een lege tegel toont **"Tik om te koppelen"**.
 
-Met het **potlood** rechtsboven open je de [indeling](#3-de-indeling-aanpassen) van die pagina.
+Het **tandwiel** staat op elke pagina rechtsboven. Kies je daar **Weergave → Tegelindeling**, dan opent de [indeling](#3-de-indeling-aanpassen) van de pagina waar je was.
 
 ![Pagina 2](handleiding/02-home-pagina2.png)
 
@@ -144,7 +144,7 @@ Met het **potlood** rechtsboven open je de [indeling](#3-de-indeling-aanpassen) 
 
 ## 3. De indeling aanpassen
 
-Via **Instellingen → Weergave → Tegelindeling** of het potlood op pagina 2 tot en met 5. Het scherm is een raster; elke tegel is een blok dat je verplaatst en van grootte verandert.
+Via **Instellingen → Weergave → Tegelindeling**. Hier regel je alles van je tegels op één plek: waar ze staan, hoe groot ze zijn en wat ze laten zien, op het hoofdscherm, op pagina 2 tot en met 5 en op het dimscherm. Houd je op het hoofdscherm een tegel lang ingedrukt, of tik je op een lege tegel, dan opent dit scherm met die tegel gekozen (alleen bij tegels waarvan je de inhoud kiest).
 
 ![Indeling](handleiding/13-indeling.png)
 
@@ -152,13 +152,13 @@ Via **Instellingen → Weergave → Tegelindeling** of het potlood op pagina 2 t
 - **Knoppen bovenaan**, voor de geselecteerde tegel:
   - **Verplaats:** sleep de tegel naar een andere plek, of tik een van de gestippelde vakken aan.
   - **Formaat:** op de randen van de tegel staan knopjes met − en +. Daarmee maak je hem aan die kant kleiner of groter. Een + staat er alleen als er ruimte is.
+  - **Inhoud:** rechts kies je wat de tegel laat zien. Zie [hieronder](#wat-een-tegel-laat-zien).
   - **De prullenbak:** haalt de tegel weg.
-  - **Type wijzigen:** zet een andere tegel op dezelfde plek.
 - **Knoppen onderaan:**
   - **Pagina 1**, **2** tot en met **5** en **Dimscherm:** welke indeling je bewerkt. Pagina 1 is het hoofdscherm. Zet je een tegel op een lege pagina, dan komt die pagina erbij.
-  - **+ Tegel:** opent het venster **Tegel toevoegen**. Links staat een kaartje van de pagina met de **vrije plekken** (met hun maat, bijvoorbeeld 4x2); tik een plek om te zien welke tegels erin passen. Rechts kies je een tegel in vijf tabs: **Tijd en weer**, **Huis**, **Info**, **Energie** en **Apps** (Integratie en de apps van Marktplaats). Elke tegel staat er als een klein plaatje, door de Toon zelf getekend met je eigen gegevens (zoals je afvalkalender of je stroomverbruik); de plaatjes verschijnen een voor een, alleen voor de tab die je ziet. Een tegel die meer maten kent, staat gestapeld en zegt bijvoorbeeld "2x2 tot 6x4": tik hem en kies de grootte, elk als eigen plaatje, met **Toevoegen**; **Andere tegel kiezen** brengt je terug. Een tegel met maar één maat voeg je met een tik toe. De tegel komt op de gekozen plek. Is er geen vrije plek, dan staat er "Geen vrije plek" en schuiven de andere tegels op. **Terug** (of het kruisje) sluit het venster zonder iets toe te voegen. **Type wijzigen** gebruikt dezelfde lijst voor de geselecteerde tegel, op zijn eigen maat.
-  - **Opgeslagen indelingen:** bewaar verschillende indelingen onder een naam (**Opslaan als nieuwe...**) en wissel ertussen. Achter elke indeling staan **Hoofdscherm** (nu tonen), **Bewerk** en een prullenbak. **Kopieer pagina 1 -> 2** neemt je hoofdscherm over op pagina 2, **Standaard** zet de standaardindeling terug.
-- **Opslaan** zet de nieuwe indeling op het scherm. Sluit je met de X zonder op te slaan, dan vraagt de Toon eerst wat je wilt.
+  - **+ Tegel:** opent het venster **Tegel toevoegen**. Links staat een kaartje van de pagina met de **vrije plekken** (met hun maat, bijvoorbeeld 4x2); tik een plek om te zien welke tegels erin passen. Rechts kies je een tegel in vijf tabs: **Tijd en weer**, **Huis**, **Info**, **Energie** en **Apps** (Integratie en de apps van Marktplaats). Elke tegel staat er als een klein plaatje, door de Toon zelf getekend met je eigen gegevens (zoals je afvalkalender of je stroomverbruik); de plaatjes verschijnen een voor een, alleen voor de tab die je ziet. Een tegel die meer maten kent, staat gestapeld en zegt bijvoorbeeld "2x2 tot 6x4": tik hem en kies de grootte, elk als eigen plaatje, met **Toevoegen**; **Andere tegel kiezen** brengt je terug. Een tegel met maar één maat voeg je met een tik toe. De tegel komt op de gekozen plek. Is er geen vrije plek, dan staat er "Geen vrije plek" en schuiven de andere tegels op. **Terug** (of het kruisje) sluit het venster zonder iets toe te voegen. **Andere tegel...** (bij **Inhoud**) gebruikt dezelfde lijst om de geselecteerde tegel te vervangen, op zijn eigen maat.
+  - **Opgeslagen indelingen:** bewaar verschillende indelingen onder een naam (**Opslaan als nieuwe...**) en wissel ertussen. Achter elke indeling staan **Hoofdscherm** (nu tonen), **Bewerk** en een prullenbak. **Kopieer pagina 1 -> 2** zet dezelfde tegels als op je hoofdscherm op pagina 2, met wat ze laten zien, **Standaard** zet de standaardindeling terug.
+- **Opslaan** zet de nieuwe indeling op het scherm; het hoofdscherm start dan even opnieuw. Heb je alleen de inhoud van tegels veranderd, dan is dat niet nodig. Tot je op Opslaan tikt, verandert er niets. Sluit je met de X zonder op te slaan, dan vraagt de Toon eerst wat je wilt.
 
 ![Tegel toevoegen](handleiding/13b-tegel-toevoegen.png)
 
@@ -190,7 +190,16 @@ Via **Instellingen → Weergave → Tegelindeling** of het potlood op pagina 2 t
 | Sonos | Bediening van een Sonos-speler (app uit de Marktplaats) |
 | Integratie | Een vrij te koppelen tegel, zie [hoofdstuk 10](#10-integratie-tegels-en-de-marktplaats) |
 
-**Tegels rechts op het standaard hoofdscherm.** Wat de vier tegels rechts tonen (Energie, Familie, Ventilatie, Water), kies je ook via **Instellingen → Weergave → Tegelinhoud**, of door een van die tegels lang ingedrukt te houden.
+### Wat een tegel laat zien
+
+Tik bovenaan op **Inhoud** en dan op een tegel. De tegels met een grijze naam (klok, thermostaat, nieuws, weer, ...) hebben een vaste inhoud. Bij een **Integratie**-tegel en bij **Energie, Familie, Ventilatie en Water** kies je rechts wat hij laat zien. Die laatste vier tonen op elke pagina hetzelfde.
+
+![Inhoud van een tegel](handleiding/30-inst-tegels.png)
+
+- **Vast:** één ding, uit de lijst eronder.
+- **Wisselen:** vink aan welke dingen om de beurt getoond worden (A-Z, geen maximum) en kies hoe lang elk blijft staan. Elke tegel kan zijn eigen set hebben. Een tegel die wisselt heeft stipjes, hier en op het hoofdscherm (de stip van de inhoud die je ziet is wit). Raak je het scherm aan, dan staan alle wisselende tegels 20 seconden stil op wat je zag (de stippen zijn dan oranje); zo verandert een tegel niet onder je vinger.
+- **Home Assistant..., Domoticz... en Homey...:** kies een apparaat voor de tegel; **Ontkoppel** haalt het er weer af. Zie [hoofdstuk 10](#een-integratie-tegel-koppelen), ook voor de **kleur bij aan of uit**.
+- **Andere tegel...:** zet een andere soort tegel op deze plek.
 
 ---
 
@@ -202,7 +211,7 @@ Na een tijdje zonder aanraking dimt de Toon. Je ziet dan een rustig scherm met g
 
 ### Je eigen dimscherm
 
-Met **Instellingen → Weergave → Dim indeling** stel je het dimscherm net als het hoofdscherm in met blokken. Je vindt het ook onder **Dimscherm** in de Tegelindeling. Met **+ Tegel** voeg je een blok toe, met **Gebruik standaard** zet je de standaardindeling terug. De blokken zijn:
+Met **Instellingen → Weergave → Tegelindeling → Dimscherm** (onderaan) stel je het dimscherm net als het hoofdscherm in met blokken. Bij **Inhoud** kies je wat een blok Integratie laat zien. Met **+ Tegel** voeg je een blok toe, met **Gebruik standaard** zet je de standaardindeling terug. De blokken zijn:
 - Klok, Datum, Klok Studio
 - Thermostaat, Thermostaat (rond), Ketel
 - Weer nu, Weer strip, Neerslag, Radar
@@ -469,7 +478,7 @@ De **bliksem-knop** rechtsboven (of naar rechts vegen op het hoofdscherm) opent 
 
 **Lampen en scenes-tegel** (heette eerder Apparaten en daarvoor Verlichting). Zet een apparaat op de tegel met de **+** naast het apparaat in het scherm Apparaten; het nummer op die knop is zijn plaats op de tegel, en een tik erop haalt het er weer af. **Ruimtes en zones van Philips Hue** kunnen er ook op, zodat je met één knop een hele kamer schakelt of dimt: open **Philips Hue** (de knop bovenin Apparaten) en tik op de **+** achter de ruimte of zone. Dat kan met meer ruimtes tegelijk. Behalve lampen en stekkers kunnen er ook Homey flows en Home Assistant-scènes en -scripts op: die krijgen een knop **START**. Lang drukken op de tegel opent dezelfde keuze per plaats. Hoeveel apparaten erop passen hangt af van de grootte van de tegel (tot 8).
 
-**Philips Hue-tegel.** Dit is een aparte tegel voor één ruimte, één zone of alle lampen. Hij komt in de plaats van de tegel Energie, Water, Ventilatie of Familie: tik in **Instellingen → Tegelinhoud** op zo'n tegel, kies *Philips Hue* en kies in de lijst eronder wat hij toont. Lang drukken op de tegel opent hetzelfde scherm. Tot en met versie 1.0.49 koos je die ruimte met de knop **Tegel** in het Hue-scherm; je keuze blijft staan.
+**Philips Hue-tegel.** Dit is een aparte tegel voor één ruimte, één zone of alle lampen. Hij komt in de plaats van de tegel Energie, Water, Ventilatie of Familie: tik in **Instellingen → Weergave → Tegelindeling → Inhoud** op zo'n tegel, kies *Philips Hue* en kies in de lijst eronder wat hij toont. Lang drukken op de tegel opent hetzelfde scherm. Tot en met versie 1.0.49 koos je die ruimte met de knop **Tegel** in het Hue-scherm; je keuze blijft staan.
 
 ![Home Assistant](handleiding/30-inst-home-assistant.png)
 
@@ -600,21 +609,21 @@ Tik op een lege Integratie-tegel, of houd een tegel lang ingedrukt. Dan kies je 
 - **WiFi QR-code:** zie hieronder;
 - **Ingebouwd:** Energie, Water, Ventilatie, Familie of Agenda.
 
-In **Tegelinhoud** zie je een plattegrond van het hoofdscherm (tabs voor pagina 1 tot en met 5, voor zover er tegels op staan). Energie, Familie, Ventilatie en Water tonen op elke pagina hetzelfde. Tik op een tegel en kies **Vast** (één ding) of **Wisselen**: vink aan welke dingen om de beurt getoond worden (A-Z, geen maximum) en stel het interval in (3 tot 120 seconden). Elke tegel kan zijn eigen set hebben; een tegel die wisselt heeft stipjes in de plattegrond en op het hoofdscherm (de stip van de inhoud die je ziet is wit). Elke tegel kan ook de **Klok**, **Weer nu** of de **Thermostaat** tonen, in een compacte versie (alleen lezen; een tik opent het scherm daarvan). Raak je het scherm aan, dan staan alle wisselende tegels 20 seconden stil, op wat je zag (de stippen zijn dan oranje); zo verandert een tegel niet onder je vinger. Tegels waarvan de inhoud vast ligt (klok, thermostaat, nieuws, weer, ...) staan grijs en zeggen dat de inhoud niet te kiezen is. De tab **Dimscherm** laat de blokken van het dimscherm zien; het blok Integratie kies je daar op dezelfde manier. Heeft een tegel een Home Assistant-, Domoticz- of Homey-apparaat, of een WiFi-QR-code, dan staan de knoppen daarvoor in hetzelfde paneel (met **Ontkoppel**). Een Homey-apparaat laat zijn belangrijkste waarde zien (aan/uit met dimstand, temperatuur, vermogen, open/dicht, ...); een tik zet een schakelaar of lamp aan of uit, of start een scene. Lang drukken op een tegel, of tikken op een lege tegel, opent dit scherm met die tegel gekozen.
+Je kiest dit in het scherm **Tegelindeling** (ook via **Instellingen → Weergave → Tegelindeling**), met **Inhoud** bovenaan. Daar staat ook hoe je meer dingen om de beurt laat zien, zie [Wat een tegel laat zien](#wat-een-tegel-laat-zien). Je keuze geldt als je op **Opslaan** tikt.
 
-![Tegelinhoud](handleiding/30-inst-tegels.png)
+Elke tegel kan ook de **Klok**, **Weer nu** of de **Thermostaat** tonen, in een compacte versie (alleen lezen; een tik opent het scherm daarvan). Een Homey-apparaat laat zijn belangrijkste waarde zien (aan/uit met dimstand, temperatuur, vermogen, open/dicht, ...); een tik zet een schakelaar of lamp aan of uit, of start een scene.
 
 ### Kleur bij aan of uit
 
-Zo zie je in één oogopslag of de garagedeur openstaat of een lamp nog brandt. Heeft een Integratie-tegel een Home Assistant-, Domoticz- of Homey-apparaat, dan staan onder **Nu: ...** drie knoppen:
+Zo zie je in één oogopslag of de garagedeur openstaat of een lamp nog brandt. Heeft een Integratie-tegel een Home Assistant-, Domoticz- of Homey-apparaat, dan staan bij **Inhoud** onder de naam van het apparaat drie knoppen:
 
 - **Geen kleur:** de tegel ziet eruit zoals altijd (standaard).
 - **Aan = rood:** aan of open is rood, uit of dicht is groen. Handig voor een deur of raam die dicht hoort te zijn.
 - **Aan = groen:** andersom.
 
-Met een kleur staat de waarde (Aan, Uit, Open, Dicht) in een gekleurd vlak, en de tegel krijgt een rand in dezelfde kleur. Dat geldt ook voor de **Integratie**-blokken op het dimscherm. Daar kun je er tot vier plaatsen (Instellingen > Dim indeling > **+ Tegel**: "Integratie", daarna "Integratie 2" tot "Integratie 4"), elk met een eigen app of apparaat, en per blok **Alleen tonen als hij aan / open is** aanvinken: dat blok blijft dan leeg zolang de deur dicht is of de lamp uit.
+Met een kleur staat de waarde (Aan, Uit, Open, Dicht) in een gekleurd vlak, en de tegel krijgt een rand in dezelfde kleur. Dat geldt ook voor de **Integratie**-blokken op het dimscherm. Daar kun je er tot vier plaatsen (Instellingen > Weergave > Tegelindeling > **Dimscherm** > **+ Tegel**: "Integratie", daarna "Integratie 2" tot "Integratie 4"), elk met een eigen app of apparaat, en per blok **Alleen tonen als hij aan / open is** aanvinken: dat blok blijft dan leeg zolang de deur dicht is of de lamp uit.
 
-Een kleur werkt bij alles wat aan of uit kan zijn: schakelaars, lampen, deur- en raamsensoren, bewegingsmelders, sloten (open is "aan") en rolluiken of garagedeuren. Een getal, zoals een temperatuur, krijgt geen kleur. De keuze wordt meteen bewaard. Kies je een ander apparaat voor de tegel, dan staat hij weer op **Geen kleur**.
+Een kleur werkt bij alles wat aan of uit kan zijn: schakelaars, lampen, deur- en raamsensoren, bewegingsmelders, sloten (open is "aan") en rolluiken of garagedeuren. Een getal, zoals een temperatuur, krijgt geen kleur. De keuze geldt als je op **Opslaan** tikt. Kies je een ander apparaat voor de tegel, dan staat hij weer op **Geen kleur**.
 
 ### WiFi QR-code voor bezoek
 
@@ -912,7 +921,6 @@ Het tandwiel rechtsboven opent **Instellingen**. Links staan vijf groepen, recht
 | **Animaties** | Weergave | Feestelijke effecten | [12](#animaties) |
 | **Camera's** | Smart home | Tot vier camera's, met een beeld op de tegel | [8](#cameras) |
 | **Clientmodus** | Systeem | Deze Toon als kopie van een andere Toon | [13](#een-tweede-toon-clientmodus) |
-| **Dim indeling** | Weergave | Je eigen dimscherm | [4](#4-het-dimscherm) |
 | **Domoticz** | Smart home | IP-adres, gebruiker en wachtwoord (een eigen Domoticz-gebruiker beperkt welke apparaten de Toon ziet), **Licht/zonwering** | [schermafdruk](handleiding/30-inst-domoticz.png) |
 | **Energie** | Thermostaat & energie | Opent de statistieken | [7](#7-statistieken) |
 | **Herstarten** | Systeem | Alleen FreeToon herstarten (ongeveer 10 seconden), of de hele Toon (een paar minuten) | [schermafdruk](handleiding/30-inst-ui-herstarten.png) |
@@ -931,8 +939,7 @@ Het tandwiel rechtsboven opent **Instellingen**. Links staan vijf groepen, recht
 | **Stekkers**, **Ventilatie** | Smart home | HomeWizard-stekkers, Itho en Homey | [9](#9-energie-water-en-zon-koppelen) |
 | **Stijl en systeem** | Systeem | Tegel-stijl, Oude Toon-stijl of de originele Toon, keuzescherm bij het opstarten | [1](#terug-naar-de-originele-eneco-interface) |
 | **Stroom en gas**, **Zon**, **Water** | Thermostaat & energie | Welke meter de Toon leest en wat er op de tegel staat | [9](#9-energie-water-en-zon-koppelen) |
-| **Tegelindeling** | Weergave | Het hoofdscherm en pagina 2 tot en met 5 indelen | [3](#3-de-indeling-aanpassen) |
-| **Tegelinhoud** | Weergave | Wat een tegel toont, vast of om de beurt | [10](#een-integratie-tegel-koppelen) |
+| **Tegelindeling** | Weergave | Het hoofdscherm, pagina 2 tot en met 5 en het dimscherm: waar de tegels staan, hoe groot ze zijn en wat ze laten zien | [3](#3-de-indeling-aanpassen) |
 | **Telegram** | Apps | Bot, chats, meldingen | [11](#telegram-bot) |
 | **Temperatuurlog** | Thermostaat & energie | Grafiek van kamer, gewenste temperatuur en buiten (24 uur) | [schermafdruk](handleiding/30-inst-temperatuurlog.png) |
 | **Thermostaat** | Thermostaat & energie | Het thermostaatscherm: temperatuur per stand, boost, vakantie | [5](#het-thermostaatscherm) |

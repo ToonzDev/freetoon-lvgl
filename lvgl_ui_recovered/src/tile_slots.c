@@ -502,15 +502,19 @@ const integration_meta_t * tile_slots_meta_for(int slot) {
     return tile_slots_integration_by_id(id);
 }
 
-void tile_slots_bind(int slot, const char * integration_id) {
+void tile_slots_set(int slot, const char * integration_id) {
     char * f = slot_field(slot);
     if (!f) return;
     /* every tile_slot_* field is char[48], as tile_slot_energy */
     snprintf(f, sizeof settings.tile_slot_energy, "%s",
              integration_id ? integration_id : "");
-    settings_save();
     fprintf(stderr, "[tiles] slot %s bound to '%s'\n",
             tile_slot_label(slot), f);
+}
+void tile_slots_bind(int slot, const char * integration_id) {
+    if (!slot_field(slot)) return;
+    tile_slots_set(slot, integration_id);
+    settings_save();
 }
 
 /* ===================================================================== */

@@ -40,6 +40,7 @@ static int           g_add_type = -1;
 /* Integratie-tile mode (g_tile_slot >= 0): the pick goes to tile_ext_bind;
  * g_tile_src: list HA entities, Domoticz devices or Homey devices. */
 static int           g_tile_slot = -1;
+static void       (* g_tile_cb)(int kind, const char * id, const char * name);   /* the pick goes here instead of to the slot */
 static int           g_tile_src;         /* 0 = HA, 1 = Domoticz, 2 = Homey */
 #define TILE_HA_DOMAINS "sensor,binary_sensor,switch,light,input_boolean"
 #define TILE_LIST_MAX   500
@@ -62,8 +63,11 @@ static void on_pick(lv_event_t * e) {
     lv_obj_t   * btn = lv_event_get_target(e);
     struct pick_item * it = (struct pick_item *)lv_obj_get_user_data(btn);
     if (it && it->entity[0]) {
-        if (g_tile_slot >= 0)
-            tile_ext_bind(g_tile_slot, g_tile_src == 2 ? TEXT_HY : g_tile_src ? TEXT_DZ : TEXT_HA, it->entity, it->fname);
+        if (g_tile_slot >= 0) {
+            int kind = g_tile_src == 2 ? TEXT_HY : g_tile_src ? TEXT_DZ : TEXT_HA;
+            if (g_tile_cb) g_tile_cb(kind, it->entity, it->fname);
+            else tile_ext_bind(g_tile_slot, kind, it->entity, it->fname);
+        }
         else if (g_add_type >= 0)
             ha_device_add(g_add_type, it->entity, it->fname, 0);
         else if (g_target_ta)
@@ -401,7 +405,12 @@ void screen_ha_picker_open_add(const char * domain, int dev_type) {
 
 /* Integratie-tile mode: the picked HA entity (src 0), Domoticz device (1) or
  * Homey device (2) goes onto tile `slot` (tile_ext_bind). */
+void screen_ext_picker_open(int src, void (*cb)(int kind, const char * id, const char * name)) {
+    screen_ext_picker_open_tile(0, src);          /* opens the screen; nothing is picked before this returns */
+    g_tile_cb = cb;
+}
 void screen_ext_picker_open_tile(int slot, int src) {
+    g_tile_cb = NULL;
     g_domain[0] = 0;
     g_target_ta = NULL;
     g_add_type  = -1;

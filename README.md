@@ -61,7 +61,7 @@ In Colourful every tile gets its own colour.
 
 After the idle timeout the screen dims to a black clock screen: time, room temperature, flame when the boiler heats, vent speed, outdoor temperature, energy and the next days of weather.
 This is the screen you see most of the time.
-It is built from blocks: in **Settings -> Dim layout** you move, resize, add and hide them.
+It is built from blocks: in **Settings -> Appearance -> Tile layout**, tab **Dim screen**, you move, resize, add and hide them.
 
 <img src="docs/screenshots/dim.png" alt="Default dim screen" width="640">
 
