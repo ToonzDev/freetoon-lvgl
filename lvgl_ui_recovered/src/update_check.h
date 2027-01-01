@@ -13,11 +13,10 @@
 
 #define UPDATE_VERSION_MAX 32
 #define UPDATE_URL_MAX     200
-#define UPDATE_NOTES_MAX   2048
-/* Multi-release changelog for the About modal's "version history": ~10 recent
- * releases, each a tag header + (capped) notes. 24 KB sits comfortably above
- * 10 * ~1.5 KB of notes. */
-#define UPDATE_CHANGELOG_MAX 24576
+/* The notes of one release, whole: a release of 1.0.50 has about 4 KB of markdown; 16 KB leaves room for a long one. */
+#define UPDATE_NOTES_MAX   16384
+/* The releases of the beta answer (RELEASES_API_BETA: 5), newest first, each a tag line and its whole notes. */
+#define UPDATE_CHANGELOG_MAX 65536
 
 typedef struct {
     volatile int  available;        /* 1 when a newer release was found */

@@ -372,6 +372,11 @@ lv_obj_t * modal_add_enable(const char * label, int on, lv_event_cb_t cb, void *
     lv_obj_set_style_pad_top(g_last_body, SY(10), 0);
     return ui_page_add_switch(&g_last_pg, label, on, cb, user_data, g_last_body);
 }
+/* The same switch, without dimming the body when it is off: the window shows or hides its own controls. */
+lv_obj_t * modal_add_switch_plain(const char * label, int on, lv_event_cb_t cb, void * user_data) {
+    lv_obj_set_style_pad_top(g_last_body, SY(10), 0);
+    return ui_page_add_switch(&g_last_pg, label, on, cb, user_data, NULL);
+}
 /* The X of the window just opened asks first. `ask` returns 1 when it showed a question (the window stays),
  * 0 to close now. A second X while the question is up closes the window: the X always closes. */
 static int modal_x_ask_hook(void * ud) {
@@ -466,11 +471,6 @@ lv_obj_t * modal_open(const char * title, int panel_h) {
 void on_clockstudio_open(lv_event_t * e) { (void)e; cs_open_settings(CS_HOME); }
 
 static void open_layout_editor(lv_event_t * e) { (void)e; screen_layout_editor_show_page(screen_home_page()); }   /* on the page you came from */
-
-static void open_about_modal(lv_event_t * e) {
-    (void)e;
-    update_modal_open(NULL);
-}
 
 /* ============================ landing page ============================ */
 
@@ -662,12 +662,18 @@ static void tile(const char * title, const char * caption, lv_event_cb_t cb) {
 
 /* The updates that wait: a red number on the group and on the tile where they are, as on the gear of the home screen. */
 static lv_obj_t * s_side_badge[SG_N];
-static char s_upd_shown[64];                        /* what the numbers were made from */
+static char s_upd_shown[96];                        /* what the numbers were made from */
 static int  upd_apps(void) { return app_updates_banner_wanted() ? app_updates_get(NULL, 0) : 0; }
+/* The number on Systeem and on its Info tile: a FreeToon and a ReToon update (the apps have their own number, on Apps). */
+static int upd_count_system(char * rlat, size_t rn) {
+    char rcur[32];
+    return update_modal_offered(NULL, 0) + update_modal_retoon_info(rcur, sizeof rcur, rlat, rn);
+}
 static void upd_state(char * out, size_t n) {
-    char ver[32];
+    char ver[32], rlat[32];
     int ft = update_modal_offered(ver, sizeof ver);
-    snprintf(out, n, "%s %d %d", ft ? ver : "", upd_apps(), app_updates_get(NULL, 0));
+    int rt = update_modal_retoon_info(NULL, 0, rlat, sizeof rlat);
+    snprintf(out, n, "%s %s %d %d", ft ? ver : "", rt ? rlat : "", upd_apps(), app_updates_get(NULL, 0));
 }
 static void tile_upd(const char * title, const char * caption, lv_event_cb_t cb, int count) {
     lv_obj_t * b = ui_count_badge(tile_core(title, caption, cb, -1, NULL));
@@ -775,6 +781,16 @@ static void fill_group(int g) {
         tile_st(tr("Ventilatie", "Ventilation"), tr("Itho en Homey", "Itho and Homey"),                  open_ventilatie_modal, (settings.enable_vent || settings.vent_homey) ? 1 : 0);
         break;
     case SG_SYSTEM:
+        sec("Deze Toon", "This Toon");
+        {
+            char rlat[32];
+            int n = upd_count_system(rlat, sizeof rlat);
+            tile_upd("Info", n ? tr("versie, netwerk, updates", "version, network, updates") : tr("versie, netwerk, logs", "version, network, logs"),
+                     open_info_modal, n);
+        }
+        tile(tr("Stijl en systeem", "Style and system"),
+             tr("scherm en software", "screen and software"),                         open_uimode_modal);
+        tile(tr("Herstarten", "Restart"), tr("scherm of Toon", "screen or Toon"),      open_restart_confirm);
         sec("Netwerk & toegang", "Network & access");
         wifi_tile_build();
         tile(tr("Webtoegang", "Web Access"), tr("bediening via browser", "remote via browser"),         open_web_modal);
@@ -787,17 +803,6 @@ static void fill_group(int g) {
             sec("Apparaat", "Device");
             tile_st(tr("Geluid", "Sound"),      tr("berichten, deurbel", "messages, doorbell"),            open_sound_modal, settings.sound_enabled ? 1 : 0);
         }
-        sec("Software", "Software");
-        tile(tr("Stijl en systeem", "Style and system"),
-             tr("scherm en software", "screen and software"),                         open_uimode_modal);
-        {
-            char ver[32], cap[64];
-            int n = update_modal_offered(ver, sizeof ver);
-            if (n) snprintf(cap, sizeof cap, tr("%s beschikbaar", "%s available"), ver);
-            else   snprintf(cap, sizeof cap, "%s", tr("versie & bijwerken", "version & update"));
-            tile_upd("Update", cap, open_about_modal, n);
-        }
-        tile(tr("Herstarten", "Restart"), tr("scherm of Toon", "screen or Toon"),      open_restart_confirm);
         break;
     }
 }
@@ -891,7 +896,7 @@ static void select_group(int g) {
     L.headh = SY(SETT_HEAD_H);
     L.col = 0; L.y = 0; L.head = NULL;
     fill_group(g);
-    ui_count_badge_set(s_side_badge[SG_SYSTEM], update_modal_offered(NULL, 0));
+    { char rlat[32]; ui_count_badge_set(s_side_badge[SG_SYSTEM], upd_count_system(rlat, sizeof rlat)); }
     ui_count_badge_set(s_side_badge[SG_APPS], upd_apps());
     upd_state(s_upd_shown, sizeof s_upd_shown);
     lv_obj_scroll_to_y(scr_tiles_cont, 0, LV_ANIM_OFF);
@@ -1062,6 +1067,11 @@ void screen_settings_sim_modal(const char * which) {
     else if (!strncmp(which, "formgrid", 8)) { ui_form_gallery(modal_open("formgrid", 0)); ui_form_gallery_tab(which[8] ? which[8] - '0' : 0); }
     else if (!strcmp(which, "calnote")) { open_calendar_modal(NULL); settings_calendar_sim_tab(1); }
     else if (!strcmp(which, "caldel"))  { open_calendar_modal(NULL); settings_calendar_sim_confirm_remove(1); }
+    else if (!strcmp(which, "info"))       open_info_modal(NULL);
+    else if (!strcmp(which, "infologs"))   { open_info_modal(NULL); settings_info_sim_click(101); }
+    else if (!strcmp(which, "infologswis")) { open_info_modal(NULL); settings_info_sim_click(101); settings_info_sim_click(113); }
+    else if (!strcmp(which, "infodev"))    { open_info_modal(NULL); settings_info_sim_click(102); }
+    else if (!strcmp(which, "infodevon"))  { open_info_modal(NULL); settings_info_sim_click(102); if (!settings.dev_enabled) settings_info_sim_toggle(5); }
     else if (!strcmp(which, "uimode"))     open_uimode_modal(NULL);
     else if (!strcmp(which, "uimodeqt"))   { open_uimode_modal(NULL); uimode_dialog_open(UIM_QTGUI); }
     else if (!strcmp(which, "uimodertninfo")) { open_uimode_modal(NULL); uimode_retoon_info_open(); }

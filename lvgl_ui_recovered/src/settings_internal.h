@@ -15,6 +15,7 @@
  * scrolling body to fill (content starts at y = 70, below the header). panel_h is no longer used. */
 lv_obj_t * modal_open(const char * title, int panel_h);
 lv_obj_t * modal_add_enable(const char * label, int on, lv_event_cb_t cb, void * user_data);   /* header enable switch of the window just opened */
+lv_obj_t * modal_add_switch_plain(const char * label, int on, lv_event_cb_t cb, void * user_data);   /* the same, the body is not dimmed when off */
 void modal_set_subtitle(const char * text);
 void modal_set_close_ask(int (*ask)(void));   /* the X of the window just opened asks first (1 = asked); a second X closes */
 lv_obj_t * modal_add_button(const char * text, lv_event_cb_t cb, void * user_data);   /* a header button of the window just opened */
@@ -44,6 +45,14 @@ extern lv_obj_t * confirm_box;              /* the boiler-type confirm (settings
 extern lv_timer_t * modal_timer;
 extern void (*modal_tick_fn)(void);
 void modal_timer_cb(lv_timer_t * t);
+
+/* ---- settings_info.c: Info (versions, network, space) with Updates, Logs and Ontwikkelaar ---- */
+void open_info_modal(lv_event_t * e);
+#ifdef SIM
+lv_obj_t * settings_info_sim_obj(int which);
+void settings_info_sim_click(int which);
+void settings_info_sim_toggle(int which);
+#endif
 
 /* ---- settings_notify.c: Meldingen (#102) and Geluid (ReToon) ---- */
 void open_notify_modal(lv_event_t * e);

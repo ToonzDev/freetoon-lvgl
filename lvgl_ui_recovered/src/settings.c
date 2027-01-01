@@ -586,6 +586,11 @@ void settings_load(void) {
         else if (!strncmp(k, "cam_tile_secs_", 14))  { int c = atoi(k + 14); if (c >= 1 && c <= 4) settings.cam_tile_secs[c - 1] = iv <= 0 ? 0 : iv < 5 ? 5 : iv > 3600 ? 3600 : iv; }
         else if (!strncmp(k, "cam_tile_start_", 15)) { int c = atoi(k + 15); if (c >= 1 && c <= 4) settings.cam_tile_start[c - 1] = iv ? 1 : 0; }
         else if (strcmp(k, "solar_off")             == 0) settings.solar_off = iv > 0 ? (iv & 0x3f) : 0;
+        else if (strcmp(k, "dev_cpu")               == 0) settings.dev_cpu = iv ? 1 : 0;
+        else if (strcmp(k, "dev_mem")               == 0) settings.dev_mem = iv ? 1 : 0;
+        else if (strcmp(k, "dev_fps")               == 0) settings.dev_fps = iv ? 1 : 0;
+        else if (strcmp(k, "dev_touch")             == 0) settings.dev_touch = iv ? 1 : 0;
+        else if (strcmp(k, "dev_enabled")           == 0) settings.dev_enabled = iv ? 1 : 0;
         else if (strcmp(k, "energy_switch_at")      == 0) settings.energy_switch_at = strtol(v, NULL, 10);
         else if (strcmp(k, "temp_color")            == 0) settings.temp_color = v[0] ? (int)(0x1000000 | (strtol(v, NULL, 16) & 0xffffff)) : 0;
         else if (strcmp(k, "wx_temp_color")         == 0) settings.wx_temp_color = v[0] ? (int)(0x1000000 | (strtol(v, NULL, 16) & 0xffffff)) : 0;
@@ -1445,6 +1450,11 @@ static void settings_write_file(void) {
         if (settings.cam_start[c - 1][0])  fprintf(f, "cam_start_%d=%s\n", c + 1, settings.cam_start[c - 1]);
     }
     fprintf(f, "solar_off=%d\n", settings.solar_off);
+    fprintf(f, "dev_cpu=%d\n", settings.dev_cpu);
+    fprintf(f, "dev_mem=%d\n", settings.dev_mem);
+    fprintf(f, "dev_fps=%d\n", settings.dev_fps);
+    fprintf(f, "dev_touch=%d\n", settings.dev_touch);
+    fprintf(f, "dev_enabled=%d\n", settings.dev_enabled);
     if (settings.temp_color)    fprintf(f, "temp_color=%06x\n", settings.temp_color & 0xffffff);
     else                        fprintf(f, "temp_color=\n");
     if (settings.wx_temp_color) fprintf(f, "wx_temp_color=%06x\n", settings.wx_temp_color & 0xffffff);

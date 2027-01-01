@@ -140,7 +140,7 @@ $(shell grep -q has_gct lvgl/src/extra/libs/gif/gifdec.c 2>/dev/null || (cd lvgl
 # Sources
 LVGL_SRC      := $(shell find lvgl/src -name '*.c')
 APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen_home_stock.c screen_thermostat.c \
-                 screen_dim.c screen_settings.c settings_notify.c settings_telegram.c settings_ketel.c settings_calendar.c settings_integrations.c settings_integ.c settings_camera.c settings_meters.c settings_zonwater.c tile_content.c settings_uimode.c settings_devices.c settings_clients.c settings_news.c settings_anim.c settings_mqtt.c settings_access.c settings_vnc.c settings_waste.c settings_wallpaper.c settings_wifiguest.c waste_providers.c settings_display.c settings_heating.c screen_schedule.c \
+                 screen_dim.c screen_settings.c settings_notify.c settings_telegram.c settings_ketel.c settings_calendar.c settings_integrations.c settings_integ.c settings_camera.c settings_meters.c settings_zonwater.c tile_content.c settings_uimode.c settings_devices.c settings_clients.c settings_news.c settings_anim.c settings_mqtt.c settings_access.c settings_vnc.c settings_info.c sysinfo.c devoverlay.c settings_waste.c settings_wallpaper.c settings_wifiguest.c waste_providers.c settings_display.c settings_heating.c screen_schedule.c \
                  screen_stats.c screen_forecast.c rain_graph.c stats_curve.c wxblock.c wxicon.c wastekind.c wasteicon.c screen_weather_hourly.c screen_weather14.c screen_inbox.c \
                  screen_heater_advanced.c screen_boiler.c screen_vacation.c thermo_ring.c \
                  screen_vent_remote.c screen_vent_advanced.c \
@@ -160,7 +160,7 @@ APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen
                  lv_font_montserrat_96_thin.c lv_font_montserrat_76_thin.c \
                  lv_font_montserrat_116_bold.c lv_font_montserrat_116_thin.c \
                  lv_font_montserrat_56_unit.c lv_font_montserrat_72_unit.c lv_font_montserrat_12_tnum.c lv_font_montserrat_16_tnum.c lv_font_montserrat_18_tnum.c \
-                 lv_font_montserrat_24_bold.c lv_font_montserrat_28_bold.c lv_font_montserrat_32_bold.c \
+                 lv_font_montserrat_16_bold.c lv_font_montserrat_18_bold.c lv_font_montserrat_24_bold.c lv_font_montserrat_28_bold.c lv_font_montserrat_32_bold.c \
                  lv_font_montserrat_40_bold.c lv_font_montserrat_48_bold.c lv_font_montserrat_56_bold.c \
                  lv_font_montserrat_64_bold.c \
                  lv_font_os_light_30.c lv_font_os_light_40.c lv_font_os_light_50.c lv_font_os_light_90.c \
@@ -699,6 +699,14 @@ test-update-view:
 	    -o ../build-test/update_view_test ../tests/update_view_test.c update_view.c
 	../build-test/update_view_test
 
+# sysinfo.c: what the Info screen and the developer strip show (processor load, memory, sizes, durations).
+.PHONY: test-sysinfo
+test-sysinfo:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/sysinfo_test ../tests/sysinfo_test.c sysinfo.c
+	../build-test/sysinfo_test
+
 # degday.c: gas use corrected for the weather, m3 per degree day (docs/DEGREE-DAYS-PLAN.md). Synthetic data.
 .PHONY: test-degday
 test-degday:
@@ -796,4 +804,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-quby-otm test-otgw-api test-thermo-sunday test-humidity test-waterpress test-preset-temps test-degday test-nightuse test-month-report test-meter-notify test-stats-night test-stats-night-tsan test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-waste test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-ha-gone test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-setpoint-hold test-touch-tap test-retoon-start test-data-dir test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-camera test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove
+test: test-quby-otm test-otgw-api test-thermo-sunday test-humidity test-waterpress test-preset-temps test-degday test-nightuse test-month-report test-meter-notify test-stats-night test-stats-night-tsan test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-waste test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-ha-gone test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-setpoint-hold test-touch-tap test-retoon-start test-data-dir test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-sysinfo test-ble test-radar test-camera test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove

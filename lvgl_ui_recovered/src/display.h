@@ -119,6 +119,16 @@ static inline const lv_font_t * disp_font_tnum(const lv_font_t * f) {
     return f;
 }
 LV_FONT_DECLARE(lv_font_montserrat_72_unit)
+/* 16 and 18 px Montserrat Bold (ASCII, degree, superscript 3, bullet, euro and the Western accents as in lvgl-0008): the **bold** title of a point in the
+ * release notes. Made with lv_font_conv 1.5.2 from Montserrat-Bold.ttf (OFL). */
+LV_FONT_DECLARE(lv_font_montserrat_16_bold)
+LV_FONT_DECLARE(lv_font_montserrat_18_bold)
+/* The bold twin of a 16 or 18 px Montserrat font, else the font itself. */
+static inline const lv_font_t * disp_font_bold(const lv_font_t * f) {
+    if (f == &lv_font_montserrat_16) return &lv_font_montserrat_16_bold;
+    if (f == &lv_font_montserrat_18) return &lv_font_montserrat_18_bold;
+    return f;
+}
 static inline const lv_font_t * disp_font(int design_px) {
     int px = (design_px * DISP_HOR) / DESIGN_HOR;
     if (px >= 80) return &lv_font_montserrat_96_custom;

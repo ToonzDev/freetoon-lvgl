@@ -332,7 +332,8 @@ static void update_check_locked(void) {
 
     char tag[UPDATE_VERSION_MAX] = {0};
     char url[UPDATE_URL_MAX]     = {0};
-    char notes[UPDATE_NOTES_MAX] = {0};
+    static char notes[UPDATE_NOTES_MAX];   /* static: too big for the check thread's stack; the check mutex is held */
+    notes[0] = 0;
 
     if (settings.update_channel == 0) {
         /* /releases/latest → a single release object. */
@@ -349,7 +350,7 @@ static void update_check_locked(void) {
         const char * best_at = NULL;
         const char * pos = body;
         char cur[UPDATE_VERSION_MAX];
-        char rbody[1600];
+        static char rbody[UPDATE_NOTES_MAX];   /* a release's notes whole, not the first 1600 bytes */
         const char * t;
         char * cl = g_update_state.changelog;
         size_t cl_cap = sizeof g_update_state.changelog, cl_len = 0;

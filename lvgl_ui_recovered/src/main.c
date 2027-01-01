@@ -35,6 +35,7 @@
 #include "pwa_server.h"
 #include "packages.h"
 #include "loopstat.h"
+#include "devoverlay.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -358,6 +359,9 @@ int main(int argc, char** argv) {
 
     /* Animation overlay engine (balloons, snow, confetti, fireworks) */
     anim_overlay_init();
+
+    /* The developer numbers (Settings > Info > Ontwikkelaar), when switched on. */
+    devoverlay_apply();
 
     /* Schakelschema: switch plugs / lights at set times (LVGL timer, master only). */
     extern void sched_init(void);

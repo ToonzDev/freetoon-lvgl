@@ -43,7 +43,6 @@ void upd_view_compute(const upd_in_t * in, upd_view_t * v) {
      * stays too, greyed out, so the buttons do not jump around. */
     v->show_install_btn  = in->update_available || in->dev_release || in->installing;
     v->install_release   = in->dev_release && !in->update_available;
-    v->show_skip_btn     = in->update_available && !skipped_now;
     v->show_apps_btn     = in->apps_n > 0 || in->apps_updating;
     v->install_busy      = in->installing;
     v->apps_busy         = in->apps_updating;
@@ -103,34 +102,53 @@ static int is_tag_line(const char * s, size_t len) {
     return i == len || s[i] == '-' || s[i] == '+';
 }
 
-int upd_first_release(const char * changelog, char * tag, size_t tag_n, char * notes, size_t notes_n) {
-    if (tag_n) tag[0] = 0;
-    if (notes_n) notes[0] = 0;
-    if (!changelog) return 0;
-    const char * p = changelog;
-    while (*p == '\n' || *p == ' ') p++;
-    const char * e = strchr(p, '\n');
-    size_t tl = e ? (size_t)(e - p) : strlen(p);
-    while (tl && (p[tl - 1] == '\r' || p[tl - 1] == ' ')) tl--;
-    if (!tl || !is_tag_line(p, tl)) return 0;
-    snprintf(tag, tag_n, "%.*s", (int)tl, p);
-    if (!e) return 1;
-    /* The notes run to the next tag line that follows a blank line (a bullet list may hold
-     * a line like "1.2.3" itself, but not after an empty one). */
-    const char * body = e + 1;
-    const char * q = body;
-    const char * end = body + strlen(body);
-    int prev_blank = 0;
+/* Release n (0 = the newest) of a changelog: where its tag line starts, or NULL. A release starts at a tag line that is
+ * the first line or follows a blank line (a bullet list may hold a line like "1.2.3" itself, but not after an empty one). */
+static const char * release_start(const char * changelog, int n) {
+    if (!changelog || n < 0) return NULL;
+    const char * q = changelog;
+    while (*q == '\n' || *q == ' ' || *q == '\r') q++;
+    int prev_blank = 1, seen = -1;
     while (*q) {
         const char * le = strchr(q, '\n');
         size_t ll = le ? (size_t)(le - q) : strlen(q);
-        if (prev_blank && is_tag_line(q, ll)) { end = q; break; }
-        prev_blank = (ll == 0 || (ll == 1 && q[0] == '\r'));
+        size_t tl = ll;
+        while (tl && (q[tl - 1] == '\r' || q[tl - 1] == ' ')) tl--;
+        if (prev_blank && tl && is_tag_line(q, tl) && ++seen == n) return q;
+        if (seen < 0 && !(tl && is_tag_line(q, tl))) return NULL;   /* the text does not start with a release */
+        prev_blank = (tl == 0);
         if (!le) break;
         q = le + 1;
     }
+    return NULL;
+}
+
+int upd_release_count(const char * changelog) {
+    int n = 0;
+    while (release_start(changelog, n)) n++;
+    return n;
+}
+
+int upd_nth_release(const char * changelog, int n, char * tag, size_t tag_n, char * notes, size_t notes_n) {
+    if (tag_n) tag[0] = 0;
+    if (notes_n) notes[0] = 0;
+    const char * p = release_start(changelog, n);
+    if (!p) return 0;
+    const char * e = strchr(p, '\n');
+    size_t tl = e ? (size_t)(e - p) : strlen(p);
+    while (tl && (p[tl - 1] == '\r' || p[tl - 1] == ' ')) tl--;
+    snprintf(tag, tag_n, "%.*s", (int)tl, p);
+    if (!e) return 1;
+    const char * body = e + 1;
+    const char * next = release_start(changelog, n + 1);
+    const char * end = next ? next : body + strlen(body);
+    if (end < body) end = body;
     size_t bl = (size_t)(end - body);
     while (bl && (body[bl - 1] == '\n' || body[bl - 1] == '\r' || body[bl - 1] == ' ')) bl--;
     snprintf(notes, notes_n, "%.*s", (int)bl, body);
     return 1;
+}
+
+int upd_first_release(const char * changelog, char * tag, size_t tag_n, char * notes, size_t notes_n) {
+    return upd_nth_release(changelog, 0, tag, tag_n, notes, notes_n);
 }

@@ -28,6 +28,14 @@ bool update_modal_already_installed(void);
 /* 1 when there is a newer release to offer: not the running one and not skipped. ver (may be NULL) gets its name. */
 int update_modal_offered(char * ver, size_t n);
 
+/* Ask for an update check now (the Info window does this when it opens); on ReToon also for ReToon's own update. Nothing while an
+ * install or an app update runs. */
+void update_modal_check_now(void);
+
+/* ReToon only: the running ReToon version, and the newer one when ReToon found one (latest is "" otherwise). Returns 1 when an
+ * update waits. cur/latest are "" off ReToon. */
+int update_modal_retoon_info(char * cur, size_t cn, char * latest, size_t ln);
+
 /* The green bar on the home screen is folded into the small icon beside the gear: closing the Update screen does that,
  * until the next start. */
 bool update_modal_is_minimized(void);
@@ -54,6 +62,7 @@ typedef struct {
     char skip_txt[64], install_txt[64], apps_txt[64];
     char notes_title[64], notes_body[400];
     char apps_line[200];                             /* line under "Auto-update apps" */
+    int  install_fits;                               /* the install button's text fits on one line inside it */
     int  skip_x1, skip_x2, apps_x1, apps_x2, install_x1, install_x2, btn_y1, btn_y2;   /* where the buttons are */
 } update_modal_probe_t;
 int update_modal_probe(update_modal_probe_t * out);
