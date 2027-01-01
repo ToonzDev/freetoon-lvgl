@@ -1654,3 +1654,15 @@
 - **Built** (2027-01-01), for 1.0.55: the window Voorbeeldpagina's (from + Tegel, and in the middle of an empty page) with Ochtend, Weer, Energie, Huis, Camera's and Rust, and Vul lege plekken in + Tegel. An example is a fixed arrangement of places; each place has a list of kinds, the first that has something to show on this Toon gets it, so a page is always full. Both change only the working copy of the editor, with Ongedaan maken. A page that would leave the layout without a thermostat gets one. Code: `page_examples.c` (data and rules), `ui_page_examples.c` (the window). Test: `pages-test`.
 - **Seen on the way**: on page 1 the devices button (lightning) covers part of the 3u / 24u button of a Neerslag tile in the top right corner; the examples avoid it, a layout of the user can have it.
 - **Later, perhaps**: pages of other users in the Marketplace.
+
+### 187. App tiles and dim blocks, with Klok Studio as the first app
+- **Status**: planned (2027-01-01, user: on the backlog for after 1.0.55). Nothing built.
+- **What**: an app from the Marktplaats can bring its own tile and dim block. Klok Studio moves out of FreeToon and becomes the first one. Design of the tiles: `docs/TILE-PLUGIN-PLAN.md`.
+- **Why**: new clock faces without waiting for a FreeToon release, and Hein-Jan could maintain it himself; others can make their own tiles (the "house with weather" of the Tweakers forum). Not for the space: Klok Studio is 25 to 35 KB of a 4.3 to 4.5 MB `toonui`.
+- **There already** (PR #167): two files (`clock_studio.c` the faces, `clock_studio_ui.c` the window) and `cs_installed()`, which decides whether the tile under Apps is offered (always 1 now). The Marktplaats installs `.so` screens for both Toons, with the check of `plugin_abi.h`.
+- **Steps**:
+  1. App tiles on the home screen: the loader, the descriptor, and the guard that skips an app that crashed FreeToon.
+  2. The same for a dim block, with the lower tick rate.
+  3. Klok Studio as an app in freetoon-integrations. `LT_CLOCKSTUDIO` and `DB_CLOCKSTUDIO` keep their numbers and point to the app, so saved layouts stay valid; `toonui_clockstudio.cfg` stays where it is.
+- **Nobody loses their clock**: at the first start after the update FreeToon installs the app itself when a saved layout has the tile or the block. Until it is there (no internet), the tile keeps its place and says "App ontbreekt". Also on a Toon in client mode: the app has to be on that Toon itself.
+- **Watch out**: the faces need little of FreeToon (fonts, `settings.home_light_mode`, the language, `calendar_state`), but the window uses about 30 of its functions (`ui_form_*`, `modal_*`, `layout_find()`). Those then belong to the contract with apps and cannot change freely; decide first which ones are offered. `cs_close_settings()` is called from `ui_stack.c` when the screen dims, `cs_create()` also from `tile_preview.c`.
