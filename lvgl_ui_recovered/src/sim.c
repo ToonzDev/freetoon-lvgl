@@ -3624,6 +3624,10 @@ static void lt_dim_only(void) {
     lt_check(screen_dim_layout_editor_sim_obj(13) != NULL, "Gebruik standaard asks first", v);
     lt_tap_obj(screen_dim_layout_editor_sim_popup_btn(0)); pump(10);
     lt_check(screen_dim_layout_editor_sim_obj(13) == NULL && screen_dim_layout_editor_sim_obj(8) != NULL, "Annuleer: the popup is gone, the editor stays", v);
+    lt_tap_obj(screen_dim_layout_editor_sim_obj(12)); pump(10);
+    lt_tap_obj(screen_dim_layout_editor_sim_obj(8)); pump(10);
+    lt_check(screen_dim_layout_editor_sim_obj(13) == NULL && screen_dim_layout_editor_sim_obj(9) != NULL && screen_dim_layout_editor_changed(),
+             "the X over that question: unsaved changes are asked about, not dropped", v);
     screen_dim_layout_editor_close();
 }
 
@@ -4325,7 +4329,7 @@ static int pt_file_has(const char * name, const char * txt) {
     return strstr(b, txt) != NULL;
 }
 static int pt_same_l(const layout_t * L) { return L->count == g_layout.count && !memcmp(L->tiles, g_layout.tiles, (size_t)L->count * sizeof L->tiles[0]); }
-static void pt_saved(void) {
+static void pt_saved(const char * dir) {
     layout_t keep = g_layout;
     char act[sizeof settings.active_layout]; snprintf(act, sizeof act, "%s", settings.active_layout);
     lc_t * was = calloc(1, sizeof *was);
@@ -4404,6 +4408,29 @@ static void pt_saved(void) {
     pt_check(!pt_file_has("oud", "tile="), "another one can");
     screen_layout_editor_commit(); screen_layout_editor_close(); pump(5);
     pt_check(!strcmp(settings.active_layout, "kopie") && g_layout.count == 3, "then Opslaan: the copy is in use");
+    /* Standaard terugzetten asks; Annuleer changes nothing */
+    extern int sim_no_restart, sim_restarts;
+    int nr = sim_no_restart, r0 = sim_restarts;
+    sim_no_restart = 1;
+    screen_layout_editor_show(); pump(5);
+    screen_layout_editor_sim_preset(3, ""); pump(10);
+    pt_check(screen_layout_editor_sim_popup_btn(0) && screen_layout_editor_sim_popup_btn(1), "Standaard terugzetten: a question");
+    pt_dump(dir, "reset");
+    lt_tap_obj(screen_layout_editor_sim_popup_btn(0)); pump(10);
+    pt_check(!screen_layout_editor_sim_popup_btn(0) && g_layout.count == 3 && pt_file_has("kopie", "c.bind=local:agenda"), "Annuleer: nothing changed");
+    screen_layout_editor_sim_copy(); pump(5);
+    pt_check(screen_layout_editor_changed(), "a change that is not saved");
+    screen_layout_editor_sim_preset(3, ""); pump(10);
+    lt_tap_obj(screen_layout_editor_sim_obj(8)); pump(10);
+    pt_check(screen_layout_editor_sim_popup_btn(2) && screen_layout_editor_changed(), "the X over that question: the change is asked about, not dropped");
+    lt_tap_obj(screen_layout_editor_sim_obj(8)); pump(10);
+    pt_check(!screen_layout_editor_sim_obj(8) && g_layout.count == 3, "a second X closes, nothing is saved");
+    screen_layout_editor_show(); pump(5);
+    screen_layout_editor_sim_preset(3, ""); pump(10);
+    lt_tap_obj(screen_layout_editor_sim_popup_btn(1)); pump(60);
+    pt_check(sim_restarts == r0 + 1 && g_layout.count == 14 && !strcmp(settings.active_layout, "kopie"), "yes: the default tiles in this layout, and a restart");
+    sim_no_restart = nr;
+    screen_layout_editor_close(); pump(5);
     pt_check(!pt_file_has("kopie.cfg.new", ""), "no half file left");
     lc_switch("");
     pt_check(lc_same_slots(mine, &g_layout) && pt_same_l(&my_l), "and the first one is still as it was");
@@ -4529,7 +4556,7 @@ static int sim_pagestest(const char * dir) {
     screen_home_force_page(4); pump(20); pt_dump(dir, "slots_5");
     screen_home_force_page(0); pump(5);
     pt_content(dir);
-    pt_saved();
+    pt_saved(dir);
 
     /* 4. the editor */
     screen_layout_editor_show(); pump(30); pt_dump(dir, "editor");

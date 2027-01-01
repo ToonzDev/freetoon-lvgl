@@ -132,7 +132,7 @@ void screen_layout_editor_close_unchanged(void);        /* the screen dims or go
 int  screen_layout_editor_sim_geo(int * x0, int * y0, int * cw, int * ch);
 lv_obj_t * screen_layout_editor_sim_obj(int which);
 void screen_layout_editor_sim_copy(void);
-void screen_layout_editor_sim_preset(int what, const char * name);   /* "Opgeslagen indelingen": 0 Bewerk, 1 Verwijderen, 2 Opslaan als nieuwe */
+void screen_layout_editor_sim_preset(int what, const char * name);   /* "Opgeslagen indelingen": 0 Bewerk, 1 Verwijderen, 2 Opslaan als nieuwe, 3 Standaard terugzetten */
 lv_obj_t * screen_layout_editor_sim_popup_btn(int i);
 void screen_layout_editor_sim_add(void);           /* sim: open the "+ Tegel" list */
 void screen_layout_editor_sim_pick(int type);      /* sim: pick a type in it */

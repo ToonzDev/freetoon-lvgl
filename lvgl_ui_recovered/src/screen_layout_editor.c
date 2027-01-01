@@ -115,7 +115,8 @@ static lv_obj_t * tab_btn[LE_TABS];        /* bottom tabs: the pages, then Dimsc
 static lv_obj_t * fx;                      /* transparent layer: dashed outlines and the move icon */
 static lv_obj_t * ctl_obj[40];             /* + / - / trash buttons of the selected tile */
 static int        n_ctl;
-static lv_obj_t * close_modal;             /* "Sluiten zonder toepassen?" */
+static lv_obj_t * close_modal;             /* "Sluiten zonder toepassen?" or "Standaard terugzetten?" */
+static int reset_ask;                      /* it is the second one */
 static void show_impl(int keep);   /* fwd */
 static void build_canvas_rects(void);   /* fwd */
 static void on_copy_p2(lv_event_t * e);  /* fwd */
@@ -551,7 +552,7 @@ static void delete_tile(int i) {
 
 static void restart_now(void) { ui_request_restart(); }   /* after the note "Indeling wordt toegepast" is up */
 
-static void on_reset(lv_event_t * e) {
+static void on_reset_do(lv_event_t * e) {
     (void)e;
     /* Recover a messy layout straight from the GUI: restore the built-in default
      * AND apply it. Just resetting the working copy (the old behaviour) left a
@@ -567,6 +568,24 @@ static void on_reset(lv_event_t * e) {
     settings_save();
     fprintf(stderr, "[layout] reset to default — restarting UI\n");
     le_apply_then(modal, tr("Indeling wordt toegepast", "Applying the layout"), restart_now);   /* ui_launcher.sh respawns; home is clean */
+}
+
+/* "Standaard terugzetten" in the window Opgeslagen indelingen: it writes over the layout at once, so it asks first. */
+static void on_close_continue(lv_event_t * e);
+static void on_reset(lv_event_t * e) {
+    (void)e;
+    if (close_modal || !modal) return;
+    char t[300];
+    snprintf(t, sizeof t, screen_dim_layout_editor_changed()
+                 ? tr("De tegels van '%s' gaan op alle pagina's terug naar de standaard. Andere opgeslagen indelingen blijven. Je wijzigingen op het dimscherm worden toegepast. Het scherm start opnieuw.",
+                      "The tiles of '%s' go back to the default on all pages. Other saved layouts stay. Your dim screen changes are applied. The screen restarts.")
+                 : tr("De tegels van '%s' gaan op alle pagina's terug naar de standaard. Andere opgeslagen indelingen en het dimscherm blijven. Het scherm start opnieuw.",
+                      "The tiles of '%s' go back to the default on all pages. Other saved layouts and the dim screen stay. The screen restarts."),
+             edit_name[0] ? edit_name : tr("Standaard", "Default"));
+    reset_ask = 1;
+    close_modal = le_popup(modal, tr("Standaard terugzetten?", "Reset to default?"), t,
+                           tr("Annuleer", "Cancel"), on_close_continue,
+                           tr("Standaard terugzetten", "Reset to default"), on_reset_do, NULL, NULL);
 }
 
 /* ---- preset manager ("Indelingen") ------------------------------------ */
@@ -796,10 +815,10 @@ static void open_preset_mgr(lv_event_t * e) {
     lv_obj_t * cpl = lv_label_create(cp); lv_label_set_text(cpl, tr("Kopieer pagina 1 -> 2", "Copy page 1 -> 2")); lv_obj_center(cpl);
 
     lv_obj_t * rs = lv_btn_create(actions);
-    lv_obj_set_width(rs, 150); lv_obj_set_height(rs, 44);
+    lv_obj_set_width(rs, 210); lv_obj_set_height(rs, 44);
     lv_obj_set_style_bg_color(rs, lv_color_hex(0x665522), 0);
     lv_obj_add_event_cb(rs, on_reset, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * rsl = lv_label_create(rs); lv_label_set_text(rsl, tr("Standaard", "Default")); lv_obj_center(rsl);
+    lv_obj_t * rsl = lv_label_create(rs); lv_label_set_text(rsl, tr("Standaard terugzetten", "Reset to default")); lv_obj_center(rsl);
 
     lv_obj_t * footer = lv_obj_create(preset_mgr);
     lv_obj_set_width(footer, LV_PCT(100));
@@ -924,6 +943,7 @@ static void on_close_keep_old(lv_event_t * e) {
 }
 static void show_close_popup(void) {
     if (close_modal || !modal) return;
+    reset_ask = 0;
     close_modal = le_popup(modal, tr("Sluiten zonder toepassen?", "Close without applying?"),
                            tr("Je wijzigingen gaan verloren. De oude indeling blijft.", "Your changes are lost. The old layout stays."),
                            tr("Wijzigingen toepassen", "Apply changes"), on_close_apply,
@@ -933,6 +953,7 @@ static void show_close_popup(void) {
 /* The X of the page: close at once when nothing changed, else ask. */
 static int on_page_close(void * ud) {
     (void)ud;
+    if (close_modal && reset_ask) close_popup_del();  /* the X is no answer to that question: go on as without it, unsaved changes are asked about */
     if (close_modal) { on_cancel(NULL); return 1; }   /* a second X while the question is up closes: "Behoud oude indeling" (STYLEGUIDE 9.5) */
     if (!any_changed()) { on_cancel(NULL); return 1; }
     show_close_popup();
@@ -1214,6 +1235,7 @@ void screen_layout_editor_sim_preset(int what, const char * name) {
         preset_mgr_close();
         return;
     }
+    if (what == 3) { on_reset(NULL); return; }           /* the window stays open under the question */
     int idx = -1;
     for (int i = 0; i < g_preset_count; i++) if (!strcmp(g_preset_names[i], name)) idx = i;
     lv_obj_t * row = lv_obj_get_child(preset_list, idx + 1), * btns = lv_obj_get_child(row, 1);   /* name, then Gebruik, Bewerk, Verwijderen */
