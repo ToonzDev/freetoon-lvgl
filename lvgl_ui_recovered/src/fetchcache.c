@@ -46,7 +46,9 @@ long fc_load(const char * name, const char * key, void * out, size_t max, long m
     if (!name || !key || !out || max < 2 || fc_path(p, sizeof p, name, "")) return -1;
     if (stat(p, &st) != 0 || st.st_size <= 0) return -1;
     long age = (long)time(NULL) - (long)st.st_mtime;
-    if (age < 0 || age > max_age_s) return -1;        /* the clock went back, or too old */
+    /* the clock went back, or too old; 1 s: a new kernel (6.13) gives a file a finer time than time() */
+    if (age == -1) age = 0;
+    if (age < 0 || age > max_age_s) return -1;
     FILE * f = fopen(p, "rb");
     if (!f) return -1;
     char line[512];
