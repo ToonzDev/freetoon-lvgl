@@ -55,12 +55,12 @@ Het script doet het volgende:
 ### Bijwerken
 
 - **Melding:** FreeToon kijkt één keer per dag of er een nieuwe versie is. Is die er, dan opent het updatescherm één keer vanzelf en staat er een groene balk op het hoofdscherm. Sluit je het updatescherm, dan wordt de balk een klein groen icoon naast het tandwiel. Een tik daarop opent het updatescherm weer.
-- **Liever geen grote melding?** Zet in **Instellingen → Systeem → Update** de schakelaar **Grote melding op hoofdscherm** uit. Er opent dan niets meer vanzelf en er komt geen balk; je ziet alleen een rood cijfer op het tandwiel. In Instellingen staat datzelfde cijfer op de tegel **Update**. Ook updates van apps tellen mee, die vind je bij **Apps → Marktplaats**.
-- **Een versie overslaan:** tik in het updatescherm op **Sla ... over**. De melding blijft weg tot de volgende versie. Je kunt de overgeslagen versie later alsnog installeren.
-- **Zelf kijken:** via **Instellingen → Systeem → Update**. Het scherm controleert bij het openen of er iets nieuws is. In hetzelfde scherm:
+- **Liever geen grote melding?** Kies in **Instellingen → Systeem → Info → Updates** bij **Update melden met** het plaatje **Cijfer bij tandwiel**. Er opent dan niets meer vanzelf en er komt geen balk; je ziet alleen een rood cijfer op het tandwiel. In Instellingen staat een update van FreeToon of ReToon met een cijfer op **Systeem** en op de tegel **Info**. Updates van apps staan met een cijfer op **Apps**, die vind je bij **Apps → Marktplaats**.
+- **Zelf kijken:** via **Instellingen → Systeem → Info**. Info controleert bij het openen of er iets nieuws is; een nieuwe versie staat oranje achter de versie die je draait. De tegel **Updates** opent het updatescherm. Daarin:
   - **Kanaal:** *Stabiel* of *Beta*. Met Beta krijg je ook testversies aangeboden. Kies Stabiel als je een stabiele Toon wilt.
-  - **FreeToon automatisch bijwerken:** installeert een nieuwe versie 's nachts rond 02:00 vanzelf.
-  - **Apps automatisch bijwerken:** werkt ook de apps uit de Marktplaats vanzelf bij.
+  - **Automatisch bijwerken** in het blok FreeToon: installeert een nieuwe versie 's nachts rond 02:00 vanzelf.
+  - **Automatisch bijwerken** in het blok Apps: werkt ook de apps uit de Marktplaats vanzelf bij.
+  - **Release-notes...:** wat er nieuw is, op het hele scherm.
 - **Tijdens de update** zie je de voortgang in stappen. Aan het eind herstart de interface: het scherm toont even het FreeToon-logo en daarna het hoofdscherm.
 
 ![Update](handleiding/30-inst-update.png)
@@ -924,6 +924,7 @@ Het tandwiel rechtsboven opent **Instellingen**. Links staan vijf groepen, recht
 | **Domoticz** | Smart home | IP-adres, gebruiker en wachtwoord (een eigen Domoticz-gebruiker beperkt welke apparaten de Toon ziet), **Licht/zonwering** | [schermafdruk](handleiding/30-inst-domoticz.png) |
 | **Energie** | Thermostaat & energie | Opent de statistieken | [7](#7-statistieken) |
 | **Herstarten** | Systeem | Alleen FreeToon herstarten (ongeveer 10 seconden), of de hele Toon (een paar minuten) | [schermafdruk](handleiding/30-inst-ui-herstarten.png) |
+| **Info** | Systeem | Versies, Toon, aan sinds, netwerk, tijd, opslag. Met **Updates** (versie, bijwerken, release-notes), **Logs** (FreeToon, opstarten, systeem) en **Ontwikkelaar** (CPU, geheugen, beeldjes per seconde, aanrakingen op het scherm) | [1](#bijwerken) |
 | **Home Assistant** | Smart home | IP-adres, token, apparaten, energie-sensoren, deurbel, trackers, agenda | [8](#8-apparaten-lampen-stekkers-en-zonwering) |
 | **Homey** | Smart home | IP-adres en API-sleutel (maak die in de Homey-webapp: Instellingen > API-sleutels) | [schermafdruk](handleiding/30-inst-homey.png) |
 | **Ketel** | Thermostaat & energie | Verbinding (keteladapter of OTGW), OpenTherm of Aan/Uit, maximale watertemperatuur, voorverwarmen, temperatuurcorrectie | [5](#ketel) |
@@ -943,7 +944,6 @@ Het tandwiel rechtsboven opent **Instellingen**. Links staan vijf groepen, recht
 | **Telegram** | Apps | Bot, chats, meldingen | [11](#telegram-bot) |
 | **Temperatuurlog** | Thermostaat & energie | Grafiek van kamer, gewenste temperatuur en buiten (24 uur) | [schermafdruk](handleiding/30-inst-temperatuurlog.png) |
 | **Thermostaat** | Thermostaat & energie | Het thermostaatscherm: temperatuur per stand, boost, vakantie | [5](#het-thermostaatscherm) |
-| **Update** | Systeem | Versie, bijwerken, automatisch bijwerken | [1](#bijwerken) |
 | **VNC** | Systeem | Het scherm op je pc zien en bedienen | [13](#vnc) |
 | **Webtoegang** | Systeem | Bediening via de browser, login, Toon-API | [13](#in-de-browser-of-op-je-telefoon) |
 | **Weekschema** | Thermostaat & energie | De schakelpunten per dag | [5](#programma-weekschema) |

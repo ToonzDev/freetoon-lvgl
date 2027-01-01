@@ -47,7 +47,6 @@ typedef struct {
 typedef struct {
     upd_chk_t check;
     int show_skipped_row;   /* the "Skipped" line: only when the skipped release is the latest one */
-    int show_skip_btn;      /* "Skip 6.3.0": an update, not skipped yet */
     int show_install_btn;   /* "Install update", or "Install 6.3.0 anyway" when skipped */
     int install_anyway;
     int install_release;    /* a dev build: "Install release 6.3.0" (never skipped, never done by itself) */
@@ -91,5 +90,8 @@ upd_inst_t upd_inst_phase(const upd_log_t * lg, long age_s);
 /* The first release of a changelog ("<tag>\n<notes>\n\n<tag>\n<notes>..." newest first):
  * its tag and its notes (up to the next tag line). Returns 1 when found. */
 int upd_first_release(const char * changelog, char * tag, size_t tag_n, char * notes, size_t notes_n);
+/* How many releases the changelog holds, and release n of them (0 = the newest), as upd_first_release(). */
+int upd_release_count(const char * changelog);
+int upd_nth_release(const char * changelog, int n, char * tag, size_t tag_n, char * notes, size_t notes_n);
 
 #endif

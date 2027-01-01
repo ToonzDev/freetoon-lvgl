@@ -183,6 +183,9 @@ lv_obj_t * screen_wifi_create(void);
  * UI_STATE_ON / WARN / BAD (ui_state.h) with a word and a caption; -1 = not known yet. */
 void wifi_tile_refresh(void);
 int  wifi_tile_summary(char * caption, size_t cn, char * word, size_t wn);
+/* The network the WiFi status last named ("" = none) and its quality (0..100, -1 unknown); 0 while no status has come in.
+ * It reads what wifi_tile_refresh() took in: call that, not wifi_poll(), so the WiFi tile and its reader share one answer. */
+int  wifi_current_link(char * ssid, size_t sn, int * quality);
 lv_obj_t * screen_ble_create(void);    /* Bluetooth-sensoren (blesens.h); ui_push_owned */
 lv_obj_t * screen_meteradapters_create(void);   /* add / configure / remove meter adapters */
 enum { MA_FLOW_ADD, MA_FLOW_METERS, MA_FLOW_REMOVE, MA_FLOW_RESET, MA_FLOW_LIST };   /* LIST: the page with all adapters, until its X */

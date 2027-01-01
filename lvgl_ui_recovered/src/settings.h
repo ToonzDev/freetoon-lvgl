@@ -701,6 +701,15 @@ typedef struct {
     char tile_slot_page45[24][48];
     char tile_slot_ext_p45[24][96];
     char tile_ext_color_p45[28];
+    /* Settings > Info > Ontwikkelaar (devoverlay.c): numbers and a touch dot on every screen. All 0 = as before.
+     * Appended at the end (plugin ABI). */
+    int  dev_cpu;       /* 1 = show the processor load */
+    int  dev_mem;       /* 1 = show the memory in use */
+    int  dev_fps;       /* 1 = show the drawn frames per second */
+    int  dev_touch;     /* 1 = a dot where the screen is touched */
+    /* The switch of the Ontwikkelaar window. 0 (the default): the options are hidden and none of them is in force;
+     * switching it off switches them all off. */
+    int  dev_enabled;
 } settings_t;
 
 #define FORECAST_AUTO   0

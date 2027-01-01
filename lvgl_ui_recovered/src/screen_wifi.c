@@ -113,6 +113,12 @@ void wifi_tile_refresh(void) {
     }
 }
 /* The state for the tile (UI_STATE_*) with its word and a caption; -1 = not known yet (no marker). */
+int wifi_current_link(char * ssid, size_t sn, int * quality) {
+    if (sn) snprintf(ssid, sn, "%s", g_cur_ssid);
+    if (quality) *quality = g_cur_quality;
+    return g_status_known;
+}
+
 int wifi_tile_summary(char * caption, size_t cn, char * word, size_t wn) {
     if (!g_status_known) return -1;
     if (!g_cur_ssid[0] && !g_cur_ip[0]) {

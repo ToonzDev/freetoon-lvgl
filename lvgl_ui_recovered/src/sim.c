@@ -36,6 +36,8 @@ extern lv_obj_t * screen_zwave_sim_dlg(void);        /* screen_zwave.c (SIM): SI
 #include "msgstore.h"
 #include "schedule.h"
 #include "settings.h"
+#include "devoverlay.h"
+#include "sysinfo.h"
 #include "tile_slots.h"
 #include "hourbars.h"     /* SIM_HOURBARS */
 #include "update_check.h"
@@ -1622,6 +1624,27 @@ static lv_obj_t * sim_update_create(void) {
     lv_obj_t * scr = lv_obj_create(NULL);
     update_modal_open(scr);
     upd_scn_post(sc);
+    /* SIM_UPD_NOTES=<file>: the release notes page with that text as the changelog (a real release's markdown) */
+    const char * nf = getenv("SIM_UPD_NOTES");
+    if (nf && *nf) {
+        FILE * f = fopen(nf, "r");
+        if (f) {
+            size_t r = fread(g_update_state.changelog, 1, sizeof g_update_state.changelog - 1, f);
+            g_update_state.changelog[r] = 0;
+            fclose(f);
+        }
+        update_modal_tick();
+        update_modal_test_click("more");
+        if (getenv("SIM_UPD_NOTES_SCROLL")) {
+            lv_obj_t * pg = lv_obj_get_child(lv_layer_top(), lv_obj_get_child_cnt(lv_layer_top()) - 1);
+            lv_obj_update_layout(pg);
+            for (uint32_t i = 0; i < lv_obj_get_child_cnt(pg); i++) {
+                lv_obj_t * c = lv_obj_get_child(pg, i);
+                if (lv_obj_has_flag(c, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_bottom(c) > 0)
+                    lv_obj_scroll_to_y(c, atoi(getenv("SIM_UPD_NOTES_SCROLL")), LV_ANIM_OFF);
+            }
+        }
+    }
     return scr;
 }
 
@@ -1651,6 +1674,18 @@ static void ut_reopen(const char * sc) {
 }
 static void ut_close(void) { update_modal_test_click("close"); pump(10); update_modal_probe(&UP); }
 static int ut_has(const char * s, const char * sub) { return strstr(s, sub) != NULL; }
+/* The install button picks the longest text that fits it (update_modal.c apply_buttons): any of them is right. */
+static int ut_busy_txt(const char * t) {
+    return !strcmp(t, "Updating FreeToon") || !strcmp(t, "Updating") || !strcmp(t, "FreeToon bijwerken") || !strcmp(t, "Bijwerken");
+}
+static int ut_anyway_txt(const char * t) {
+    return !strcmp(t, "Install 6.3.0 anyway") || !strcmp(t, "6.3.0 anyway") || !strcmp(t, "Install anyway") ||
+           !strcmp(t, "Toch 6.3.0 installeren") || !strcmp(t, "Toch 6.3.0") || !strcmp(t, "Toch installeren");
+}
+static int ut_release_txt(const char * t) {
+    return !strcmp(t, "Install release 6.3.0") || !strcmp(t, "Install 6.3.0") || !strcmp(t, "Install") ||
+           !strcmp(t, "Installeer release 6.3.0") || !strcmp(t, "Installeer 6.3.0") || !strcmp(t, "Installeer");
+}
 static lv_obj_t * ut_find_label(lv_obj_t * o, const char * sub) {
     if (lv_obj_check_type(o, &lv_label_class) && ut_has(lv_label_get_text(o), sub)) return o;
     for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
@@ -1658,6 +1693,16 @@ static lv_obj_t * ut_find_label(lv_obj_t * o, const char * sub) {
         if (r) return r;
     }
     return NULL;
+}
+static int ut_find_span(lv_obj_t * o, const char * sub) {       /* a span of a spangroup (the release notes) with `sub` */
+    if (lv_obj_check_type(o, &lv_spangroup_class)) {
+        for (uint32_t i = 0; i < lv_spangroup_get_child_cnt(o); i++) {
+            lv_span_t * sp = lv_spangroup_get_child(o, (int32_t)i);
+            if (sp && sp->txt && ut_has(sp->txt, sub)) return 1;
+        }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) if (ut_find_span(lv_obj_get_child(o, i), sub)) return 1;
+    return 0;
 }
 static int ut_scrolls(lv_obj_t * o) {
     if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_bottom(o) > 0) return 1;
@@ -1681,6 +1726,9 @@ static void ut_layout(const char * what) {
     if (UP.skip_vis)    { x[n][0] = UP.skip_x1;    x[n][1] = UP.skip_x2;    n++; }
     if (UP.apps_vis)    { x[n][0] = UP.apps_x1;    x[n][1] = UP.apps_x2;    n++; }
     if (UP.install_vis) { x[n][0] = UP.install_x1; x[n][1] = UP.install_x2; n++; }
+    for (int i = 0; i + 1 < n; i++)            /* left to right */
+        for (int j = i + 1; j < n; j++)
+            if (x[j][0] < x[i][0]) { int t0 = x[i][0], t1 = x[i][1]; x[i][0] = x[j][0]; x[i][1] = x[j][1]; x[j][0] = t0; x[j][1] = t1; }
     int ok = 1;
     for (int i = 0; i < n; i++) {
         if (x[i][0] < 0 || x[i][1] >= DISP_HOR) ok = 0;
@@ -1701,9 +1749,9 @@ static int ut_run(void) {
     fprintf(stderr, "[updtest] up to date\n");
     ut_open("ok");
     UT_CHECK(UP.open, "the screen is open");
-    UT_CHECK(!UP.skip_vis && !UP.install_vis && !UP.apps_vis, "no Skip, no Install, no apps button");
+    UT_CHECK(!UP.install_vis && !UP.apps_vis, "no Install, no apps button");
     UT_CHECK(!UP.latest_is_skipped, "the row says Latest when nothing is skipped");
-    UT_CHECK(strcmp(UP.current_lbl, "Current FreeToon version") == 0 && strcmp(UP.latest_lbl, "Latest FreeToon version") == 0,
+    UT_CHECK(strcmp(UP.current_lbl, "You run") == 0 && strcmp(UP.latest_lbl, "Latest version") == 0,
              "labels '%s' / '%s'", UP.current_lbl, UP.latest_lbl);
     UT_CHECK(strncmp(UP.status, "Checked today ", 14) == 0, "status '%s'", UP.status);
     UT_CHECK(!UP.hdr_spinner, "no spinner when the check is done");
@@ -1715,25 +1763,23 @@ static int ut_run(void) {
 
     fprintf(stderr, "[updtest] update available\n");
     ut_open("new");
-    UT_CHECK(UP.skip_vis && UP.install_vis && !UP.apps_vis, "Skip and Install, no apps button");
-    UT_CHECK(strcmp(UP.skip_txt, "Skip 6.3.0") == 0, "skip text '%s'", UP.skip_txt);
+    UT_CHECK(!UP.skip_vis && UP.install_vis && !UP.apps_vis, "Install, no Skip (it is gone), no apps button");
     UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0, "install text '%s'", UP.install_txt);
     UT_CHECK(strcmp(UP.latest, "6.3.0") == 0, "latest 6.3.0");
     UT_CHECK(!UP.latest_is_skipped, "the row says Latest");
     UT_CHECK(ut_has(UP.notes_title, "6.3.0") && ut_has(UP.notes_body, "Update screen is full screen"), "notes of 6.3.0 '%s'", UP.notes_title);
-    UT_CHECK(!UP.skip_dis && !UP.install_dis, "buttons usable");
+    UT_CHECK(!UP.install_dis, "the button is usable");
     ut_layout("update");
 
-    fprintf(stderr, "[updtest] skipped, screen reopened\n");
+    fprintf(stderr, "[updtest] skipped by the crash guard (toonui_good.c), screen reopened\n");
     ut_open("skip");
     UT_CHECK(!UP.skip_vis, "no Skip button for a skipped release");
-    UT_CHECK(UP.install_vis && strcmp(UP.install_txt, "Update FreeToon 6.3.0 anyway") == 0, "'%s'", UP.install_txt);
+    UT_CHECK(UP.install_vis && ut_anyway_txt(UP.install_txt), "'%s'", UP.install_txt);
     UT_CHECK(UP.latest_is_skipped && strcmp(UP.latest, "6.3.0") == 0 && strcmp(UP.latest_lbl, "Skipped version") == 0, "the Latest row reads '%s' 6.3.0", UP.latest_lbl);
     ut_layout("skipped");
 
     fprintf(stderr, "[updtest] skipped 6.3.0, now 6.4.0 is out\n");
     ut_open("newer");
-    UT_CHECK(UP.skip_vis && strcmp(UP.skip_txt, "Skip 6.4.0") == 0, "Skip 6.4.0 offered ('%s')", UP.skip_txt);
     UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0 && !UP.latest_is_skipped, "plain Update freetoon, the row says Latest");
     UT_CHECK(strcmp(UP.latest, "6.4.0") == 0 && ut_has(UP.notes_title, "6.4.0"), "latest and notes are 6.4.0");
 
@@ -1779,32 +1825,27 @@ static int ut_run(void) {
     UT_CHECK(strcmp(UP.apps_txt, "Update all apps (5)") == 0, "button never holds names: '%s'", UP.apps_txt);
     UT_CHECK(ut_has(UP.apps_line, "5 app updates: Sonos Player"), "line has the names (cut with dots when long): '%s'", UP.apps_line);
     ut_open("apps_new");
-    UT_CHECK(UP.skip_vis && UP.apps_vis && UP.install_vis, "all three buttons");
+    UT_CHECK(UP.apps_vis && UP.install_vis, "both buttons");
     ut_layout("update and apps");
-    UT_CHECK(UP.skip_x2 < UP.apps_x1 && UP.apps_x2 < UP.install_x1, "order: Skip, then the apps button, then the update button");
-    UT_CHECK(UP.install_x1 - UP.apps_x2 <= SX(16) && UP.install_x2 >= DISP_HOR - SX(30), "the apps button sits right next to the update button, which is at the right edge");
+    UT_CHECK(UP.install_x2 <= DISP_HOR / 2 && UP.apps_x1 >= DISP_HOR / 2, "Update FreeToon in the FreeToon card (left), the apps button in Apps (right)");
     ut_open("apps");
-    UT_CHECK(UP.apps_vis && !UP.install_vis && UP.apps_x2 >= DISP_HOR - SX(30), "no update button: the apps button is at the right edge");
-    ut_open("new");
-    UT_CHECK(UP.skip_x1 <= SX(30) && UP.install_x2 >= DISP_HOR - SX(30), "Skip at the left, update at the right");
-    ut_open("skip");
-    UT_CHECK(UP.install_vis && !UP.skip_vis && UP.install_x2 >= DISP_HOR - SX(30), "skipped: only the update button, at the right");
+    UT_CHECK(UP.apps_vis && !UP.install_vis && UP.apps_x1 >= DISP_HOR / 2, "no update: only the apps button, in Apps");
     ut_open("apps_new");
 
     fprintf(stderr, "[updtest] freetoon installing\n");
     ut_open("inst");
-    UT_CHECK(strcmp(UP.install_txt, "Updating FreeToon") == 0 && UP.install_spinner, "'%s' with a spinner", UP.install_txt);
+    UT_CHECK(ut_busy_txt(UP.install_txt) && UP.install_spinner, "'%s' with a spinner", UP.install_txt);
     UT_CHECK(strcmp(UP.status, "Step 3/6: Verify download") == 0, "status '%s'", UP.status);
-    UT_CHECK(UP.skip_dis && UP.seg_dis && UP.sw_freetoon_dis && UP.sw_apps_dis, "Skip, channel and both switches greyed out");
+    UT_CHECK(UP.seg_dis && UP.sw_freetoon_dis && UP.sw_apps_dis, "channel and both switches greyed out");
     UT_CHECK(!UP.install_dis && UP.close_enabled, "the busy button stays bright; the X works");
-    UT_CHECK(!update_modal_test_click("skip") && !update_modal_test_click("beta") && !update_modal_test_click("sw_ft"), "a greyed-out control does not react");
+    UT_CHECK(!update_modal_test_click("beta") && !update_modal_test_click("sw_ft"), "a greyed-out control does not react");
     settings.language = 0;
     ut_open("inst");
-    UT_CHECK(strcmp(UP.install_txt, "FreeToon bijwerken") == 0 && strcmp(UP.status, "Stap 3/6: Download controleren") == 0, "Dutch: '%s' / '%s'", UP.install_txt, UP.status);
+    UT_CHECK(ut_busy_txt(UP.install_txt) && strcmp(UP.status, "Stap 3/6: Download controleren") == 0, "Dutch: '%s' / '%s'", UP.install_txt, UP.status);
     settings.language = 1;
     ut_open("instfail");
     UT_CHECK(ut_has(UP.status, "Failed at step 3: Downloaden van"), "failure shown: '%s'", UP.status);
-    UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0 && !UP.install_spinner && !UP.skip_dis && !UP.seg_dis, "buttons are back and usable");
+    UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0 && !UP.install_spinner && !UP.install_dis && !UP.seg_dis, "buttons are back and usable");
     ut_age_log(UPD_AGE_OLD);
     ut_close();
     ut_reopen("new");
@@ -1829,7 +1870,7 @@ static int ut_run(void) {
         pump(300);                       /* ~5 s: longer than the restart nudge waits */
         update_modal_probe(&UP);
         UT_CHECK(update_modal_test_restarts() == r0, "an old finished log does not restart the UI again");
-        UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0 && !UP.install_spinner && !UP.skip_dis && !UP.seg_dis,
+        UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0 && !UP.install_spinner && !UP.install_dis && !UP.seg_dis,
                  "and does not lock the screen ('%s')", UP.install_txt);
         UT_CHECK(!ut_has(UP.status, "Restarting"), "no 'Restarting...' ('%s')", UP.status);
         ut_close();
@@ -1871,17 +1912,17 @@ static int ut_run(void) {
     fprintf(stderr, "[updtest] an installer that died, or never started\n");
     {
         ut_open("inst");                            /* a log at step 3, written just now */
-        UT_CHECK(strcmp(UP.install_txt, "Updating FreeToon") == 0, "a fresh running log: busy");
+        UT_CHECK(ut_busy_txt(UP.install_txt), "a fresh running log: busy");
         ut_age_log(60);                             /* quiet for a minute, and the installer's script is gone */
         ut_close();
         ut_reopen("new");
-        UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0 && !UP.install_spinner && !UP.skip_dis,
+        UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0 && !UP.install_spinner && !UP.install_dis,
                  "a dead installer does not lock the screen ('%s')", UP.install_txt);
         ut_close();
         FILE * sf = fopen(UPD_SCRIPT_FILE, "w");    /* the installer's script is there: it is only quiet (a long download) */
         if (sf) fclose(sf);
         ut_reopen("new");
-        UT_CHECK(strcmp(UP.install_txt, "Updating FreeToon") == 0 && UP.install_spinner, "a quiet installer that is still there: busy");
+        UT_CHECK(ut_busy_txt(UP.install_txt) && UP.install_spinner, "a quiet installer that is still there: busy");
         unlink(UPD_SCRIPT_FILE);
         ut_close();
 
@@ -1893,7 +1934,7 @@ static int ut_run(void) {
         update_modal_test_age_install(40);
         ut_probe();
         UT_CHECK(ut_has(UP.status, "did not start"), "after the grace time: '%s'", UP.status);
-        UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0 && !UP.install_spinner && !UP.skip_dis && !UP.seg_dis,
+        UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0 && !UP.install_spinner && !UP.install_dis && !UP.seg_dis,
                  "and the buttons are back");
         UT_CHECK(update_modal_test_click("install"), "pressed again");
         ut_probe();
@@ -1908,7 +1949,7 @@ static int ut_run(void) {
         snprintf(settings.update_skipped_version, sizeof settings.update_skipped_version, "%s", BUILD_VERSION);
         ut_reopen("new");
         UT_CHECK(strcmp(update_modal_get_skipped_version(), "") == 0, "the skip of the running version is forgotten ('%s')", update_modal_get_skipped_version());
-        UT_CHECK(!UP.latest_is_skipped && UP.skip_vis, "and the next release can be skipped");
+        UT_CHECK(!UP.latest_is_skipped && strcmp(UP.install_txt, "Update FreeToon") == 0, "and the next release is a plain update");
         ut_close();
         snprintf(settings.update_skipped_version, sizeof settings.update_skipped_version, "9.9.9");
         ut_reopen("new");
@@ -1920,18 +1961,18 @@ static int ut_run(void) {
     {
         ut_open("dev");
         UT_CHECK(UP.install_vis && !UP.skip_vis, "Install release, no Skip");
-        UT_CHECK(strcmp(UP.install_txt, "Install release 6.3.0") == 0, "'%s'", UP.install_txt);
-        UT_CHECK(strcmp(UP.latest, "6.3.0") == 0 && !UP.latest_is_skipped && strcmp(UP.latest_lbl, "Latest FreeToon version") == 0,
+        UT_CHECK(ut_release_txt(UP.install_txt), "'%s'", UP.install_txt);
+        UT_CHECK(strcmp(UP.latest, "6.3.0") == 0 && !UP.latest_is_skipped && strcmp(UP.latest_lbl, "Latest version") == 0,
                  "the Latest row shows the release ('%s' '%s')", UP.latest_lbl, UP.latest);
         UT_CHECK(ut_has(UP.notes_title, "6.3.0") && ut_has(UP.notes_body, "Update screen is full screen"), "and its notes");
         ut_layout("dev build");
         UT_CHECK(update_modal_test_click("install"), "Install release pressed");
         ut_probe();
-        UT_CHECK(strcmp(UP.install_txt, "Updating FreeToon") == 0 && UP.install_spinner && UP.seg_dis, "then it is a busy button like any update");
+        UT_CHECK(ut_busy_txt(UP.install_txt) && UP.install_spinner && UP.seg_dis, "then it is a busy button like any update");
         ut_close();
         settings.language = 0;
         ut_open("dev");
-        UT_CHECK(strcmp(UP.install_txt, "Installeer release 6.3.0") == 0, "Dutch: '%s'", UP.install_txt);
+        UT_CHECK(ut_release_txt(UP.install_txt), "Dutch: '%s'", UP.install_txt);
         settings.language = 1;
         ut_close();
         /* a skip left over from earlier does not touch a dev build's button */
@@ -1939,7 +1980,7 @@ static int ut_run(void) {
         ut_close();
         snprintf(settings.update_skipped_version, sizeof settings.update_skipped_version, "6.3.0");
         ut_reopen("dev");
-        UT_CHECK(!UP.latest_is_skipped && strcmp(UP.install_txt, "Install release 6.3.0") == 0, "an old skip changes nothing ('%s')", UP.install_txt);
+        UT_CHECK(!UP.latest_is_skipped && ut_release_txt(UP.install_txt), "an old skip changes nothing ('%s')", UP.install_txt);
         ut_close();
     }
 
@@ -1949,8 +1990,8 @@ static int ut_run(void) {
     UT_CHECK(UP.seg_dis && UP.sw_freetoon_dis && UP.sw_apps_dis && !UP.apps_dis, "channel and switches greyed out, apps button bright");
     UT_CHECK(ut_has(UP.status, "Updating apps"), "status '%s'", UP.status);
     ut_open("appsbusy_new");
-    UT_CHECK(UP.skip_dis && UP.install_dis && !UP.apps_dis, "Skip and Install greyed out while apps update");
-    UT_CHECK(!update_modal_test_click("install") && !update_modal_test_click("skip"), "they do not react");
+    UT_CHECK(UP.install_dis && !UP.apps_dis, "Install greyed out while apps update");
+    UT_CHECK(!update_modal_test_click("install"), "it does not react");
     update_modal_test_hooks(1, 0, 1);
     ut_probe();
     UT_CHECK(strcmp(UP.apps_txt, "Update all apps (2)") == 0 && !UP.apps_spinner && !UP.seg_dis, "done: back to normal");
@@ -1958,31 +1999,24 @@ static int ut_run(void) {
 
     fprintf(stderr, "[updtest] pressing the buttons\n");
     ut_open("new");
-    UT_CHECK(update_modal_test_click("skip"), "Skip pressed");
-    ut_probe();
-    UT_CHECK(UP.open, "the screen stays open after Skip");
-    UT_CHECK(UP.latest_is_skipped && !UP.skip_vis && strcmp(UP.install_txt, "Update FreeToon 6.3.0 anyway") == 0,
-             "and at once shows 6.3.0 as skipped ('%s' / '%s')", UP.latest_lbl, UP.install_txt);
-    UT_CHECK(!update_modal_test_click("skip"), "Skip is gone: it cannot be pressed twice");
-    UT_CHECK(strcmp(update_modal_get_skipped_version(), "6.3.0") == 0, "6.3.0 is remembered");
-    settings.update_skipped_version[0] = 0;
-    settings_load();
-    UT_CHECK(strcmp(settings.update_skipped_version, "6.3.0") == 0, "and it is in the settings file ('%s')", settings.update_skipped_version);
+    UT_CHECK(!update_modal_test_click("skip"), "there is no Skip button");
+    update_modal_set_skipped_version("6.3.0");          /* what the crash guard does after a rollback */
     ut_close();
     ut_reopen("new");
-    UT_CHECK(UP.latest_is_skipped && !UP.skip_vis && strcmp(UP.install_txt, "Update FreeToon 6.3.0 anyway") == 0, "reopened: says 6.3.0 is skipped");
+    UT_CHECK(UP.latest_is_skipped && ut_anyway_txt(UP.install_txt), "a release the crash guard skipped: '%s'", UP.install_txt);
     ut_close();
     snprintf(g_update_state.latest_version, sizeof g_update_state.latest_version, "6.4.0");
     ut_reopen("new");
-    UT_CHECK(UP.skip_vis && !UP.latest_is_skipped, "a newer release is offered again");
+    UT_CHECK(!UP.latest_is_skipped && strcmp(UP.install_txt, "Update FreeToon") == 0, "a newer release is offered again");
+    update_modal_set_skipped_version("");
     ut_close();
 
     ut_open("new");
     UT_CHECK(update_modal_test_click("install"), "Install pressed");
     ut_probe();
-    UT_CHECK(strcmp(UP.install_txt, "Updating FreeToon") == 0 && UP.install_spinner, "at once: Updating FreeToon ('%s')", UP.install_txt);
+    UT_CHECK(ut_busy_txt(UP.install_txt) && UP.install_spinner, "at once: Updating FreeToon ('%s')", UP.install_txt);
     UT_CHECK(strcmp(UP.status, "Starting the install...") == 0, "status '%s'", UP.status);
-    UT_CHECK(UP.skip_dis && UP.seg_dis, "the rest is locked");
+    UT_CHECK(UP.seg_dis && UP.sw_freetoon_dis, "the rest is locked");
     upd_write_log("@@STEP 1/6: a\n@@STEP 2/6: b\n");
     ut_probe();
     UT_CHECK(strcmp(UP.status, "Step 2/6: Download binary") == 0, "log read: '%s'", UP.status);
@@ -1990,14 +2024,14 @@ static int ut_run(void) {
     UT_CHECK(!UP.open, "the screen can be closed during the install");
     upd_write_log("@@STEP 1/6: a\n@@STEP 2/6: b\n@@STEP 3/6: c\n@@SUB 4/12 x\n");
     ut_reopen("new");
-    UT_CHECK(strcmp(UP.install_txt, "Updating FreeToon") == 0 && UP.install_spinner, "reopened: still Updating FreeToon");
+    UT_CHECK(ut_busy_txt(UP.install_txt) && UP.install_spinner, "reopened: still Updating FreeToon");
     UT_CHECK(strcmp(UP.status, "Step 3/6: Verify download  4/12") == 0, "reopened: right step ('%s')", UP.status);
     upd_write_log("@@STEP 1/6: a\n@@STEP 2/6: b\n@@FAIL Kon nieuwste versie niet opvragen\n");
     ut_probe();
     UT_CHECK(ut_has(UP.status, "Failed at step 2") && strcmp(UP.install_txt, "Update FreeToon") == 0, "failure while open: '%s'", UP.status);
     UT_CHECK(update_modal_test_click("install"), "Install again");
     ut_probe();
-    UT_CHECK(!ut_has(UP.status, "Failed") && strcmp(UP.install_txt, "Updating FreeToon") == 0, "the old failure is gone: '%s'", UP.status);
+    UT_CHECK(!ut_has(UP.status, "Failed") && ut_busy_txt(UP.install_txt), "the old failure is gone: '%s'", UP.status);
     ut_close();
 
     ut_open("apps");
@@ -2020,7 +2054,7 @@ static int ut_run(void) {
         ut_probe();
         UT_CHECK(settings.update_channel == 1 && UP.ch_beta, "channel is Beta, shown selected");
         UT_CHECK(update_modal_test_checks() == before + 1, "switching channel starts a new check");
-        UT_CHECK(!UP.install_vis && !UP.skip_vis, "what the other channel found is hidden until the new check answers");
+        UT_CHECK(!UP.install_vis, "what the other channel found is hidden until the new check answers");
         UT_CHECK(update_modal_test_click("stable") && settings.update_channel == 0, "Stable pressed again");
         UT_CHECK(update_modal_test_checks() == before + 2, "and checks again");
         UT_CHECK(!update_modal_test_click("stable") || settings.update_channel == 0, "pressing the selected one changes nothing");
@@ -2047,10 +2081,73 @@ static int ut_run(void) {
     pump(10);
     UT_CHECK((int)lv_obj_get_child_cnt(lv_layer_top()) == kids + 1, "a full-screen notes page opens");
     lv_obj_t * notes_page = lv_obj_get_child(lv_layer_top(), lv_obj_get_child_cnt(lv_layer_top()) - 1);
-    UT_CHECK(ut_find_label(notes_page, "Update screen is full screen") != NULL, "it holds the notes");
-    UT_CHECK(ut_scrolls(notes_page), "and it scrolls (more text than fits)");
+    UT_CHECK(ut_find_span(notes_page, "Update screen is full screen"), "it holds the notes of 6.3.0");
+    {   /* one release at a time: no way to newer ones from the newest, a button to the older 6.2.1 */
+        lv_obj_t * nl = ut_find_label(notes_page, LV_SYMBOL_RIGHT), * pl = ut_find_label(notes_page, LV_SYMBOL_LEFT);
+        UT_CHECK(nl && !lv_obj_has_flag(lv_obj_get_parent(nl), LV_OBJ_FLAG_HIDDEN) && ut_has(lv_label_get_text(nl), "6.2.1"),
+                 "a button to the older release ('%s')", nl ? lv_label_get_text(nl) : "");
+        UT_CHECK(!pl || lv_obj_has_flag(lv_obj_get_parent(pl), LV_OBJ_FLAG_HIDDEN), "no button to a newer release on the newest");
+        if (nl) lv_event_send(lv_obj_get_parent(nl), LV_EVENT_CLICKED, NULL);
+        pump(10);
+        UT_CHECK(ut_find_span(notes_page, "Dim screen") && !ut_find_span(notes_page, "Update screen is full screen"), "the button shows 6.2.1, alone");
+        pl = ut_find_label(notes_page, LV_SYMBOL_LEFT);
+        UT_CHECK(pl && !lv_obj_has_flag(lv_obj_get_parent(pl), LV_OBJ_FLAG_HIDDEN) && ut_has(lv_label_get_text(pl), "6.3.0"), "and a button back to 6.3.0");
+    }
     lv_obj_del(notes_page);
     pump(5);
+    ut_close();
+
+    /* A long release is not cut off: it is shown in parts, the last line is on the last part, and no part is taller than
+     * LVGL can lay out. */
+    ut_open("new");
+    {
+        size_t o = (size_t)snprintf(g_update_state.changelog, sizeof g_update_state.changelog, "6.3.0\n## New\n");
+        for (int i = 0; i < 400 && o + 200 < sizeof g_update_state.changelog; i++)
+            o += (size_t)snprintf(g_update_state.changelog + o, sizeof g_update_state.changelog - o,
+                                  "- **Point %03d** with a line of text that is long enough to wrap on the screen of a Toon 1 at least once\n", i);
+        snprintf(g_update_state.changelog + o, sizeof g_update_state.changelog - o, "- THE LAST POINT\n\n6.2.1\n- old\n");
+    }
+    ut_probe();
+    kids = (int)lv_obj_get_child_cnt(lv_layer_top());
+    UT_CHECK(update_modal_test_click("more"), "Release-notes... pressed (a release of 400 points)");
+    pump(10);
+    notes_page = lv_obj_get_child(lv_layer_top(), lv_obj_get_child_cnt(lv_layer_top()) - 1);
+    {
+        int parts = 1, found_last = 0, tallest = 0;
+        for (int guard = 0; guard < 30; guard++) {
+            lv_obj_update_layout(notes_page);
+            for (uint32_t i = 0; i < lv_obj_get_child_cnt(notes_page); i++) {
+                lv_obj_t * c = lv_obj_get_child(notes_page, i);
+                if (!lv_obj_has_flag(c, LV_OBJ_FLAG_SCROLLABLE)) continue;
+                int h = (int)lv_obj_get_height(c) + (int)lv_obj_get_scroll_bottom(c) + (int)lv_obj_get_scroll_top(c);
+                if (h > tallest) tallest = h;
+            }
+            if (ut_find_span(notes_page, "THE LAST POINT")) { found_last = 1; break; }
+            lv_obj_t * nl = ut_find_label(notes_page, LV_SYMBOL_RIGHT);
+            if (!nl || lv_obj_has_flag(lv_obj_get_parent(nl), LV_OBJ_FLAG_HIDDEN) || ut_has(lv_label_get_text(nl), "6.2.1")) break;
+            lv_event_send(lv_obj_get_parent(nl), LV_EVENT_CLICKED, NULL);
+            pump(5);
+            parts++;
+        }
+        UT_CHECK(parts > 1, "it is split in parts (%d)", parts);
+        UT_CHECK(found_last, "the last point is there, on part %d", parts);
+        UT_CHECK(tallest < 8000, "no part is taller than LVGL can lay out (%d px)", tallest);
+        lv_obj_t * nl = ut_find_label(notes_page, LV_SYMBOL_RIGHT);
+        UT_CHECK(nl && ut_has(lv_label_get_text(nl), "6.2.1"), "after the last part: the button to the older release");
+    }
+    lv_obj_del(notes_page);
+    pump(5);
+    ut_close();
+
+    /* The install button's text fits it on one line: a long version gets a shorter text. */
+    ut_open("dev");
+    UT_CHECK(UP.install_fits, "'%s' fits its button", UP.install_txt);
+    snprintf(g_update_state.latest_version, sizeof g_update_state.latest_version, "16.12.345-beta.12");
+    ut_probe();
+    UT_CHECK(UP.install_fits && UP.install_vis, "a long version: '%s' fits too", UP.install_txt);
+    ut_close();
+    ut_open("skip");
+    UT_CHECK(UP.install_fits, "skipped by the crash guard: '%s' fits", UP.install_txt);
     ut_close();
 
     ut_open("apps");
@@ -2080,11 +2177,11 @@ static int ut_run(void) {
     fprintf(stderr, "[updtest] Dutch\n");
     settings.language = 0;
     ut_open("new");
-    UT_CHECK(strcmp(UP.skip_txt, "Sla 6.3.0 over") == 0 && strcmp(UP.install_txt, "Update FreeToon") == 0, "'%s' / '%s'", UP.skip_txt, UP.install_txt);
+    UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0, "'%s'", UP.install_txt);
     UT_CHECK(strncmp(UP.status, "Gecontroleerd vandaag ", 22) == 0, "'%s'", UP.status);
-    UT_CHECK(strcmp(UP.current_lbl, "Huidige FreeToon-versie") == 0 && strcmp(UP.latest_lbl, "Nieuwste FreeToon-versie") == 0, "'%s' / '%s'", UP.current_lbl, UP.latest_lbl);
+    UT_CHECK(strcmp(UP.current_lbl, "Je draait") == 0 && strcmp(UP.latest_lbl, "Nieuwste versie") == 0, "'%s' / '%s'", UP.current_lbl, UP.latest_lbl);
     ut_open("skip");
-    UT_CHECK(strcmp(UP.install_txt, "Update FreeToon 6.3.0 toch") == 0 && strcmp(UP.latest_lbl, "Overgeslagen versie") == 0, "'%s' / '%s'", UP.install_txt, UP.latest_lbl);
+    UT_CHECK(ut_anyway_txt(UP.install_txt) && strcmp(UP.latest_lbl, "Overgeslagen versie") == 0, "'%s' / '%s'", UP.install_txt, UP.latest_lbl);
     ut_open("apps");
     UT_CHECK(strcmp(UP.apps_txt, "Alle apps bijwerken (2)") == 0, "'%s'", UP.apps_txt);
     settings.language = 1;
@@ -2173,7 +2270,7 @@ SIM_WIN(open_cameras_modal)      SIM_WIN(open_stekkers_modal) SIM_WIN(open_venti
 SIM_WIN(open_meters_modal)       SIM_WIN(open_water_modal)          SIM_WIN(open_zon_modal)
 SIM_WIN(open_news_modal)         SIM_WIN(open_news_add_modal)   SIM_WIN(open_news_known_modal)   SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
 SIM_WIN(open_telegram_modal)
-SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
+SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)           SIM_WIN(open_info_modal)
 SIM_WIN(open_restart_confirm)
 SIM_WIN(open_restart_after_change)
 extern void settings_restart_sim_ask(void);
@@ -2652,6 +2749,7 @@ static const sim_screen_t SCREENS[] = {
     { "win_display",      sim_win_open_display_modal,      SCR_WINDOW, NULL },
     { "win_wallpaper",    sim_win_wallpaper,               SCR_WINDOW, NULL },
     { "win_vnc",          sim_win_open_vnc_modal,          SCR_WINDOW, NULL },
+    { "win_info",         sim_win_open_info_modal,         SCR_WINDOW, NULL },
     { "win_restart",      sim_win_open_restart_confirm,    SCR_WINDOW, NULL },
     { "win_restart_change", sim_win_open_restart_after_change, SCR_WINDOW, NULL },
     { "win_restart_ask",  sim_win_restart_ask,             SCR_WINDOW, NULL },
@@ -2858,6 +2956,16 @@ static void sim_check(lv_obj_t * scr, const char * name) {
     if (lv_obj_get_child_cnt(lv_layer_top()) > 0) ui_check_run(lv_layer_top(), name);
 }
 
+static void sim_close_overlays(void) {
+    screen_calendar_close();
+    screen_waste_close();
+    screen_layout_editor_close();
+    screen_dim_layout_editor_close();
+    update_modal_close();
+    nw_modal_dismiss();                        /* the news reader (on lv_layer_top too) */
+    screen_settings_close_modals();            /* a Settings window (win_*) */
+}
+
 static void render_one(create_fn fn, const char * out) {
     /* Some screens hide the top layer while they show (ha_devices, the HA picker); in the app
      * ui_stack shows it again on the way back, in `all` nothing did, so every overlay after
@@ -2868,14 +2976,8 @@ static void render_one(create_fn fn, const char * out) {
     pump(150);
     if (getenv("SIM_CHECK")) sim_check(scr, g_check_name ? g_check_name : out);
     dump_ppm(out);
-    /* A top-layer overlay must not cover the next screen of `all`. */
-    screen_calendar_close();
-    screen_waste_close();
-    screen_layout_editor_close();
-    screen_dim_layout_editor_close();
-    update_modal_close();
-    nw_modal_dismiss();                        /* the news reader (on lv_layer_top too) */
-    screen_settings_close_modals();            /* a Settings window (win_*) */
+    /* A top-layer overlay must not cover the next screen of `all` or a closetest run. */
+    sim_close_overlays();
 }
 
 /* `wintest [dir]`: self-test of the Settings windows (modal_open, ui_page overlays).
@@ -4611,6 +4713,10 @@ extern void       settings_calendar_sim_tab(int i);
 extern void       open_cal_add_modal(lv_event_t * e);
 extern void       open_cal_edit_modal(int feed);
 extern lv_obj_t * settings_vnc_sim_obj(int which);
+extern lv_obj_t * settings_info_sim_obj(int which);
+extern void       settings_info_sim_click(int which);
+extern void       settings_info_sim_toggle(int which);
+extern void       open_info_modal(lv_event_t * e);
 extern lv_obj_t * settings_wifiguest_sim_obj(int which);
 extern void       settings_wifiguest_sim_click(int which);
 extern void       settings_wifiguest_sim_open_pick(void);
@@ -4740,6 +4846,32 @@ static void fo_walk(lv_obj_t * o, lv_obj_t * body, int * outside, int * overlap,
         fo_walk(c, body, outside, overlap, maxy, maxx, view);
     }
 }
+/* A control that starts above the bottom of the window's header is hidden behind it (a tab strip at y 66 instead of 70). */
+static int fo_hidden_visible(lv_obj_t * o, lv_obj_t * body) {
+    for (lv_obj_t * p = o; p && p != body; p = lv_obj_get_parent(p)) if (lv_obj_has_flag(p, LV_OBJ_FLAG_HIDDEN)) return 0;
+    return 1;
+}
+static int fo_under_header(lv_obj_t * o, lv_obj_t * body, lv_coord_t hdr_y2, const char * view) {
+    int n = 0;
+    if (!fo_hidden_visible(o, body)) return 0;
+    int ctl = lv_obj_check_type(o, &lv_btn_class) || lv_obj_check_type(o, &lv_switch_class) || lv_obj_check_type(o, &lv_textarea_class) ||
+              lv_obj_check_type(o, &lv_label_class) || lv_obj_check_type(o, &lv_bar_class) || lv_obj_check_type(o, &lv_slider_class);
+    if (ctl && lv_obj_get_width(o) > 0) {
+        lv_area_t a; lv_obj_get_coords(o, &a);
+        int shown = 1;                 /* what is left of it inside its parents (a list scrolled up clips its rows) */
+        for (lv_obj_t * p = lv_obj_get_parent(o); p && shown; p = lv_obj_get_parent(p)) {
+            lv_area_t pa; lv_obj_get_coords(p, &pa);
+            shown = _lv_area_intersect(&a, &a, &pa);
+            if (p == body) break;
+        }
+        if (shown && a.y1 < hdr_y2 - 1) {
+            n++;
+            if (getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[formstest] behind the header %s: %d,%d-%d,%d (header ends at %d)\n", view, (int)a.x1, (int)a.y1, (int)a.x2, (int)a.y2, (int)hdr_y2);
+        }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) n += fo_under_header(lv_obj_get_child(o, i), body, hdr_y2, view);
+    return n;
+}
 static void fo_layout(const char * view) {
     lv_obj_t * body = cur_modal ? lv_obj_get_child(cur_modal, 0) : NULL;
     fo_check(body != NULL, "the window is open", view);
@@ -4763,6 +4895,16 @@ static void fo_layout(const char * view) {
     fo_check(outside == 0, m, view);
     snprintf(m, sizeof m, "no two controls overlap (%d)", overlap);
     fo_check(overlap == 0, m, view);
+    {   /* nothing starts behind the header (and the X) of the window: the controls start under it */
+        lv_coord_t hy2 = 0;
+        for (uint32_t i = 0; cur_modal && i < lv_obj_get_child_cnt(cur_modal); i++) {
+            lv_obj_t * c = lv_obj_get_child(cur_modal, i);
+            if (lv_obj_has_flag(c, UI_PAGE_HEADER_FLAG)) { lv_area_t a; lv_obj_get_coords(c, &a); hy2 = a.y2; }
+        }
+        int behind = (hy2 > 0 && lv_obj_get_scroll_y(body) == 0) ? fo_under_header(body, body, hy2, view) : 0;
+        snprintf(m, sizeof m, "nothing is hidden behind the header (%d)", behind);
+        fo_check(behind == 0, m, view);
+    }
     snprintf(m, sizeof m, "it fits the screen%s (lowest %d of %d, widest %d of %d)", g_fo_scroll_ok ? " in width (it may scroll)" : " without scrolling",
              (int)maxy, DISP_VER, (int)maxx, DISP_HOR);
     fo_check((g_fo_scroll_ok || maxy <= DISP_VER) && maxx <= DISP_HOR, m, view);
@@ -5405,6 +5547,146 @@ static int sim_formstest(const char * dir) {
     fo_open(open_vnc_modal);
     fo_check(!lv_obj_has_state(settings_vnc_sim_obj(0), LV_STATE_CHECKED), "no password asked: the window opens with the switch off", "vnc");
     fo_check(fo_off(settings_vnc_sim_obj(1)), "no password asked: the field opens dimmed", "vnc");
+
+    /* ---- Info: versions, network, space, three tiles; Logs full screen; Ontwikkelaar ---- */
+    {
+        char lf[160], ls[160], lm[160];
+        const char *tmp = getenv("TMPDIR");
+        if (!tmp || !*tmp) tmp = "/tmp";
+        long pid = (long)getpid();
+        snprintf(lf, sizeof lf, "%s/ft_info_freetoon.%ld.log", tmp, pid);
+        snprintf(ls, sizeof ls, "%s/ft_info_start.%ld.log", tmp, pid);
+        snprintf(lm, sizeof lm, "%s/ft_info_system.%ld.log", tmp, pid);
+        FILE * lg = fopen(lf, "w");
+        if (lg) { fputs("2026-12-30 11:02:14 [weather] fetched\n2026-12-30 11:04:01 [mqtt] connected\n2026-12-30 11:22:01 [mqtt] connection lost, retry\n"
+                        "2026-12-30 11:25:00 [calendar] 3 events\n2026-12-30 11:26:00 [net] fetch FAILED (rc=-1)\n", lg); fclose(lg); }
+        lg = fopen(ls, "w"); if (lg) { fputs("start 1\nstart 2\n", lg); fclose(lg); }
+        remove(lm);                                   /* the system log is missing: the tab says so */
+        setenv("TOONUI_LOG_FREETOON", lf, 1); setenv("TOONUI_LOG_START", ls, 1); setenv("TOONUI_LOG_SYSTEM", lm, 1);
+        update_modal_test_hooks(1, 0, 1);
+        update_state_lock(); g_update_state.available = 0; g_update_state.latest_version[0] = 0; update_state_unlock();
+        app_updates_set_mock(NULL, 0);
+        fo_open(open_info_modal);
+        fo_layout("info, nothing to update");
+        fo_check(strstr(lv_label_get_text(settings_info_sim_obj(0)), BUILD_VERSION) != NULL, "info: the FreeToon line shows the running version", "info");
+        fo_check(strstr(lv_label_get_text(settings_info_sim_obj(0)), "#") == NULL, "info: nothing to update: no amber text in the version line", "info");
+        fo_check(strlen(lv_label_get_text(settings_info_sim_obj(3))) > 8, "info: Aan sinds shows a date and a duration", "info");
+        fo_check(strstr(lv_label_get_text(settings_info_sim_obj(9)), "GB") || strstr(lv_label_get_text(settings_info_sim_obj(9)), "MB"), "info: the free space is shown", "info");
+        fo_check(strstr(lv_label_get_text(settings_info_sim_obj(10)), "%") != NULL, "info: the total and the percentage are shown", "info");
+        fo_check(strstr(lv_label_get_text(settings_info_sim_obj(11)), "updates") != NULL || strstr(lv_label_get_text(settings_info_sim_obj(11)), "Version") != NULL,
+                 "info: no update: the tile says 'Versie en updates'", "info");
+        fo_check(lv_obj_has_flag(settings_info_sim_obj(12), LV_OBJ_FLAG_HIDDEN), "info: no update: no number on the Updates tile", "info");
+        /* a release waits: it stands in the FreeToon line, in amber, and on the tile with a number */
+        update_state_lock(); g_update_state.available = 1; snprintf(g_update_state.latest_version, sizeof g_update_state.latest_version, "9.9.9"); update_state_unlock();
+        pump(70);
+        fo_check(strstr(lv_label_get_text(settings_info_sim_obj(0)), "9.9.9") != NULL, "info: a new release stands in the FreeToon line", "info");
+        fo_check(strstr(lv_label_get_text(settings_info_sim_obj(0)), BUILD_VERSION) != NULL, "info: the running version stays in the line", "info");
+        fo_check(strstr(lv_label_get_text(settings_info_sim_obj(11)), "9.9.9") != NULL, "info: the Updates tile names the new release", "info");
+        fo_check(!lv_obj_has_flag(settings_info_sim_obj(12), LV_OBJ_FLAG_HIDDEN), "info: the Updates tile has a number", "info");
+        fo_layout("info, update waits");
+        update_state_lock(); g_update_state.available = 0; g_update_state.latest_version[0] = 0; update_state_unlock();
+        /* the Updates tile opens the Update screen */
+        settings_info_sim_click(100);
+        pump(20);
+        { update_modal_probe_t pr; fo_check(update_modal_probe(&pr) && pr.open, "info: the Updates tile opens the Update screen", "info"); }
+        update_modal_close(); pump(20);
+
+        /* Logs */
+        fo_open(open_info_modal);
+        settings_info_sim_click(101);
+        pump(30);
+        fo_layout("logs");
+        fo_check(strstr(lv_label_get_text(settings_info_sim_obj(20)), "mqtt") != NULL, "logs: the FreeToon tab shows the log", "logs");
+        fo_check(strstr(lv_label_get_text(settings_info_sim_obj(22)), "[") == NULL && lv_label_get_text(settings_info_sim_obj(22))[0] == '(', "logs: a missing log says so", "logs");
+        settings_info_sim_click(111);                 /* Alleen fouten */
+        pump(10);
+        fo_check(strstr(lv_label_get_text(settings_info_sim_obj(20)), "FAILED") != NULL && strstr(lv_label_get_text(settings_info_sim_obj(20)), "lost") != NULL, "logs: errors only keeps the problem lines", "logs");
+        fo_check(strstr(lv_label_get_text(settings_info_sim_obj(20)), "weather") == NULL, "logs: errors only drops the other lines", "logs");
+        settings_info_sim_click(111);                 /* all lines again */
+        pump(10);
+        fo_check(strstr(lv_label_get_text(settings_info_sim_obj(20)), "weather") != NULL, "logs: all lines again", "logs");
+        settings_info_sim_click(113);                 /* Wissen... asks first */
+        pump(20);
+        { FILE * c = fopen(lf, "r"); char b[8] = ""; if (c) { if (!fgets(b, sizeof b, c)) b[0] = 0; fclose(c); } fo_check(b[0] != 0, "logs: Wissen... asks first: the log is still there", "logs"); }
+        fo_layout("logs, clear asks");
+        settings_info_sim_click(120);                 /* yes */
+        pump(10);
+        { FILE * c = fopen(lf, "r"); char b[8] = ""; if (c) { if (!fgets(b, sizeof b, c)) b[0] = 0; fclose(c); } fo_check(b[0] == 0, "logs: yes empties the log file", "logs"); }
+        fo_check(lv_label_get_text(settings_info_sim_obj(20))[0] == '(', "logs: the tab says the log is empty", "logs");
+        remove(lf); remove(ls);
+        unsetenv("TOONUI_LOG_FREETOON"); unsetenv("TOONUI_LOG_START"); unsetenv("TOONUI_LOG_SYSTEM");
+
+        /* Ontwikkelaar */
+        settings.dev_cpu = settings.dev_mem = settings.dev_fps = settings.dev_touch = 0;
+        settings.dev_enabled = 0;
+        fo_open(open_info_modal);
+        settings_info_sim_click(102);
+        pump(20);
+        fo_layout("developer, off");
+        fo_check(!lv_obj_has_state(settings_info_sim_obj(35), LV_STATE_CHECKED), "developer: the switch of the window starts off", "dev");
+        fo_check(lv_obj_has_flag(settings_info_sim_obj(36), LV_OBJ_FLAG_HIDDEN) && !lv_obj_has_flag(settings_info_sim_obj(37), LV_OBJ_FLAG_HIDDEN),
+                 "developer: off: the options are hidden, a line says what this is", "dev");
+        settings_info_sim_toggle(5);                  /* Inschakelen */
+        pump(10);
+        fo_check(settings.dev_enabled == 1 && !lv_obj_has_flag(settings_info_sim_obj(36), LV_OBJ_FLAG_HIDDEN) &&
+                 lv_obj_has_flag(settings_info_sim_obj(37), LV_OBJ_FLAG_HIDDEN), "developer: on: the options show", "dev");
+        fo_layout("developer");
+        fo_check(!lv_obj_has_state(settings_info_sim_obj(30), LV_STATE_CHECKED), "developer: every option starts off", "dev");
+        settings_info_sim_toggle(0); settings_info_sim_toggle(1);
+        pump(10);
+        fo_check(settings.dev_cpu == 1 && settings.dev_mem == 1 && settings.dev_fps == 0, "developer: the switches set the settings", "dev");
+        devoverlay_sim_tick();
+        fo_check(devoverlay_sim_strip() && !lv_obj_has_flag(devoverlay_sim_strip(), LV_OBJ_FLAG_HIDDEN), "developer: the strip is on screen", "dev");
+        fo_check(devoverlay_sim_strip() && !lv_obj_has_flag(devoverlay_sim_strip(), LV_OBJ_FLAG_CLICKABLE), "developer: a tap goes through the strip", "dev");
+        { lv_obj_t * lb = devoverlay_sim_strip() ? lv_obj_get_child(devoverlay_sim_strip(), 0) : NULL;
+          const char * text = lb ? lv_label_get_text(lb) : "";
+          fo_check(lb && strstr(text, "CPU") && strstr(text, "RAM") && strstr(text, tr("belasting:", "load:")) && !strstr(text, "FPS"), "developer: the strip shows what is on", "dev"); }
+        settings_info_sim_toggle(2);                  /* FPS */
+        pump(10);
+        devoverlay_sim_tick();
+        { lv_obj_t * lb = devoverlay_sim_strip() ? lv_obj_get_child(devoverlay_sim_strip(), 0) : NULL;
+          const char * text = lb ? lv_label_get_text(lb) : "";
+          const char * ram = strstr(text, "RAM:"), * cpu = strstr(text, "CPU:");
+          fo_check(lb && ram && cpu && strstr(text, "FPS:") && ram < cpu, "developer: RAM/FPS above CPU when all three are on", "dev"); }
+        {   /* a still screen: the strip's own redraw does not count, FPS reads 0 */
+            lv_obj_update_layout(lv_scr_act());
+            pump(20); devoverlay_sim_tick(); pump(20); devoverlay_sim_tick();
+            lv_obj_t * lb = devoverlay_sim_strip() ? lv_obj_get_child(devoverlay_sim_strip(), 0) : NULL;
+            fo_check(lb && strstr(lv_label_get_text(lb), "FPS: 0"), "developer: a still screen counts 0 frames", "dev");
+            lv_area_t sa, xa;
+            lv_obj_get_coords(devoverlay_sim_strip(), &sa);
+            lv_obj_t * x = NULL;
+            for (uint32_t i = 0; cur_modal && i < lv_obj_get_child_cnt(cur_modal); i++) {
+                lv_obj_t * c = lv_obj_get_child(cur_modal, i);
+                if (lv_obj_has_flag(c, UI_PAGE_HEADER_FLAG) && lv_obj_get_child_cnt(c)) x = lv_obj_get_child(c, 0);   /* the X is the header's first child */
+            }
+            if (x) lv_obj_get_coords(x, &xa);
+            fo_check(x && !_lv_area_is_on(&sa, &xa), "developer: the strip leaves the X of the window free", "dev");
+        }
+        settings_info_sim_toggle(2);                  /* FPS off again */
+        pump(10);
+        settings_info_sim_toggle(3);                  /* touches */
+        pump(10);
+        fo_check(devoverlay_sim_dot() && !lv_obj_has_flag(devoverlay_sim_dot(), LV_OBJ_FLAG_CLICKABLE), "developer: the touch dot is there and lets taps through", "dev");
+        settings_info_sim_toggle(0); settings_info_sim_toggle(1); settings_info_sim_toggle(3);
+        pump(10);
+        fo_check(devoverlay_sim_strip() && lv_obj_has_flag(devoverlay_sim_strip(), LV_OBJ_FLAG_HIDDEN), "developer: all off: the strip is gone", "dev");
+        /* the switch of the window off: every option goes off, and stays off */
+        settings_info_sim_toggle(0); settings_info_sim_toggle(3);
+        pump(10);
+        settings_info_sim_toggle(5);
+        pump(10);
+        fo_check(!settings.dev_enabled && !settings.dev_cpu && !settings.dev_mem && !settings.dev_fps && !settings.dev_touch,
+                 "developer: the window's switch off switches every option off", "dev");
+        fo_check(!lv_obj_has_state(settings_info_sim_obj(30), LV_STATE_CHECKED) && !lv_obj_has_state(settings_info_sim_obj(33), LV_STATE_CHECKED),
+                 "developer: and their switches show off", "dev");
+        fo_check((!devoverlay_sim_strip() || lv_obj_has_flag(devoverlay_sim_strip(), LV_OBJ_FLAG_HIDDEN)) &&
+                 (!devoverlay_sim_dot() || lv_obj_has_flag(devoverlay_sim_dot(), LV_OBJ_FLAG_HIDDEN)), "developer: no strip, no dot", "dev");
+        settings.dev_cpu = 1; devoverlay_apply();
+        fo_check(!devoverlay_sim_strip() || lv_obj_has_flag(devoverlay_sim_strip(), LV_OBJ_FLAG_HIDDEN), "developer: an option left on in toonui.cfg does nothing while the switch is off", "dev");
+        settings.dev_cpu = 0; devoverlay_apply();
+        settings_save();
+    }
 
     /* ---- Herstarten: two steps, the reboot asks first, Niet herstarten closes ---- */
     {
@@ -7297,8 +7579,7 @@ static int sim_closetest(const char * only) {
         if (only && strcmp(only, SCREENS[i].name)) continue;
         if (overlay && SCREENS[i].fn == sim_calendar_create) continue;   /* the same agenda twice in the table */
         for (int run = 0; run < 6; run++) {
-            screen_settings_close_modals();
-            screen_waste_close(); screen_calendar_close();
+            sim_close_overlays();
             ui_go_home();                                    /* every run from home, as on the Toon: home > Settings > window */
             pump(20);
             if (SCREENS[i].prep) SCREENS[i].prep();
@@ -7332,6 +7613,10 @@ static int sim_closetest(const char * only) {
                     tap_pressed = 0; pump(6);
                 } else ct_tap(x, y);
             }
+            /* Random taps can open a layout editor from the Settings grid. It is not
+             * a closetest target; discard it before checking the page stack. */
+            screen_layout_editor_close();
+            screen_dim_layout_editor_close();
             if (sim_restarts != restarts0) {                 /* a tap restarted the UI (a new process on the Toon): no X to test */
                 restarts0 = sim_restarts;
                 ct_n++;
@@ -8875,7 +9160,7 @@ static int sim_cameratest(const char * dir) {
 }
 
 /* `update-notice-test [dir]`: how a new version shows on the home screen and in Settings: the green bar, the small icon it
- * folds into, and with "Grote melding op hoofdscherm" off only a red number on the gear. */
+ * folds into, and with "Update melden met: Cijfer bij tandwiel" only a red number on the gear. */
 static int un_n, un_fail;
 static void un_check(int ok, const char * what) {
     un_n++;
@@ -8934,8 +9219,8 @@ static int sim_updnotice(const char * dir) {
     un_check(un_open() && strstr(BAR, "6.4.0"), "the next version: the Update screen and the bar again");
     cm_shot(dir, "update2");
 
-    /* ---- the switch off ---- */
-    un_check(update_modal_test_click("sw_banner") && !settings.update_banner, "the switch off");
+    /* ---- "Cijfer bij tandwiel" ---- */
+    un_check(update_modal_test_click("pick_num") && !settings.update_banner, "Update melden met: Cijfer bij tandwiel");
     { settings.update_banner = 1; settings_load(); un_check(settings.update_banner == 0, "it is in toonui.cfg"); }
     un_check(update_modal_test_click("close"), "the X"); pump(150);
     un_check(!BAR[0] && !ICON && !strcmp(GEAR, "3"), "no bar, no icon: a 3 on the gear (FreeToon and two apps)");
@@ -8950,7 +9235,7 @@ static int sim_updnotice(const char * dir) {
     lv_obj_t * sett = lv_scr_act();
     un_check(!strcmp(un_text(screen_settings_sim_badge(0)), "1") && !strcmp(un_text(screen_settings_sim_badge(1)), "2"), "numbers on Systeem and Apps");
     screen_settings_sim_select(4); pump(60);
-    un_check(cm_find(sett, tr("6.5.0 beschikbaar", "6.5.0 available")) != NULL, "the Update tile names the version");
+    un_check(cm_find(sett, tr("versie, netwerk, updates", "version, network, updates")) != NULL, "the Info tile says an update waits");
     cm_shot(dir, "inst_systeem");
     screen_settings_sim_select(2); pump(60);
     cm_shot(dir, "inst_apps");
@@ -8959,12 +9244,15 @@ static int sim_updnotice(const char * dir) {
     ui_pop(); pump(120);
     un_check(lv_scr_act() == sett && !un_text(screen_settings_sim_badge(1))[0], "seen: no number on Apps any more");
     screen_settings_sim_select(4); pump(60);
-    screen_settings_sim_tile("Update"); pump(80);
-    un_check(un_open(), "the Update tile opens the Update screen");
+    screen_settings_sim_tile("Info"); pump(80);
+    un_check(settings_info_sim_obj(11) && strstr(lv_label_get_text(settings_info_sim_obj(11)), "6.5.0"), "the Info window: its Updates tile names the version");
+    settings_info_sim_click(100); pump(80);
+    un_check(un_open(), "the Updates tile opens the Update screen");
     cm_shot(dir, "schakelaar_uit");
-    un_check(update_modal_test_click("skip"), "Sla over");
+    update_modal_set_skipped_version("6.5.0");          /* what the crash guard does after a rollback (there is no Skip button) */
     un_check(update_modal_test_click("close"), "the X"); pump(120);
-    un_check(!un_text(screen_settings_sim_badge(0))[0] && !cm_find(sett, "6.5.0"), "skipped: nothing on the Update tile");
+    screen_settings_close_modals(); pump(60);
+    un_check(!un_text(screen_settings_sim_badge(0))[0], "skipped: no number on Systeem");
     ui_pop(); pump(150);
     un_check(lv_scr_act() == home && !GEAR[0] && !BAR[0] && !ICON, "nor on the gear");
     app_updates_set_mock(NULL, 0);
@@ -10310,7 +10598,7 @@ int main(int argc, char ** argv) {
             dd.flush_cb = x11_flush;
             id.read_cb  = x11_indev_read;
             ui_init();
-            anim_overlay_init();
+            anim_overlay_init(); devoverlay_apply();
             if (getenv("SIM_WIFI")) prep_wifi();      /* the WiFi screen and tile with a made-up link and networks */
             {   /* live bot in the GUI sim when a token is configured */
                 signal(SIGPIPE, SIG_IGN);
@@ -11111,7 +11399,7 @@ int main(int argc, char ** argv) {
         int secs = (argc > 2) ? atoi(argv[2]) : 10;
         const char * which = (argc > 3) ? argv[3] : "home";
         ui_init();
-        anim_overlay_init();
+        anim_overlay_init(); devoverlay_apply();
         doorbell_ui_init();
         pump(200);
         if (!strcmp(which, "dim")) { ui_dim_now(); pump(40); }
@@ -11948,7 +12236,7 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "fwbench")) {
         int frames = (argc > 2) ? atoi(argv[2]) : 400;
         ui_init();
-        anim_overlay_init();
+        anim_overlay_init(); devoverlay_apply();
         pump(100);
         static uint64_t px_sum; static uint32_t refr_n, refr_ms;
         dd.monitor_cb = redrawstat_monitor;
@@ -11987,7 +12275,7 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "animbench")) {
         int frames = (argc > 2) ? atoi(argv[2]) : 200;
         ui_init();
-        anim_overlay_init();
+        anim_overlay_init(); devoverlay_apply();
         pump(100);
         static uint64_t px_sum; static uint32_t refr_n, refr_ms;
         dd.monitor_cb = redrawstat_monitor;
@@ -12072,7 +12360,7 @@ int main(int argc, char ** argv) {
         const char * effect_name = (argc > 2) ? argv[2] : "leaves";
         const char * out = (argc > 3) ? argv[3] : "/tmp/sim_anim.ppm";
         ui_init();
-        anim_overlay_init();
+        anim_overlay_init(); devoverlay_apply();
         if (getenv("SIM_ANIM_SCREEN")) {                 /* SIM_ANIM_SCREEN=dim: play it over another screen */
             const char * sn = getenv("SIM_ANIM_SCREEN");
             for (int i = 0; i < N_SCREENS; i++)
