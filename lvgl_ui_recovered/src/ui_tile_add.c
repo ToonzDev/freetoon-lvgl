@@ -39,6 +39,7 @@ static int        tab_built[TABS];
 static spot_t     spots[MAX_SPOTS];
 static int        nspots, cur_spot;
 static lv_obj_t * map1, * lbl_spot, * lbl_note;
+static lv_obj_t * btn_fill, * btn_ex;     /* Vul lege plekken, Voorbeeldpagina's... (step 1) */
 static lv_obj_t * btn_close1, * btn_back, * btn_add;   /* Terug (step 1), Andere tegel kiezen and Toevoegen (step 2) */
 static item_t     it[MAX_ITEMS];
 static int        nit;
@@ -188,7 +189,7 @@ static void on_root_deleted(lv_event_t * e) {
     tile_thumb_cache_clear();
     g_open = 0;
     pg.root = NULL;
-    v1 = v2 = map1 = map2 = lbl_spot = lbl_note = lbl_size = btn_close1 = btn_back = btn_add = NULL;
+    v1 = v2 = map1 = map2 = lbl_spot = lbl_note = lbl_size = btn_close1 = btn_back = btn_add = btn_fill = btn_ex = NULL;
     memset(size_item, 0, sizeof size_item);
     nit = 0;
 }
@@ -508,6 +509,9 @@ static void show_step(int n) {
     if (n == 1) ui_page_set_title(&pg, C.replace ? tr("Type wijzigen", "Change type") : tr("Tegel toevoegen", "Add tile"));
 }
 
+static void on_fill(lv_event_t * e)     { (void)e; void (*f)(void) = C.fill;     ui_tile_add_close(); if (f) f(); }
+static void on_examples(lv_event_t * e) { (void)e; void (*f)(void) = C.examples; ui_tile_add_close(); if (f) f(); }
+
 /* ---- opening ------------------------------------------------------------------------------------------------ */
 static lv_obj_t * layer(lv_obj_t * parent) {
     lv_obj_t * o = lv_obj_create(parent);
@@ -542,6 +546,8 @@ lv_obj_t * ui_tile_add_open(const ui_tile_add_cfg_t * cfg) {
         lbl_note = label(v1, "", 12, THEME_TEXT_DIM, SX(16), SY(282), SX(260));
         map_fill(map1, 1, 0, 0);
         spot_text();
+        if (C.fill && nspots) lv_obj_set_pos(btn_fill = ui_form_button(v1, tr("Vul lege plekken", "Fill free places"), 260, UI_FORM_BTN_SEC, on_fill, NULL), SX(16), SY(352));
+        if (C.examples) lv_obj_set_pos(btn_ex = ui_form_button(v1, tr("Voorbeeldpagina's...", "Example pages..."), 260, UI_FORM_BTN_SEC, on_examples, NULL), SX(16), SY(416));
     }
     ui_tabs_create(&tabs, v1, tx, 80, tw, 600 - 80 - UI_TABS_OVER - 76, names, TABS);   /* straight under the header: no captions above the map and the tabs */
     for (int i = 0; i < TABS; i++) lv_obj_add_event_cb(lv_obj_get_child(tabs.bar, i), on_tab, LV_EVENT_CLICKED, NULL);
@@ -560,6 +566,7 @@ lv_obj_t * ui_tile_add_open(const ui_tile_add_cfg_t * cfg) {
 }
 
 #ifdef SIM
+lv_obj_t * ui_tile_add_sim_extra(int which) { return which ? btn_ex : btn_fill; }
 int ui_tile_add_sim_spots(int * w0, int * h0) {
     if (nspots) { if (w0) *w0 = spots[0].w; if (h0) *h0 = spots[0].h; }
     return nspots;

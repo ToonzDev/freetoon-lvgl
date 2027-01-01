@@ -30,6 +30,9 @@ typedef struct {
      * editor chooses). The window is already closed. */
     void (*pick)(int type, int w, int h, int col, int row, const char * app_id, void * ud);
     void * ud;
+    /* Two buttons under the map, for a new tile (NULL: not there). The window is already closed when they are called. */
+    void (*fill)(void);          /* "Vul lege plekken" */
+    void (*examples)(void);      /* "Voorbeeldpagina's..." */
 } ui_tile_add_cfg_t;
 
 lv_obj_t * ui_tile_add_open(const ui_tile_add_cfg_t * cfg);   /* NULL when it is open already */
@@ -38,6 +41,7 @@ int        ui_tile_add_is_open(void);
 
 #ifdef SIM
 /* sim tests: where the free places are, the items of the shown tab and their pictures */
+lv_obj_t * ui_tile_add_sim_extra(int which);              /* 0 Vul lege plekken, 1 Voorbeeldpagina's */
 int        ui_tile_add_sim_spots(int * w0, int * h0);     /* count; size of the first (largest) */
 int        ui_tile_add_sim_items(void);                   /* items in the shown tab */
 lv_obj_t * ui_tile_add_sim_item(int i);                   /* the tappable item i */

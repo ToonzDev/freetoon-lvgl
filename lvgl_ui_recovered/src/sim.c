@@ -2531,6 +2531,14 @@ static lv_obj_t * sim_layout_pick_n(int n) {
 static lv_obj_t * sim_layout_pick(void)     { return sim_layout_pick_n(3); }
 static lv_obj_t * sim_layout_pick_all(void) { return sim_layout_pick_n(12); }
 static lv_obj_t * sim_layout_pick_one(void) { return sim_layout_pick_n(0); }
+static lv_obj_t * sim_page_examples(void) {
+    extern lv_obj_t * ui_page_examples_open(int page, int need_thermostat, void (*pick)(int topic));
+    lv_obj_t * s = lv_obj_create(NULL);
+    lv_scr_load(s);
+    ui_page_examples_open(2, 0, NULL);
+    for (int i = 0; i < 1500 && ui_tile_add_pending_sim(); i++) pump(1);
+    return s;
+}
 static lv_obj_t * sim_layout_name(void) {
     lv_obj_t * s = screen_layout_editor_create();
     screen_layout_editor_sim_preset(4, ""); return s;
@@ -2719,6 +2727,7 @@ static const sim_screen_t SCREENS[] = {
     { "layout_pick_all", sim_layout_pick_all,             0,         NULL },
     { "layout_pick_one", sim_layout_pick_one,             0,         NULL },
     { "layout_name",     sim_layout_name,                 0,         NULL },
+    { "page_examples",   sim_page_examples,               0,         NULL },
     { "dim_grid",      screen_dim_create,                 0,         NULL },   /* old name of "dim", kept for scripts */
     { "bootpick",      screen_bootpick_create,            0,         NULL },
     { "bootpick_chosen", screen_bootpick_chosen_create,   0,         NULL },
@@ -4547,6 +4556,149 @@ static void pt_pick(const char * dir) {
     g_layout = keep;
     pt_home();
 }
+/* Example pages and filling the free places (page_examples.c), and both in the editor. */
+#include "page_examples.h"
+#include "ui_page_examples.h"
+/* The tiles of a page: inside the grid, big enough, no two on one place, each kind once, one thermostat, one clock. Returns the cells they cover. */
+static int pt_tiles_ok(const layout_tile_t * t, int n, int page, const char * what) {
+    unsigned char g[LAYOUT_ROWS][LAYOUT_COLS] = {{0}};
+    int kind[LT_COUNT] = {0}, cells = 0, ok = 1;
+    for (int i = 0; i < n; i++) {
+        int mw, mh;
+        if (t[i].page != page || !t[i].visible) continue;
+        layout_type_min(t[i].type, &mw, &mh);
+        if (t[i].col < 0 || t[i].row < 0 || t[i].col + t[i].w > LAYOUT_COLS || t[i].row + t[i].h > LAYOUT_ROWS || t[i].w < mw || t[i].h < mh) { ok = 0; continue; }
+        for (int r = t[i].row; r < t[i].row + t[i].h; r++) for (int c = t[i].col; c < t[i].col + t[i].w; c++) { if (g[r][c]++) ok = 0; cells++; }
+        if (t[i].type != LT_SLOT && kind[t[i].type]++) ok = 0;
+    }
+    if (kind[LT_THERMOSTAT] + kind[LT_THERMO_DIAL] > 1 || kind[LT_CLOCK] + kind[LT_CLOCKSTUDIO] > 1) ok = 0;
+    pt_check(ok, "%s: every tile on a place of its own, big enough, once", what);
+    return cells;
+}
+static void pt_examples_rules(const char * set, int least) {
+    layout_tile_t t[12];
+    char w[80];
+    int offered = 0;
+    for (int k = 0; k < pe_count(); k++)
+        for (int th = 0; th < 2; th++) {
+            int n = pe_make(k, 3, th, t, 12), has = 0, works = 1;
+            if (!n) continue;
+            if (!th) offered++;
+            snprintf(w, sizeof w, "%s, example %s%s", set, pe_name(k), th ? " with a thermostat" : "");
+            pt_check(pt_tiles_ok(t, n, 3, w) == LAYOUT_COLS * LAYOUT_ROWS, "%s: the page is full", w);
+            for (int i = 0; i < n; i++) { has |= t[i].type == LT_THERMOSTAT || t[i].type == LT_THERMO_DIAL; works &= pe_works(t[i].type); }
+            pt_check(works, "%s: only tiles that have something to show", w);
+            pt_check(has || !th, "%s: it is there", w);
+        }
+    pt_check(offered >= least && offered <= 6, "%s: %d examples", set, offered);
+    unsigned rnd = 7;
+    for (int i = 0; i < 60; i++) {                            /* pages with holes of every shape */
+        layout_t L = { 0 };
+        int page = i % LAYOUT_PAGES;
+        for (int k = 0; k < i % 7; k++) {
+            int mw, mh, ty = 1 + (int)((rnd = rnd * 1103515245u + 12345u) >> 16) % (LT_COUNT - 1);
+            layout_type_min(ty, &mw, &mh);
+            int c = (int)((rnd = rnd * 1103515245u + 12345u) >> 16) % (LAYOUT_COLS - mw + 1), r = (int)((rnd = rnd * 1103515245u + 12345u) >> 16) % (LAYOUT_ROWS - mh + 1), hit = 0;
+            for (int j = 0; j < L.count; j++) {
+                const layout_tile_t * o = &L.tiles[j];
+                hit |= (c < o->col + o->w && o->col < c + mw && r < o->row + o->h && o->row < r + mh) || o->type == ty ||
+                       ((ty == LT_THERMOSTAT || ty == LT_THERMO_DIAL) && (o->type == LT_THERMOSTAT || o->type == LT_THERMO_DIAL)) ||
+                       ((ty == LT_CLOCK || ty == LT_CLOCKSTUDIO) && (o->type == LT_CLOCK || o->type == LT_CLOCKSTUDIO));
+            }
+            if (!hit) L.tiles[L.count++] = (layout_tile_t){ .type = ty, .page = page, .col = c, .row = r, .w = mw, .h = mh, .visible = 1, .slot = -1 };
+        }
+        layout_tile_t a[LAYOUT_MAX_TILES];
+        int n = pe_fill(&L, page, 0, a, LAYOUT_MAX_TILES);
+        for (int k = 0; k < n; k++) { pt_check(pe_works(a[k].type), "%s, filled page %d: '%s' works", set, i, layout_type_name(a[k].type)); L.tiles[L.count++] = a[k]; }
+        snprintf(w, sizeof w, "%s, filled page %d", set, i);
+        int cells = pt_tiles_ok(L.tiles, L.count, page, w);
+        pt_check(n > 0 && cells > LAYOUT_COLS * LAYOUT_ROWS * 6 / 10, "%s: %d added, %d of 96 cells", w, n, cells);
+        pt_check(!pe_fill(&L, page, 0, a, LAYOUT_MAX_TILES), "%s: a second time adds nothing", w);
+    }
+}
+static void pt_examples(const char * dir) {
+    static settings_t kept;
+    layout_t keep = g_layout;
+    kept = settings;
+    /* nothing set up; then a lot */
+    settings.calendar_enabled = 0; settings.calendar_ics_url[0] = settings.calendar_ha_entity[0] = 0; settings.client_mode = 0;
+    settings.waste_postcode[0] = settings.waste_icsid[0] = settings.waste_street[0] = settings.waste_ics_url[0] = 0;
+    settings.enable_vent = settings.enable_ha = settings.enable_homey = settings.enable_domoticz = 0;
+    settings.sonos_host[0] = 0;
+    pt_examples_rules("bare", 4);
+    settings.calendar_enabled = 1; snprintf(settings.calendar_ics_url, sizeof settings.calendar_ics_url, "http://127.0.0.1:9/a.ics");
+    snprintf(settings.waste_postcode, sizeof settings.waste_postcode, "1234AB");
+    settings.enable_vent = settings.enable_ha = 1;
+    snprintf(settings.sonos_host, sizeof settings.sonos_host, "127.0.0.1");
+    pt_examples_rules("much", 5);
+    settings = kept;
+
+    /* in the editor: an empty page 5 */
+    g_layout.count = 0;
+    pt_add(LT_CLOCK, 0, 0, 0, 4, 2); pt_add(LT_THERMOSTAT, 0, 0, 2, 4, 3);
+    pt_add(LT_SLOT, 2, 0, 0, 4, 3); pt_add(LT_ENERGY, 2, 4, 0, 4, 3); pt_add(LT_SLOT, 2, 8, 0, 4, 3);
+    tile_slots_bind(TILE_SLOT_P3_0, "local:clock"); tile_slots_bind(TILE_SLOT_P3_0 + 1, "local:agenda");
+    pt_home();
+    screen_layout_editor_show(); pump(5);
+    pt_check(!screen_layout_editor_sim_obj(-8), "page 1 has tiles: no button in the middle");
+    lt_tap_obj(screen_layout_editor_sim_obj(-5)); pump(5);
+    pt_check(screen_layout_editor_sim_obj(-8) != NULL, "an empty page: the button Voorbeeldpagina's");
+    pt_dump(dir, "ex_empty");
+    lt_tap_obj(screen_layout_editor_sim_obj(-8)); pump(5);
+    int n = ui_page_examples_sim_count(), topic = -1;
+    pt_check(n >= 4, "the window with %d examples", n);
+    for (int i = 0; i < 1500 && ui_tile_add_pending_sim(); i++) pump(1);
+    pt_dump(dir, "examples");
+    lv_obj_t * c0 = ui_page_examples_sim_card(0, &topic);
+    lt_tap_obj(c0); pump(5);
+    pt_check(ui_page_examples_sim_count() == -1 && screen_layout_editor_sim_count() > 9 && !screen_layout_editor_sim_obj(-8), "a tap: its tiles are on the page");
+    pt_check(screen_layout_editor_sim_obj(-7) != NULL && screen_layout_editor_changed() && g_layout.count == 5, "Ongedaan maken is there, and nothing is saved yet");
+    pt_dump(dir, "ex_done");
+    lt_tap_obj(screen_layout_editor_sim_obj(-7)); pump(5);
+    pt_check(screen_layout_editor_sim_count() == 5 && !screen_layout_editor_changed() && !screen_layout_editor_sim_obj(-7) && screen_layout_editor_sim_obj(-8), "Ongedaan maken: as it was");
+    /* page 3 has tiles: filled, taken back, and with an example in their place */
+    lt_tap_obj(screen_layout_editor_sim_obj(6)); pump(5);
+    screen_layout_editor_sim_add(); pump(5);
+    pt_dump(dir, "ex_add");
+    lt_tap_obj(ui_tile_add_sim_extra(0)); pump(5);
+    n = screen_layout_editor_sim_count();
+    pt_check(n > 6 && screen_layout_editor_sim_type(2) == LT_SLOT && !ui_tile_add_is_open(), "Vul lege plekken: %d tiles, the old ones stay", n);
+    int twice = 0;
+    for (int i = 5; i < n; i++) twice += screen_layout_editor_sim_type(i) == LT_CLOCK || screen_layout_editor_sim_type(i) == LT_CALENDAR;
+    pt_check(!twice, "no second clock or agenda: two Integratie tiles show them");
+    pt_dump(dir, "ex_fill");
+    lt_tap_obj(screen_layout_editor_sim_obj(-7)); pump(5);
+    pt_check(screen_layout_editor_sim_count() == 5 && !screen_layout_editor_changed(), "taken back, with what the tiles show");
+    screen_layout_editor_sim_add(); pump(5);
+    lt_tap_obj(ui_tile_add_sim_extra(1)); pump(5);
+    lt_tap_obj(ui_page_examples_sim_card(1, NULL)); pump(5);
+    pt_check(screen_layout_editor_sim_count() > 4 && screen_layout_editor_changed(), "an example in the place of the tiles of page 3");
+    lt_tap_obj(screen_layout_editor_sim_obj(-7)); pump(5);
+    pt_check(screen_layout_editor_sim_count() == 5 && !screen_layout_editor_changed(), "and back, with what they showed");
+    /* page 1 has the only thermostat: it keeps one */
+    lt_tap_obj(screen_layout_editor_sim_obj(4)); pump(5);
+    screen_layout_editor_sim_add(); pump(5);
+    lt_tap_obj(ui_tile_add_sim_extra(1)); pump(5);
+    lt_tap_obj(ui_page_examples_sim_card(0, NULL)); pump(5);
+    screen_layout_editor_commit(); screen_layout_editor_close(); pump(5);
+    int th = 0;
+    for (int i = 0; i < g_layout.count; i++) th += g_layout.tiles[i].page == 0 && (g_layout.tiles[i].type == LT_THERMOSTAT || g_layout.tiles[i].type == LT_THERMO_DIAL);
+    pt_check(th == 1, "page 1 with an example has a thermostat (%d)", th);
+    pt_check(!strcmp(pt_bound(TILE_SLOT_P3_0), "local:clock") && !strcmp(pt_bound(TILE_SLOT_P3_0 + 1), "local:agenda"), "the tiles of page 3 kept what they show");
+    pt_home(); pt_page_ok(0, "the example on the home screen"); pt_dump(dir, "ex_home");
+    /* each example as a page on the home screen */
+    for (int k = 0; k < pe_count(); k++) {
+        g_layout.count = pe_make(k, 0, 1, g_layout.tiles, 12);
+        if (!g_layout.count) continue;
+        pt_home(); pt_page_ok(0, pe_name(k)); pt_gear_ok(0, pe_name(k));
+        char nm[32]; snprintf(nm, sizeof nm, "ex_topic_%d", k); pt_dump(dir, nm);
+    }
+    tile_slots_bind(TILE_SLOT_P3_0, ""); tile_slots_bind(TILE_SLOT_P3_0 + 1, "");
+    settings = kept;
+    g_layout = keep;
+    lc_store_active(); settings_save();
+    pt_home();
+}
 static int sim_pagestest(const char * dir) {
     ui_init();
     pump(40);
@@ -4662,6 +4814,7 @@ static int sim_pagestest(const char * dir) {
     pt_content(dir);
     pt_saved(dir);
     pt_pick(dir);
+    pt_examples(dir);
 
     /* 4. the editor */
     screen_layout_editor_show(); pump(30); pt_dump(dir, "editor");

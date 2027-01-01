@@ -9,16 +9,24 @@
 #include "ui_form.h"
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 void ui_refresh_home(void);              /* ui_stack.c */
 
+/* lv_tick stands still while the main loop is busy, and a switch is one turn of it. */
+static unsigned now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (unsigned)t.tv_sec * 1000u + (unsigned)(t.tv_nsec / 1000000);
+}
+
 int layout_use(const char * name) {
-    uint32_t t0 = lv_tick_get();
+    unsigned t0 = now_ms();
     if (!lc_switch(name)) return 0;
-    uint32_t t1 = lv_tick_get();
+    unsigned t1 = now_ms();
     ui_refresh_home();
     fprintf(stderr, "[layout] '%s' on the screen (files %u ms, tiles %u ms)\n", name[0] ? name : "(standaard)",
-            (unsigned)(t1 - t0), (unsigned)(lv_tick_get() - t1));
+            t1 - t0, now_ms() - t1);
     return 1;
 }
 
@@ -37,12 +45,12 @@ static void on_deleted(lv_event_t * e) { /* also when the home screen goes */
 }
 void layout_pick_close(void) { if (win) lv_obj_del(win); }
 
-static void on_close(lv_event_t * e) { (void)e; if (!go) lv_obj_del_async(win); }
+static void on_close(lv_event_t * e) { (void)e; if (!go) lv_obj_del(win); }
 static void on_beside(lv_event_t * e) { if (lv_event_get_target(e) == win) on_close(e); }
 static void on_edit(lv_event_t * e) {
     (void)e;
     if (go) return;
-    lv_obj_del_async(win);
+    lv_obj_del(win);
     screen_layout_editor_show();
 }
 static void paint(lv_obj_t * b, int on) {

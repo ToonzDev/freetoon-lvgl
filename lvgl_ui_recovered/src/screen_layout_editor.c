@@ -35,6 +35,9 @@
 #include "ui_style.h"
 #include "layout_edit_ui.h"
 #include "layout_move.h"
+#include "page_examples.h"
+#include "ui_form.h"
+#include "ui_page_examples.h"
 #include <stdio.h>
 #include <stdlib.h>   /* free() for the rotation texts */
 #include <string.h>
@@ -172,7 +175,9 @@ static void set_mode(int m);      /* fwd */
 enum { RS_NORMAL = 0, RS_SELECTED, RS_LIFTED };
 static void rect_style(int i, int st) { le_rect_style(rects[i], st); }
 
+static void undo_hide(void);
 static void select_tile(int i) {
+    undo_hide();
     sel = i;
     for (int k = 0; k < edit.count; k++) rect_style(k, k == i ? RS_SELECTED : RS_NORMAL);
     update_sel_label();
@@ -514,6 +519,91 @@ static void on_change_type(void * ud) {
     on_add(NULL);
 }
 
+static void set_edit_page(int p);
+/* ---- example pages and filling the free places (page_examples.c) ----
+ * Both change the working copy only, and one tap takes it back. */
+static layout_t   undo_l;
+static lc_t *     undo_lc;                   /* NULL = nothing to take back */
+static lv_obj_t * undo_btn, * ex_btn;        /* over the grid: "Ongedaan maken", and on an empty page "Voorbeeldpagina's..." */
+static void undo_hide(void) {
+    if (undo_btn) { lv_obj_del(undo_btn); undo_btn = NULL; }
+    if (undo_lc) { lc_clear(undo_lc); free(undo_lc); undo_lc = NULL; }
+}
+static void on_undo(lv_event_t * e) {
+    (void)e;
+    if (!undo_lc || close_modal) return;
+    edit = undo_l;
+    lc_copy(&g_lc, undo_lc);
+    undo_hide();
+    set_edit_page(edit_page);
+}
+/* Put the n tiles of `t` on the page; clear: instead of what is there. */
+static void page_put(const layout_tile_t * t, int n, int clear, const char * msg) {
+    undo_hide();
+    undo_l = edit;
+    undo_lc = calloc(1, sizeof *undo_lc);
+    if (!undo_lc) return;
+    lc_copy(undo_lc, &g_lc);
+    lc_t * keep = undo_lc;
+    undo_lc = NULL;                          /* not thrown away by what follows */
+    int k = 0;
+    for (int i = 0; i < edit.count; i++) {
+        if (clear && edit.tiles[i].page == edit_page) continue;
+        if (k != i) { edit.tiles[k] = edit.tiles[i]; tc_move(&g_lc.tile[k], &g_lc.tile[i]); }
+        k++;
+    }
+    edit.count = k;
+    for (int i = k; i < LAYOUT_MAX_TILES; i++) tc_clear(&g_lc.tile[i]);
+    for (int i = 0; i < n && edit.count < LAYOUT_MAX_TILES; i++) {
+        edit.tiles[edit.count] = t[i];
+        edit.tiles[edit.count++].page = edit_page;
+    }
+    set_edit_page(edit_page);
+    ed_msg(msg);
+    undo_lc = keep;
+    undo_btn = ui_form_button(modal, tr("Ongedaan maken", "Undo"), 220, UI_FORM_BTN_SEC, on_undo, NULL);
+    lv_obj_update_layout(undo_btn);
+    lv_obj_align(undo_btn, LV_ALIGN_TOP_MID, 0, DISP_VER - LE_BOT_H - lv_obj_get_height(undo_btn) - 8);
+}
+static int other_thermostat(void) {          /* on a page that is not the one being edited */
+    for (int i = 0; i < edit.count; i++) {
+        const layout_tile_t * t = &edit.tiles[i];
+        if (t->visible && t->page != edit_page && (t->type == LT_THERMOSTAT || t->type == LT_THERMO_DIAL)) return 1;
+    }
+    return 0;
+}
+static void on_example(int topic) {
+    layout_tile_t t[12];
+    int n = pe_make(topic, edit_page, !other_thermostat(), t, 12);
+    if (!n || !modal) return;
+    char m[80];
+    snprintf(m, sizeof m, tr("Voorbeeld: %s", "Example: %s"), pe_name(topic));
+    page_put(t, n, 1, m);
+}
+static void examples_open(void) { ui_page_examples_open(edit_page, !other_thermostat(), on_example); }
+static void on_examples_btn(lv_event_t * e) { (void)e; if (!close_modal) examples_open(); }
+static void fill_page(void) {
+    layout_tile_t t[LAYOUT_MAX_TILES];
+    unsigned shown = 0;
+    for (int i = 0; i < edit.count; i++)
+        if (edit.tiles[i].type == LT_SLOT && edit.tiles[i].visible && edit.tiles[i].page == edit_page) shown |= 1u << pe_type_of(g_lc.tile[i].bind);
+    int n = pe_fill(&edit, edit_page, shown, t, LAYOUT_MAX_TILES);
+    if (!n) { ed_msg(tr("Geen tegel die hier nog past", "No tile that fits here")); return; }
+    char m[80];
+    snprintf(m, sizeof m, n == 1 ? tr("%d tegel erbij", "%d tile added") : tr("%d tegels erbij", "%d tiles added"), n);
+    page_put(t, n, 0, m);
+}
+/* An empty page: the way to an example in the middle of it. */
+static void ex_btn_update(void) {
+    int n = 0;
+    for (int i = 0; i < edit.count; i++) n += edit.tiles[i].visible && edit.tiles[i].page == edit_page;
+    if (n && ex_btn) { lv_obj_del(ex_btn); ex_btn = NULL; }
+    if (!n && !ex_btn && pg.content) {
+        ex_btn = ui_form_button(pg.content, tr("Voorbeeldpagina's...", "Example pages..."), 300, UI_FORM_BTN_SEC, on_examples_btn, NULL);
+        lv_obj_align(ex_btn, LV_ALIGN_TOP_MID, 0, (DISP_VER - LE_BOT_H) / 2 - 40);
+    }
+}
+
 static void on_add(lv_event_t * e) {
     (void)e;
     if (ui_tile_add_is_open()) return;
@@ -526,7 +616,9 @@ static void on_add(lv_event_t * e) {
         .tiles = edit.tiles, .n_tiles = edit.count, .palette = PALETTE, .n_palette = N_PALETTE,
         .offer = le_offer, .slot_ok = slots_state(rep, NULL, NULL),
         .pick = le_pick, .ud = (void *)(intptr_t)(rep + 1),
+        .fill = fill_page, .examples = examples_open,
     };
+    undo_hide();
     ui_tile_add_open(&cfg);
 }
 
@@ -549,6 +641,7 @@ static void delete_tile(int i) {
     for (int k = 0; k < edit.count; k++) rect_name(k);
     update_sel_label();
     panel_update();
+    ex_btn_update();
 }
 
 static void restart_now(void) { ui_request_restart(); }   /* after the note "Indeling wordt toegepast" is up */
@@ -787,6 +880,7 @@ static void preset_mgr_refresh(void) {
 static void open_preset_mgr(lv_event_t * e) {
     (void)e;
     if (preset_mgr) return;
+    undo_hide();
     preset_mgr = lv_obj_create(modal);
     lv_obj_set_size(preset_mgr, SCR_W * 76 / 100, SCR_H * 84 / 100);
     lv_obj_center(preset_mgr);
@@ -885,7 +979,10 @@ static void destroy_ui(void) {
      * open sub-modal and button (they are its children); NULL the static handles too so a stale
      * pointer can't block a later re-open or get dereferenced after free. */
     ui_tile_add_close();
+    ui_page_examples_close();
+    undo_hide();
     if (modal) { lv_obj_del(modal); modal = NULL; }
+    ex_btn = NULL;
     for (int i = 0; i < LAYOUT_MAX_TILES; i++) rects[i] = NULL;
     preset_mgr = preset_list = NULL;
     name_modal = name_ta = NULL;
@@ -1059,10 +1156,12 @@ static void build_canvas_rects(void) {
         if (rects[i]) { lv_obj_del(rects[i]); rects[i] = NULL; }
     for (int i = 0; i < edit.count; i++) { rects[i] = NULL; create_rect(i); }
     if (fx) lv_obj_move_foreground(fx);
+    ex_btn_update();
 }
 
 /* Show page `p` in the editor. */
 static void set_edit_page(int p) {
+    undo_hide();
     edit_page = (p >= 0 && p < LAYOUT_PAGES) ? p : 0;
     sel = -1;
     build_canvas_rects();
@@ -1109,8 +1208,9 @@ lv_obj_t * screen_layout_editor_create(void) {
 }
 
 static void show_impl(int keep) {
+    undo_hide();
     if (modal) lv_obj_del(modal);
-    modal = NULL; sel = -1;
+    modal = NULL; ex_btn = NULL; sel = -1;
     for (int i = 0; i < LAYOUT_MAX_TILES; i++) rects[i] = NULL;
     preset_mgr = NULL; preset_list = NULL; name_modal = NULL; name_ta = NULL;
     close_modal = NULL; fx = NULL; save_btn = NULL; del_btn = NULL; panel = NULL; n_ctl = 0;
@@ -1219,6 +1319,8 @@ lv_obj_t * screen_layout_editor_sim_obj(int which) {
     case -4: case -5: return tab_btn[-which - 1];
     case 8: return pg.close;
     case 9: return close_modal;
+    case -7: return undo_btn;
+    case -8: return ex_btn;
     case -6: return name_modal ? lv_obj_get_child(name_modal, 0) : NULL;
     }
     return NULL;
