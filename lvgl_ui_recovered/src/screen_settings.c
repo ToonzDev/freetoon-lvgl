@@ -394,6 +394,11 @@ lv_obj_t * modal_add_button(const char * text, lv_event_cb_t cb, void * user_dat
     return ui_page_add_button_ex(&g_last_pg, text, cb, user_data, UI_PAGE_BTN_NEUTRAL, 0);
 }
 
+/* The same with a style (the tabs of Klok Studio) and a minimum width in design px (0 = 120). */
+lv_obj_t * modal_add_button_ex(const char * text, lv_event_cb_t cb, void * user_data, ui_page_btn_style_t style, int min_w) {
+    return ui_page_add_button_ex(&g_last_pg, text, cb, user_data, style, min_w);
+}
+
 lv_obj_t * modal_open(const char * title, int panel_h) {
     /* On the TOP LAYER (UI_PAGE_OVERLAY), not lv_scr_act(): the Settings grid scrolls, and a
      * window parented to the scrolled screen would sit at content-(0,0), above the viewport.
@@ -757,6 +762,8 @@ static void fill_group(int g) {
         tile(tr("Nieuwslezer", "Newsreader"),tr("RSS-koppenticker", "RSS headlines ticker"),            open_news_modal);
         tile(tr("Weer", "Weather"),          tr("weer op dimscherm", "weather on dim"),                 open_weather_modal);
         tile(tr("Afval", "Waste"),           tr("ophaalmeldingen", "pickup alerts"),                    open_waste_modal);
+        if (cs_installed())
+            tile(tr("Klok Studio", "Clock Studio"), tr("wijzerplaten", "clock faces"),           on_clockstudio_open);
         sec("Berichten", "Messages");
         tile_st(tr("Meldingen", "Notifications"), tr("grote meldingen van buiten", "notifications from outside"), open_notify_modal, settings.notify_enabled ? 1 : 0);
         tile_st("Telegram",                     tr("bot & meldingen", "bot & alerts"),                     open_telegram_modal, settings.telegram_enabled ? 1 : 0);
@@ -1072,6 +1079,7 @@ void screen_settings_sim_modal(const char * which) {
     else if (!strcmp(which, "infologswis")) { open_info_modal(NULL); settings_info_sim_click(101); settings_info_sim_click(113); }
     else if (!strcmp(which, "infodev"))    { open_info_modal(NULL); settings_info_sim_click(102); }
     else if (!strcmp(which, "infodevon"))  { open_info_modal(NULL); settings_info_sim_click(102); if (!settings.dev_enabled) settings_info_sim_toggle(5); }
+    else if (!strncmp(which, "klok", 4))   cs_sim_open(which + 4);   /* Klok Studio: "" | dim | kleuren | titel | titeluit | groottes | vraag */
     else if (!strcmp(which, "uimode"))     open_uimode_modal(NULL);
     else if (!strcmp(which, "uimodeqt"))   { open_uimode_modal(NULL); uimode_dialog_open(UIM_QTGUI); }
     else if (!strcmp(which, "uimodertninfo")) { open_uimode_modal(NULL); uimode_retoon_info_open(); }

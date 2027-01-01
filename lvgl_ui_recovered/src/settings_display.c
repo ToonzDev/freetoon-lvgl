@@ -490,7 +490,7 @@ static lv_obj_t * theme_swatches(lv_obj_t * parent, int x, int y, int w) {
 
 /* ===================================================================================================
  * Scherm (Display): four tabs of ui_form blocks (STYLEGUIDE section 9, SETTINGS-PLAN step 4).
- *   Uiterlijk  colour theme, language, Klok Studio, the home screen style (tiles / old Toon style)
+ *   Uiterlijk  colour theme, language, the home screen style (tiles / old Toon style)
  *   Dimmen     auto-dim and return-to-home wait times (buttons), brightness (slider with fixed stops)
  *   Dimscherm  what the dim screen shows
  *   Verbruik   usage bars and the Energy tile
@@ -697,10 +697,9 @@ static void disp_page_look(lv_obj_t * pg, int W) {
     ui_form_toggle(&gk, 1, tr("Ook op dimscherm (behalve licht)", "Also on dim screen (not Light)"),
                    settings.dim_theme, on_dim_theme_change, NULL, 0);
     ui_form_group_end(&gk);
-    ui_form_t gt = ui_form_group_begin(&f, 1, tr("TAAL EN MEER", "LANGUAGE AND MORE"));
+    ui_form_t gt = ui_form_group_begin(&f, 1, tr("TAAL", "LANGUAGE"));
     static const char * const lang_names[2] = { "English", "Nederlands" };
     ui_form_choice(&gt, 1, "Taal / Language", lang_names, 2, settings.language == LANG_EN ? 0 : 1, on_language_mode, NULL);
-    ui_form_row_button(&gt, 1, tr("Klok Studio", "Clock Studio"), tr("Instellen", "Configure"), on_clockstudio_open, NULL);
     ui_form_group_end(&gt);
     ui_form_cols(&f, 1);
     ui_form_t gc = ui_form_group_begin(&f, 1, tr("KLEUR TEMPERATUUR", "TEMPERATURE COLOUR"));

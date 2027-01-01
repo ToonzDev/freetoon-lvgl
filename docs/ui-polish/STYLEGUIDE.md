@@ -544,7 +544,7 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 | A number with - and + (an hour that wraps, a temperature); a held button repeats | `ui_form_stepper()`, `ui_form_stepper_get/set/step()`; 0.5 steps shown as 20.5 with `ui_form_stepper_cfg(step, tenths)` | `ui_form.c` |
 | The same with big buttons (64 high) and a big value, for a value set often with the thumb (the room temperature correction); a minus below zero, a format that starts with a plus shows `+0.3` | `ui_form_stepper_big()`, then as `ui_form_stepper()` | `ui_form.c` |
 | A read-only label with a value at the right | `ui_form_info()`, `ui_form_info_set_label()` | `ui_form.c` |
-| A label with a small button at the right (Klok Studio "Instellen") | `ui_form_row_button()` | `ui_form.c` |
+| A label with a small button at the right | `ui_form_row_button()` | `ui_form.c` |
 | Something drawn by hand inside a block (colour swatches, a title with a tag) | `ui_form_custom()` gives the parent, x and width | `ui_form.c` |
 | A confirm popup: title, text, "stay" button at the left, "go" button at the right | `ui_form_dialog()` | `ui_form.c` |
 | A confirm popup that explains choices (700 x 330): each term ("OpenTherm", "Aan/Uit") at the left in the accent colour, its text at the right wrapped under itself (a hanging indent), a last paragraph, "Behoud X" at the left and the red "Gebruik Y" at the right. First use: the question before the boiler is driven with another type (window Ketel, tab Regeling) | `ui_form_dialog_terms()` | `ui_form.c` |
@@ -647,6 +647,27 @@ Only thermostat things on the screen; the boiler's values are on the Ketel page,
 **Whole circles** (27 Dec 2026): the knob of a dial and every round button must be a whole circle, never cut by the object that holds it.
 A dial gets a margin all round (`thermo_ring.c`: the knob is wider than the ring). The layout check (`ui_check.c`, in CI) reports
 `KNOBCUT` (a dial's knob cut by a parent or the screen) and `BTNCUT` (a round button cut by a parent that clips it).
+
+## 12. The window "Klok Studio" (Instellingen > Apps > Klok Studio, 2 Jan 2027)
+
+The tile is in the group Apps, shown while `cs_installed()` (later: while the Marketplace app is installed). There is no button in Scherm any more.
+All of it is in `clock_studio_ui.c`; the rest of toonui only calls `cs_open_settings()`, `cs_create()`, `cs_apply()` and `cs_installed()`.
+
+- **Header:** the tabs **Thuistegel** / **Dimscherm** (which clock is edited; two header buttons, the lit one in the accent colour) left of the X.
+- **Left (the wider column, 430 design px, so the preview is big):** the preview (the real tile or dim block shape; black for the dim
+  screen) and under it the block GROOTTE EN VORM with the sliders Schaal and Afronding, one per row.
+- **Right (scrolls when it must):** WIJZERPLAAT (8 faces, 4 by 2, short names: Auto, Klassiek, Minimaal, Vierkant, LED, Gestapeld, Digitaal, Agenda), KLEURTHEMA (5 buttons in the theme's own colours) and OPTIES:
+  Seconden, Datum and 12-uurs side by side, each name and its switch on one framed tile (a name next to another switch was read as
+  belonging to it; Seconden gets a wider tile), and under them the row **Titel [field] (switch)**. The field holds a real example ("Woonkamer", never "leeg = ...");
+  switch off: the field is dimmed and the clock has no title; on again brings back the text it had. Tapping the field brings the keyboard and
+  scrolls the row above it.
+- **Bottom:** **Meer groottes tonen...** (a window with the clock at 3x3, 4x3, 6x3, 2x2, 3x2 and 4x2, 80 % of the real size, and Terug) and
+  **Eigen kleuren...** at the left, **Opslaan** (green) at the right; Opslaan is only usable with a change. No Terug: the X closes.
+  Changes show at once on the preview and on the real tile; nothing is stored before Opslaan.
+- **The X with a change** asks "Klok opslaan?": **Oude klok behouden** (goes back to what is stored), **Verder bewerken**, green **Nieuwe klok opslaan**.
+  A second X while the question is up is "Oude klok behouden": the X always closes.
+- **Eigen kleuren** (own window, subtitle says which clock): per colour a **Thema** button (lit = follows the theme), **Tegel** (background of the home tile only) and ten circles; **Alles op thema** resets. A theme button resets the own colours (the background Tegel stays).
+- Sim test: `clockstudio-test` (and `clocktheme-test`); screenshots with `smodal:klok`, `smodal:klokdim`, `smodal:klokkleuren`, `smodal:kloktitel`, `smodal:klokgroottes`, `smodal:klokvraag` (see `cs_sim_open()`).
 
 ## 10. The window "Ketel" (Instellingen > Thermostaat & energie > Ketel)
 

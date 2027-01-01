@@ -47,7 +47,7 @@ OT Bridge, Stijl en systeem, Voorkeuren. WiFi has a condition word on its tile, 
   `home/packages/*`), or their own block.
 - **Home Assistant**: more than three trackers needs new keys and changes in settings, `ha_state.loc_*`, the web page and the
   stock home tile.
-- **Klok Studio**: its own tile in the Weergave group (now in Scherm, block "Taal en meer").
+- **Klok Studio**: its own tile in the Apps group (window with tabs Thuistegel / Dimscherm, STYLEGUIDE section 10; done 2 Jan 2027).
 - **Energy**: feed-in (negative power) as a filled bar in one colour, "Terug 1200 W", same square-root scale, also on the vertical
   bar and the Tegel-stijl Stroom tile. Decide if "Zon nu" uses the solar array size.
 - **Tegelindeling, Inhoud**: the dim Integratie block may rotate (`dim_integ_update()` needs the built-in contents as a shared text helper);

@@ -16,6 +16,7 @@
  * Changes apply live to every face built from that configuration. */
 
 #include "lvgl/lvgl.h"
+#include <stdint.h>
 
 enum { CS_HOME = 0, CS_DIM = 1, CS_NCFG };
 
@@ -77,5 +78,19 @@ void cs_open_settings(int which);
 void cs_close_settings(void);
 
 const char * cs_face_name(int face);
+
+/* Background "Tegel": the colour of the other home tiles, stored as -2 (-1 = the theme's colour). */
+#define CS_COL_TILE (-2)
+
+/* What the settings window (clock_studio_ui.c) needs from the faces. */
+const char * cs_theme_name(int theme);
+uint32_t     cs_theme_color(int theme, int slot);   /* the theme's colour for a CS_COL_* slot, 0xRRGGBB */
+void         cs_ensure_loaded(void);
+/* 1 when Klok Studio is available: the Settings tile and the tile / dim block are only offered then. */
+int          cs_installed(void);
+#ifdef SIM
+/* The sim opens the window and its popups: "", "dim", "kleuren", "titel", "titeluit", "groottes", "vraag". */
+void cs_sim_open(const char * what);
+#endif
 
 #endif
