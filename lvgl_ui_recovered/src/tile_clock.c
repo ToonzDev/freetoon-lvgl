@@ -1,4 +1,4 @@
-/* tile_clock.c - see tile_clock.h. Moved unchanged out of screen_home.c (#104, step 2). */
+/* tile_clock.c - see tile_clock.h. Moved out of screen_home.c (#104, step 2); the time scales with the tile. */
 #include "tile_clock.h"
 #include "layout.h"
 #include "display.h"
@@ -20,20 +20,33 @@ static int clk_inner_w = 0, clk_inner_h = 0;   /* room inside the tile card (0 =
  * avoids collisions in a hand-packed integer key, especially at New Year. */
 typedef struct {
     struct tm tm;
-    int w, h, language;
+    int w, h, language, thin;
 } clk_layout_key_t;
 static clk_layout_key_t clk_last_key;
 static int clk_key_valid = 0;
 static int clk_date_mode = 0;                  /* 0 none, 1 short ("wo 30 dec"), 2 long ("Woensdag 30 december") */
 
-/* Fonts for the time, big to small. The tile picks the biggest one that fits. */
-static const lv_font_t * const CLK_FONTS[] = {
+/* Fonts for the time, big to small; the tile picks the biggest one that fits. The same
+ * ladder as the room temperature of the thermostat tile (th_temp_ladder() in screen_home.c),
+ * so the clock and the temperature next to it match: all Bold, so every size has the same
+ * weight; Regular when "Dunne letters" is on (settings.dim_thin_font). */
+static const lv_font_t * const CLK_BOLD[] = {
     &lv_font_montserrat_116_bold, &lv_font_montserrat_96_custom, &lv_font_montserrat_76_bold,
-    &lv_font_montserrat_64_custom, &lv_font_montserrat_48, &lv_font_montserrat_36, &lv_font_montserrat_28,
-    &lv_font_montserrat_24, &lv_font_montserrat_22, &lv_font_montserrat_20, &lv_font_montserrat_18,
-    &lv_font_montserrat_16, &lv_font_montserrat_14, &lv_font_montserrat_12,
+    &lv_font_montserrat_64_bold, &lv_font_montserrat_56_bold, &lv_font_montserrat_48_bold,
+    &lv_font_montserrat_40_bold, &lv_font_montserrat_32_bold, &lv_font_montserrat_28_bold,
+    &lv_font_montserrat_24_bold,
 };
-#define CLK_NFONTS ((int)(sizeof(CLK_FONTS) / sizeof(CLK_FONTS[0])))
+static const lv_font_t * const CLK_THIN[] = {
+    &lv_font_montserrat_116_thin, &lv_font_montserrat_96_thin, &lv_font_montserrat_76_thin,
+    &lv_font_montserrat_64_custom, &lv_font_montserrat_48, &lv_font_montserrat_36,
+    &lv_font_montserrat_28, &lv_font_montserrat_24, &lv_font_montserrat_22,
+    &lv_font_montserrat_20, &lv_font_montserrat_18,
+};
+static const lv_font_t * const * clk_fonts(int * n) {
+    if (settings.dim_thin_font) { *n = (int)(sizeof CLK_THIN / sizeof CLK_THIN[0]); return CLK_THIN; }
+    *n = (int)(sizeof CLK_BOLD / sizeof CLK_BOLD[0]);
+    return CLK_BOLD;
+}
 
 static int clk_time_w(const lv_font_t * f) {
     /* Two fixed-width hour/minute labels and two column gaps. The colon's
@@ -56,11 +69,12 @@ static clk_layout_key_t clk_key_make(const struct tm * tm) {
     key.w = clk_inner_w;
     key.h = clk_inner_h;
     key.language = settings.language;
+    key.thin = settings.dim_thin_font;
     return key;
 }
 
 static int clk_key_equal(clk_layout_key_t a, clk_layout_key_t b) {
-    return a.w == b.w && a.h == b.h && a.language == b.language &&
+    return a.w == b.w && a.h == b.h && a.language == b.language && a.thin == b.thin &&
            a.tm.tm_year == b.tm.tm_year && a.tm.tm_yday == b.tm.tm_yday &&
            a.tm.tm_mon == b.tm.tm_mon && a.tm.tm_mday == b.tm.tm_mday &&
            a.tm.tm_wday == b.tm.tm_wday;
@@ -81,28 +95,30 @@ static void clock_card_style(lv_obj_t * tile_clock) {
     lv_obj_set_style_pad_row(tile_clock, (DISP_VER < 600 ? 2 : 4), 0);
 }
 
-/* Scale the time with the tile: the biggest font whose digits fit the width and the height. The date goes
- * under it only when it still fits there: written out ("Woensdag 30 december") if it can, else short
- * ("wo 30 dec"), else not at all. The time never shrinks to make room for the date. */
+/* Choose the time font and the date text for the tile. A line for the date under the time is
+ * kept free first, so a wide tile does not pick a time so tall that the date no longer fits.
+ * That line is only kept when the date fits the width (written out "Woensdag 30 december",
+ * else short "wo 30 dec"); if neither does, the time gets the whole height. Then the biggest
+ * font whose time fits the width and the height that is left. */
 static void clock_relayout(const struct tm * tm) {
     if (!lbl_t_clock_h || !lbl_t_date || clk_inner_w <= 0) return;
     const lv_font_t * df = SF(22);
     int gap = (DISP_VER < 600 ? 2 : 4);
-    int best = CLK_NFONTS - 1;
-    for (int i = 0; i < CLK_NFONTS; i++) {
-        if (clk_time_w(CLK_FONTS[i]) <= clk_inner_w && clk_time_h(CLK_FONTS[i]) <= clk_inner_h) { best = i; break; }
-    }
-    const lv_font_t * f = CLK_FONTS[best];
+    int dh = lv_font_get_line_height(df);
     char lg[48], sh[48];
     i18n_date_long(lg, sizeof(lg), tm);
     i18n_date_short(sh, sizeof(sh), tm);
-    int room = clk_inner_h - clk_time_h(f) - gap;      /* height left under the digits */
-    int dh = lv_font_get_line_height(df);
-    clk_date_mode = 0;
-    if (room >= dh) {
-        if (clk_txt_w(lg, df) <= clk_inner_w) clk_date_mode = 2;
-        else if (clk_txt_w(sh, df) <= clk_inner_w) clk_date_mode = 1;
+    int want = clk_txt_w(lg, df) <= clk_inner_w ? 2 : clk_txt_w(sh, df) <= clk_inner_w ? 1 : 0;
+    int time_h = want ? clk_inner_h - gap - dh : clk_inner_h;
+    int nf;
+    const lv_font_t * const * fonts = clk_fonts(&nf);
+    int best = nf - 1;
+    for (int i = 0; i < nf; i++) {
+        if (clk_time_w(fonts[i]) <= clk_inner_w && clk_time_h(fonts[i]) <= time_h) { best = i; break; }
     }
+    const lv_font_t * f = fonts[best];
+    /* even the smallest time may leave no line for the date on a very low tile */
+    clk_date_mode = (want && clk_inner_h - clk_time_h(f) - gap >= dh) ? want : 0;
     ui_obj_set_style_text_font(lbl_t_clock_h, f, 0);
     ui_obj_set_style_text_font(lbl_t_clock_colon, f, 0);
     ui_obj_set_style_text_font(lbl_t_clock_m, f, 0);
@@ -122,7 +138,6 @@ static void clock_relayout(const struct tm * tm) {
     if (clk_date_mode) ui_obj_clear_flag(lbl_t_date, LV_OBJ_FLAG_HIDDEN);
     else ui_obj_add_flag(lbl_t_date, LV_OBJ_FLAG_HIDDEN);
     ui_label_set_text(lbl_t_date, clk_date_mode == 2 ? lg : clk_date_mode == 1 ? sh : "");
-    lv_obj_update_layout(lbl_t_clock_h);
 }
 
 static void clock_fill(lv_obj_t * tile_clock) {
