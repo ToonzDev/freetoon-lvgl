@@ -3210,6 +3210,7 @@ static int sim_settingstest(const char * dir) {
  * Run it with TOONUI_DATA_DIR pointing at an empty directory: it saves layouts. */
 #include "layout_edit_ui.h"
 #include "tile_rot.h"
+#include "layout_content.h"
 #include <sys/wait.h>
 static int lt_n, lt_fail;
 static const char * lt_dir;                   /* when given: a picture of the main states goes here */
@@ -4308,6 +4309,113 @@ static void pt_content(const char * dir) {
     tile_ext_bind(48, TEXT_HY, "gd", "Garagedeur");
     pt_home();
 }
+/* Saved layouts with what their tiles show (layout_content.c). */
+static const char * pt_bound(int slot) { const char * b = tile_slots_binding_raw(slot); return b ? b : ""; }
+static void pt_file(const char * name, const char * txt) {
+    char p[300]; snprintf(p, sizeof p, "%s/toonui_layout_%s.cfg", getenv("TOONUI_DATA_DIR") ? getenv("TOONUI_DATA_DIR") : ".", name);
+    FILE * f = fopen(p, "w");
+    if (f) { fputs(txt, f); fclose(f); }
+}
+static int pt_file_has(const char * name, const char * txt) {
+    char p[300], b[16384]; snprintf(p, sizeof p, "%s/toonui_layout%s%s.cfg", getenv("TOONUI_DATA_DIR") ? getenv("TOONUI_DATA_DIR") : ".", name[0] ? "_" : "", name);
+    FILE * f = fopen(p, "r");
+    if (!f) return 0;
+    b[fread(b, 1, sizeof b - 1, f)] = 0;
+    fclose(f);
+    return strstr(b, txt) != NULL;
+}
+static int pt_same_l(const layout_t * L) { return L->count == g_layout.count && !memcmp(L->tiles, g_layout.tiles, (size_t)L->count * sizeof L->tiles[0]); }
+static void pt_saved(void) {
+    layout_t keep = g_layout;
+    char act[sizeof settings.active_layout]; snprintf(act, sizeof act, "%s", settings.active_layout);
+    lc_t * was = calloc(1, sizeof *was);
+    lc_from_slots(was, &keep);
+
+    /* the layout in use: two Integratie tiles on page 1, one on page 3, page 2 without tiles, Energie that rotates */
+    settings.active_layout[0] = 0;
+    g_layout.count = 0;
+    pt_add(LT_CLOCK, 0, 0, 0, 4, 2); pt_add(LT_THERMOSTAT, 0, 0, 2, 4, 3); pt_add(LT_ENERGY, 0, 0, 5, 4, 3);
+    pt_add(LT_SLOT, 0, 4, 0, 4, 3); pt_add(LT_SLOT, 0, 8, 0, 4, 3); pt_add(LT_SLOT, 2, 0, 0, 4, 3);
+    lc_t * none = calloc(1, sizeof *none);
+    lc_to_slots(none, &g_layout);
+    tile_slots_bind(TILE_SLOT_HOME_0, "local:clock");
+    tile_ext_bind(TILE_SLOT_HOME_0 + 1, TEXT_HY, "gd", "Garagedeur");
+    tile_ext_set_color_mode(TILE_SLOT_HOME_0 + 1, TILE_EXT_COL_ON_RED);
+    tile_slots_bind(TILE_SLOT_P3_0, "local:weathernow");
+    tile_slots_bind(TILE_SLOT_P1_0 + 2, "local:agenda");
+    tile_rot_set_member(TILE_SLOT_ENERGY, "-", 1); tile_rot_set_member(TILE_SLOT_ENERGY, "local:waste", 1);
+    tile_rot_set_secs(TILE_SLOT_ENERGY, 20); tile_rot_set_on(TILE_SLOT_ENERGY, 1);
+    lc_t * mine = calloc(1, sizeof *mine);
+    lc_from_slots(mine, &g_layout);
+    layout_t my_l = g_layout;
+
+    /* a file from before: nothing it does not know changes */
+    pt_file("oud", "pages=5\ntile=14,0,0,0,4,2,1,-1\ntile=1,0,0,2,4,3,1,-1\ntile=12,0,4,0,4,3,1,-1\n");
+    pt_check(lc_switch("oud") && !strcmp(settings.active_layout, "oud") && g_layout.count == 3, "to a layout from before");
+    pt_check(!strcmp(pt_bound(TILE_SLOT_HOME_0), "local:clock") && !strcmp(pt_bound(TILE_SLOT_P3_0), "local:weathernow"), "its places show what they showed");
+    pt_check(pt_file_has("", "content=1") && pt_file_has("", "c.rot.m1=local:waste") && !pt_file_has("oud", "content=1"), "the one that went is stored with its content");
+    tile_slots_bind(TILE_SLOT_HOME_0, "local:water");
+    tile_slots_bind(TILE_SLOT_P1_0 + 2, "");
+    tile_rot_clear(TILE_SLOT_ENERGY);
+
+    /* and back: everything as it was */
+    pt_check(lc_switch("") && !settings.active_layout[0], "back to the first");
+    pt_check(pt_same_l(&my_l) && lc_same_slots(mine, &g_layout), "its tiles and what they show are back");
+    pt_check(tile_slots_rotating(TILE_SLOT_ENERGY) && tile_rot_secs(TILE_SLOT_ENERGY) == 20, "Energie rotates again");
+    pt_check(tile_ext_color_mode(TILE_SLOT_HOME_0 + 1) == TILE_EXT_COL_ON_RED && !strcmp(pt_bound(TILE_SLOT_P1_0 + 2), "local:agenda"), "the colour, and a fixed place of page 2");
+    pt_check(!lc_switch(""), "the one in use: nothing to do");
+    settings_load();                                   /* all of it is in the settings file */
+    pt_check(!settings.active_layout[0] && lc_same_slots(mine, &g_layout), "also after a start");
+    for (int i = 0; i < 6; i++) lc_switch(i & 1 ? "" : "oud");
+    pt_check(lc_same_slots(mine, &g_layout), "six times to and fro: still the same");
+    pt_check(lc_switch("oud") && !strcmp(pt_bound(TILE_SLOT_HOME_0), "local:water") && !tile_slots_rotating(TILE_SLOT_ENERGY), "the other one has its own content now");
+    lc_switch("");
+
+    /* a file with bad lines, a tile of a newer version, and an app that is gone */
+    pt_file("raar", "pages=5\ncontent=1\nc.bind=local:water\ntile=14,0,0,0,4,2,1,-1\nc.bind=local:water\ntile=999,0,4,0,1,1,1,-1\nc.bind=local:water\n"
+            "tile=12,9,4,0,4,3,1,-1\nc.bind=local:water\ntile=12,0,4,0,4,3,1,-1\nc.bind=weg-app\ntile=12,0,8,0,4,3,1,-1\nc.bind=local:agenda\nc.onzin=1\nc.\nrommel\n"
+            "slot=99\nc.bind=local:water\nslot=3\nc.bind=local:agenda\n");
+    lc_switch("raar");
+    pt_check(g_layout.count == 3 && !pt_bound(TILE_SLOT_HOME_0)[0] && !strcmp(pt_bound(TILE_SLOT_HOME_0 + 1), "local:agenda"), "a bad file: each tile its own, the app that is gone is left out");
+    pt_check(!strcmp(pt_bound(TILE_SLOT_WATER), "local:agenda") && !pt_bound(TILE_SLOT_ENERGY)[0] && !pt_bound(TILE_SLOT_P3_0)[0], "slot= lines, and what has no tile is empty");
+    lc_switch("");
+
+    /* the editor: Bewerk and the X change nothing */
+    pt_home();
+    screen_layout_editor_show(); pump(5);
+    screen_layout_editor_sim_preset(0, "raar"); pump(5);
+    pt_check(screen_layout_editor_sim_count() == 3 && !screen_layout_editor_changed() && !lt_off(screen_layout_editor_sim_obj(3)), "Bewerk: the other layout, and Opslaan puts it on the screen");
+    pt_check(!settings.active_layout[0] && lc_same_slots(mine, &g_layout), "nothing has changed yet");
+    lt_tap_obj(screen_layout_editor_sim_obj(8)); pump(10);
+    pt_check(!screen_layout_editor_sim_obj(8) && !settings.active_layout[0] && pt_same_l(&my_l), "the X: closed, the old layout stays");
+    /* Bewerk and Opslaan */
+    screen_layout_editor_show(); pump(5);
+    screen_layout_editor_sim_preset(0, "raar"); pump(5);
+    pt_check(screen_layout_editor_restarts(), "that needs a restart");
+    screen_layout_editor_commit(); screen_layout_editor_close(); pump(5);
+    pt_check(!strcmp(settings.active_layout, "raar") && !strcmp(pt_bound(TILE_SLOT_HOME_0 + 1), "local:agenda") && g_layout.count == 3, "Opslaan: the other layout is in use");
+    /* Opslaan als nieuwe: a copy; the one in use stays until Opslaan */
+    screen_layout_editor_show(); pump(5);
+    screen_layout_editor_sim_preset(2, "kopie"); pump(5);
+    pt_check(pt_file_has("kopie", "c.bind=local:agenda") && !strcmp(settings.active_layout, "raar") && !lt_off(screen_layout_editor_sim_obj(3)), "Opslaan als nieuwe: the file is there, with the content");
+    screen_layout_editor_sim_preset(1, "raar"); pump(5);
+    pt_check(pt_file_has("raar", "tile="), "the layout in use cannot be removed");
+    screen_layout_editor_sim_preset(1, "oud"); pump(5);
+    pt_check(!pt_file_has("oud", "tile="), "another one can");
+    screen_layout_editor_commit(); screen_layout_editor_close(); pump(5);
+    pt_check(!strcmp(settings.active_layout, "kopie") && g_layout.count == 3, "then Opslaan: the copy is in use");
+    pt_check(!pt_file_has("kopie.cfg.new", ""), "no half file left");
+    lc_switch("");
+    pt_check(lc_same_slots(mine, &g_layout) && pt_same_l(&my_l), "and the first one is still as it was");
+
+    g_layout = keep;
+    lc_to_slots(was, &g_layout);
+    snprintf(settings.active_layout, sizeof settings.active_layout, "%s", act);
+    lc_store_active(); settings_save();
+    layout_delete_preset("raar"); layout_delete_preset("kopie");
+    lc_clear(was); free(was); lc_clear(mine); free(mine); free(none);
+    pt_home();
+}
 static int sim_pagestest(const char * dir) {
     ui_init();
     pump(40);
@@ -4421,6 +4529,7 @@ static int sim_pagestest(const char * dir) {
     screen_home_force_page(4); pump(20); pt_dump(dir, "slots_5");
     screen_home_force_page(0); pump(5);
     pt_content(dir);
+    pt_saved();
 
     /* 4. the editor */
     screen_layout_editor_show(); pump(30); pt_dump(dir, "editor");

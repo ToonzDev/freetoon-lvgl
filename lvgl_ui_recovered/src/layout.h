@@ -1,5 +1,6 @@
 #ifndef TOON_LAYOUT_H
 #define TOON_LAYOUT_H
+#include <stdio.h>
 
 /* Customizable home-screen tile layout.
  *
@@ -9,7 +10,8 @@
  *
  * Persisted to /mnt/data/toonui_layout.cfg, one tile per line:
  *   tile=<type>,<page>,<col>,<row>,<w>,<h>,<visible>,<slot>
- * after a first line pages=<n> (files without it are from before the five pages).
+ * after a first line pages=<n> (files without it are from before the five pages),
+ * and lines with what the tiles show (layout_content.h).
  * A missing/empty file seeds the built-in default arrangement, so behaviour is
  * unchanged until the user edits the layout in the "Indeling" editor. */
 
@@ -130,7 +132,13 @@ void layout_migrate_legacy(int calendar_on, int have_pins);
 /* Named presets — files at <data>/toonui_layout_<name>.cfg. An empty name maps
  * to the default toonui_layout.cfg. */
 void layout_load_named(const char * name);
-void layout_save_named(const char * name);
+void layout_save_named(const char * name);                       /* without what the tiles show: see layout_content.h */
+/* The same for any layout, with the lines of others in the file. other(ud, i, line): a line that is not a tile, after
+ * the i-th tile line (-1: before the first, or after a bad one); from[j] (may be NULL, LAYOUT_MAX_TILES long) = which
+ * tile line became tile j (-1: added here). 0 = no usable file, *L is the default layout.
+ * after(f, i, ud): called after tile i is written, with -1 before the first and -2 after the last. 1 = written. */
+int  layout_read(const char * name, layout_t * L, int * from, void (*other)(void * ud, int tile, const char * line), void * ud);
+int  layout_write(const char * name, const layout_t * L, void (*after)(FILE * f, int tile, void * ud), void * ud);
 int  layout_list_presets(char out[][LAYOUT_NAME_MAX], int max);  /* -> count */
 void layout_delete_preset(const char * name);
 

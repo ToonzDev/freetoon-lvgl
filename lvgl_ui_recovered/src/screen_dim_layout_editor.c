@@ -354,7 +354,7 @@ static void on_hide_sel(lv_event_t * e) {
 static void on_content(void * ud) {
     (void)ud;
     if (sel >= 0 && sel < DB_COUNT && rects[sel]) rect_name(sel);
-    le_save_style(save_btn, any_changed());
+    le_save_style(save_btn, screen_layout_editor_can_save());
 }
 static void panel_update(void) {
     if (!panel) return;
@@ -394,7 +394,7 @@ static void update_sel_label(void) {
     ctl_rebuild();                               /* first: it works out where the block can go */
     le_set_subtitle(&pg, le_hint(have, le_mode, have && le_mode == LE_MODE_MOVE && mv_ns + mv_nj == 0));
     le_mode_style(mode_btn, have);
-    le_save_style(save_btn, any_changed());
+    le_save_style(save_btn, screen_layout_editor_can_save());
     le_icon_style(del_btn, have, UI_BAD);
     le_tabs_style(tab_btn, LE_TABS - 1);
     if (fx) lv_obj_invalidate(fx);
@@ -617,7 +617,7 @@ static void restart_now(void) { ui_request_restart(); }
 static void on_reset_do(lv_event_t * e) {
     (void)e;
     /* one editing session: the home pages' unsaved edits go along, they are not lost in the restart */
-    screen_layout_editor_commit();
+    if (screen_layout_editor_changed()) screen_layout_editor_commit();
     dim_layout_reset_default();
     dim_layout_save();
     fprintf(stderr, "[dim-layout] reset to the default layout — restarting UI\n");

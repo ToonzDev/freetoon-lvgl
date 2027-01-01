@@ -64,6 +64,11 @@ int tc_same(const tc_t * c, int slot) {
     return same;
 }
 
+int tc_equal(const tc_t * a, const tc_t * b) {
+    return !strcmp(a->bind, b->bind) && !strcmp(a->ext, b->ext) && a->color == b->color && !a->only_on == !b->only_on &&
+           !strcmp(a->rot ? a->rot : "", b->rot ? b->rot : "");
+}
+
 int tc_apply(const tc_t * c, int slot) {
     if (tc_same(c, slot)) return 0;
     tile_ext_raw_set(slot, c->ext, c->color);

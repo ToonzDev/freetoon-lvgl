@@ -105,11 +105,12 @@ void layout_migrate_legacy(int calendar_on, int have_pins) {
     }
 }
 
-void layout_reset_default(void) {
-    g_layout.count = (int)(sizeof DEFAULTS / sizeof DEFAULTS[0]);
-    if (g_layout.count > LAYOUT_MAX_TILES) g_layout.count = LAYOUT_MAX_TILES;
-    memcpy(g_layout.tiles, DEFAULTS, g_layout.count * sizeof(layout_tile_t));
+static void set_default(layout_t * L) {
+    L->count = (int)(sizeof DEFAULTS / sizeof DEFAULTS[0]);
+    if (L->count > LAYOUT_MAX_TILES) L->count = LAYOUT_MAX_TILES;
+    memcpy(L->tiles, DEFAULTS, L->count * sizeof(layout_tile_t));
 }
+void layout_reset_default(void) { set_default(&g_layout); }
 
 /* Files from before the five pages have no "pages=" line. Pages 2 and 3 showed only these kinds then, and each
  * kind stood on one page: other lines in such a file were never on the screen, so they do not come up now. */
@@ -118,32 +119,38 @@ static int was_on_page(int type, int page) {
            (type == LT_SLOT || type == LT_RAINFALL || type == LT_ENERGYFLOW || type == LT_CAMERA || (type >= LT_CAMERA2 && type <= LT_CAMERA4)));
 }
 
-void layout_load_named(const char * name) {
+int layout_read(const char * name, layout_t * L, int * from, void (*other)(void * ud, int tile, const char * line), void * ud) {
+    int own_from[LAYOUT_MAX_TILES], last = -1, old = 1;
+    if (!from) from = own_from;
+    for (int i = 0; i < LAYOUT_MAX_TILES; i++) from[i] = -1;
     char path[256];
     FILE * f = fopen(layout_path(name, path, sizeof path), "r");
-    if (!f) { layout_reset_default(); return; }
-    g_layout.count = 0;
-    char line[160];
-    int old = 1;
-    while (fgets(line, sizeof line, f) && g_layout.count < LAYOUT_MAX_TILES) {
-        if (strncmp(line, "pages=", 6) == 0) old = 0;
-        if (strncmp(line, "tile=", 5) != 0) continue;
+    if (!f) { set_default(L); return 0; }
+    L->count = 0;
+    char line[512];
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (strncmp(line, "pages=", 6) == 0) { old = 0; continue; }
+        if (strncmp(line, "tile=", 5) != 0) { if (other) other(ud, last, line); continue; }
         layout_tile_t t = { .slot = -1 };
         int got = sscanf(line + 5, "%d,%d,%d,%d,%d,%d,%d,%d",
                          &t.type, &t.page, &t.col, &t.row, &t.w, &t.h, &t.visible, &t.slot);
-        if (got >= 7 && t.type > LT_NONE && t.type < LT_COUNT)
-            g_layout.tiles[g_layout.count++] = t;
+        last = -1;
+        if (got >= 7 && t.type > LT_NONE && t.type < LT_COUNT && L->count < LAYOUT_MAX_TILES) {
+            last = from[L->count] = L->count;
+            L->tiles[L->count++] = t;
+        }
     }
     fclose(f);
-    if (g_layout.count == 0) layout_reset_default();   /* empty/garbled → defaults */
+    if (L->count == 0) { set_default(L); return 0; }   /* empty/garbled: the default */
 
     /* Drop tiles on a page that does not exist, and a second VISIBLE tile of the same type on
      * the same page (slots excepted): a type is one object on the home screen, which moves to
      * the page on show. */
     {
         int w = 0;
-        for (int i = 0; i < g_layout.count; i++) {
-            const layout_tile_t * t = &g_layout.tiles[i];
+        for (int i = 0; i < L->count; i++) {
+            const layout_tile_t * t = &L->tiles[i];
             if (t->page < 0 || t->page >= LAYOUT_PAGES || (old && !was_on_page(t->type, t->page))) {
                 fprintf(stderr, "[layout] dropped '%s' on page %d: not on that page\n",
                         layout_type_name(t->type), t->page + 1);
@@ -152,23 +159,24 @@ void layout_load_named(const char * name) {
             int dup = 0;
             if (t->type != LT_SLOT && t->visible)
                 for (int k = 0; k < w && !dup; k++)
-                    dup = g_layout.tiles[k].type == t->type && g_layout.tiles[k].visible && (old || g_layout.tiles[k].page == t->page);
+                    dup = L->tiles[k].type == t->type && L->tiles[k].visible && (old || L->tiles[k].page == t->page);
             if (dup) {
                 fprintf(stderr, "[layout] dropped second '%s' on page %d: once per page\n",
                         layout_type_name(t->type), t->page + 1);
                 continue;
             }
-            g_layout.tiles[w++] = g_layout.tiles[i];
+            from[w] = from[i];
+            L->tiles[w++] = L->tiles[i];
         }
-        g_layout.count = w;
+        L->count = w;
     }
 
     /* Migrate older saved layouts where the forecast tile was 1 row tall: its
      * weather icons can't be SW-zoomed, so a 1-row "Weer" tile overlaps its own
      * time/temp/wind (very visible on Toon 1). Heal to the 2-row minimum, pulling
      * the row up if growing it would run off the bottom of the grid. */
-    for (int i = 0; i < g_layout.count; i++) {
-        layout_tile_t * t = &g_layout.tiles[i];
+    for (int i = 0; i < L->count; i++) {
+        layout_tile_t * t = &L->tiles[i];
         if (t->type == LT_FORECAST && t->h < 2) {
             t->h = 2;
             if (t->row + t->h > LAYOUT_ROWS) t->row = LAYOUT_ROWS - t->h;
@@ -186,12 +194,12 @@ void layout_load_named(const char * name) {
      * and fill the newly freed space (4,0, 3x5) with the calendar tile. */
     int has_clock = 0;
     int thermo_idx = -1;
-    for (int i = 0; i < g_layout.count; i++) {
-        if (g_layout.tiles[i].type == LT_CLOCK) has_clock = 1;
-        if (g_layout.tiles[i].type == LT_THERMOSTAT && g_layout.tiles[i].page == 0) thermo_idx = i;
+    for (int i = 0; i < L->count; i++) {
+        if (L->tiles[i].type == LT_CLOCK) has_clock = 1;
+        if (L->tiles[i].type == LT_THERMOSTAT && L->tiles[i].page == 0) thermo_idx = i;
     }
-    if (!has_clock && thermo_idx >= 0 && g_layout.count < LAYOUT_MAX_TILES) {
-        layout_tile_t * th = &g_layout.tiles[thermo_idx];
+    if (!has_clock && thermo_idx >= 0 && L->count < LAYOUT_MAX_TILES) {
+        layout_tile_t * th = &L->tiles[thermo_idx];
         if (th->col == 0 && th->row == 0 && th->w >= 5 && th->h >= 4) {
             th->row = 2;
             th->w = 4;
@@ -206,23 +214,45 @@ void layout_load_named(const char * name) {
                 .visible = 1,
                 .slot = -1
             };
-            g_layout.tiles[g_layout.count++] = clk;
+            from[L->count] = -1;
+            L->tiles[L->count++] = clk;
         }
     }
+    return 1;
 }
 
-void layout_save_named(const char * name) {
-    char path[256];
-    FILE * f = fopen(layout_path(name, path, sizeof path), "w");
-    if (!f) return;
-    fprintf(f, "pages=%d\n", LAYOUT_PAGES);            /* first: see layout_load_named() */
-    for (int i = 0; i < g_layout.count; i++) {
-        const layout_tile_t * t = &g_layout.tiles[i];
+void layout_load_named(const char * name) { layout_read(name, &g_layout, NULL, NULL, NULL); }
+
+/* A file is written beside the old one and then takes its name: a power cut halfway leaves the old one. */
+static FILE * file_begin(const char * path, char * tmp, size_t n) {
+    snprintf(tmp, n, "%s.new", path);
+    return fopen(tmp, "w");
+}
+static int file_end(FILE * f, const char * tmp, const char * path) {
+    int ok = fflush(f) == 0 && !ferror(f) && fsync(fileno(f)) == 0;
+    if (fclose(f) != 0) ok = 0;
+    if (ok && rename(tmp, path) == 0) return 1;
+    remove(tmp);
+    fprintf(stderr, "[layout] %s not written\n", path);
+    return 0;
+}
+
+int layout_write(const char * name, const layout_t * L, void (*after)(FILE * f, int tile, void * ud), void * ud) {
+    char path[256], tmp[264];
+    FILE * f = file_begin(layout_path(name, path, sizeof path), tmp, sizeof tmp);
+    if (!f) return 0;
+    fprintf(f, "pages=%d\n", LAYOUT_PAGES);            /* first: see layout_read() */
+    if (after) after(f, -1, ud);
+    for (int i = 0; i < L->count; i++) {
+        const layout_tile_t * t = &L->tiles[i];
         fprintf(f, "tile=%d,%d,%d,%d,%d,%d,%d,%d\n",
                 t->type, t->page, t->col, t->row, t->w, t->h, t->visible, t->slot);
+        if (after) after(f, i, ud);
     }
-    fclose(f);
+    if (after) after(f, -2, ud);
+    return file_end(f, tmp, path);
 }
+void layout_save_named(const char * name) { layout_write(name, &g_layout, NULL, NULL); }
 
 int layout_list_presets(char out[][LAYOUT_NAME_MAX], int max) {
     DIR * d = opendir(layout_dir());
@@ -588,14 +618,14 @@ void dim_layout_load(void) {
 }
 
 void dim_layout_save(void) {
-    char path[256];
-    FILE * f = fopen(dim_layout_file(path, sizeof path), "w");
+    char path[256], tmp[264];
+    FILE * f = file_begin(dim_layout_file(path, sizeof path), tmp, sizeof tmp);
     if (!f) return;
     for (int id = 0; id < DB_COUNT; id++) {
         const dim_block_t * b = &g_dim_blocks[id];
         fprintf(f, "dim=%d,%d,%d,%d,%d,%d\n", id, b->col, b->row, b->w, b->h, b->visible);
     }
-    fclose(f);
+    file_end(f, tmp, path);
 }
 
 const char * dim_block_name(int id) {

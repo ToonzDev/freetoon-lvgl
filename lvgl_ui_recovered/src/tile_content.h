@@ -32,6 +32,7 @@ void tc_move(tc_t * to, tc_t * from);      /* `from` is empty afterwards */
 void tc_copy(tc_t * to, const tc_t * from);
 void tc_load(tc_t * c, int slot);
 int  tc_same(const tc_t * c, int slot);    /* the slot shows exactly this */
+int  tc_equal(const tc_t * a, const tc_t * b);
 /* Write to a slot, without saving the settings. Returns which devices have to be asked for their value (TC_ASK_*). */
 enum { TC_ASK_HA = 1, TC_ASK_DZ = 2 };
 int  tc_apply(const tc_t * c, int slot);

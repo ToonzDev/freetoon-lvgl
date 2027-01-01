@@ -1384,7 +1384,13 @@
   - Fixed: since step (b) the dim editor lit the button "4" instead of "Dimscherm".
   - Code: `tile_content.c` (what one tile shows, as a working copy, and the panel), `layout_edit_ui.c` (shared by both editors). Tests: `pages-test`, `layouttest`, `hue-tile-test`.
 - **Found on the way**: the web version leaves out Integratie tiles of page 1 that were placed in the editor (pwa_server.c uses the slot number in the layout file, which the editor does not fill; `layout_tile_slot()` knows it), and its page has no name for a tile with a device ("local:ext").
-- **Status**: (a), (b) and (c) done (2027-01-01), for 1.0.55; (d) is next.
+- **Built, step (d)** (2027-01-01), another way than planned: the settings stay the place of what the tiles of the layout in use show, and a layout file has a copy. The copy is made when a layout is saved and when another one takes its place; the one that comes back puts its copy into the settings (`layout_content.c`, `lc_switch()`). So nothing is converted at the update, no backup is needed and nobody's screen changes; an older FreeToon skips the new lines. A file from before has no content: switching to it leaves the places as they are (as until now), and from then on it has its own.
+  - In the file: `content=1`, and after an Integratie tile its `c.bind`, `c.ext`, `c.name`, `c.color` and `c.rot.*` lines; `slot=0..3` for Energie, Familie, Ventilatie and Water, `slot=4..7` for the fixed places of a page 2 without tiles. An app that was removed meanwhile is left out.
+  - Not in it: the dim screen (one for all layouts), the room of the Hue tile, and the lists of Lampen en scenes and HA-favorieten (one list each).
+  - "Bewerk" and "Opslaan als nieuwe" no longer change which layout is in use before Opslaan (Bewerk and then the X did, at the next start). The layout in use cannot be removed.
+  - Layout files are written beside the old one first: a power cut while saving no longer leaves an empty file.
+  - Test: `pages-test` (`pt_saved()`).
+- **Status**: (a) to (d) done (2027-01-01), for 1.0.55; (e) is next: a quick way to switch, and without a restart if that can be done (`lc_switch()` is there; the home screen has to be built again).
 
 ### 156. A smaller notice for a new version
 - **Request** (forum, 2026-12-29): the green update bar covers the top of the tile under it (the waste calendar) and the people at home do not dare to touch it; a red number on the gear would do.

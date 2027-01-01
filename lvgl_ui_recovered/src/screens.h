@@ -123,6 +123,7 @@ void screen_dim_layout_editor_show(void);
 void screen_dim_layout_editor_show_slot(int slot);      /* in Inhoud, with the Integratie block of this slot selected */
 int  screen_layout_editor_restarts(void);               /* saving needs a restart of the app: more than the content of tiles changed */
 int  screen_dim_layout_editor_restarts(void);
+int  screen_layout_editor_can_save(void);               /* Opslaan has something to do */
 /* Opslaan of either editor: saves both, closes, and restarts the app only when that is needed. */
 void screen_layout_editor_save_all(lv_obj_t * modal);
 void screen_layout_editor_close_unchanged(void);        /* the screen dims or goes back to home: an editor without changes closes */
@@ -131,6 +132,7 @@ void screen_layout_editor_close_unchanged(void);        /* the screen dims or go
 int  screen_layout_editor_sim_geo(int * x0, int * y0, int * cw, int * ch);
 lv_obj_t * screen_layout_editor_sim_obj(int which);
 void screen_layout_editor_sim_copy(void);
+void screen_layout_editor_sim_preset(int what, const char * name);   /* "Opgeslagen indelingen": 0 Bewerk, 1 Verwijderen, 2 Opslaan als nieuwe */
 lv_obj_t * screen_layout_editor_sim_popup_btn(int i);
 void screen_layout_editor_sim_add(void);           /* sim: open the "+ Tegel" list */
 void screen_layout_editor_sim_pick(int type);      /* sim: pick a type in it */
