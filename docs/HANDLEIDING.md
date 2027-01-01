@@ -182,7 +182,7 @@ Wil je niet zelf puzzelen, begin dan met een voorbeeld. Kies onderaan een pagina
 
 | Type | Wat het toont |
 |---|---|
-| Klok / Datum | Klok en datum |
+| Klok / Datum | De tijd, met de datum eronder. Hoe groter de tegel, hoe groter de tijd. De datum staat voluit (Woensdag 30 december) als dat past, anders kort (wo 30 dec). Met **Dunne letters** aan is de tijd dun, net als de temperatuur. |
 | Thermostaat | Temperatuur, programma-knoppen, + en − |
 | Thermostaat (rond) | Dezelfde draaiknop als op het thermostaatscherm: groot de ingestelde temperatuur, eronder hoe warm het in huis is. Verslepen doe je met het witte bolletje. Maak de tegel breder of hoger, dan komen Comfort / Thuis / Slapen / Weg ernaast of eronder; op een brede tegel ook met hun temperatuur. Tik in het midden voor het thermostaatscherm. Loopt er een **vakantie**, dan komt er een oranje balk over de standen met "Weg" en de temperatuur van Weg, wanneer je terug bent, en **Stoppen...**. De **-** en **+** zijn dan gedimd en doen niets. Een tik ergens op de tegel, ook op **Stoppen...**, opent het thermostaatscherm: daar stop je de vakantie. Loopt er een **boost**, dan staat er onder het getal een oranje "Boost 40 min" en is de stand waarop hij loopt oranje met een bliksem. Tik je op **-** of **+** of kies je een stand, dan stopt de boost en blijft de nieuwe temperatuur staan tot je weer iets verandert. |
 | Weer | Verwachting per 3 uur of per dag |
