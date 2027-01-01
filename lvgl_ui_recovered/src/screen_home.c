@@ -613,6 +613,7 @@ static void on_tile_sp_down(lv_event_t * e) { (void)e; pin_gate(sp_down_apply, N
 /* Direct preset tap on one of the four preset buttons. */
 static void preset_apply(void * ctx) {
     int s = (int)(intptr_t)ctx;
+    thermo_boost_forget();                 /* a stand of your own: the boost is over, as on the round tile */
     int ps = toon_state.program_state;
     int on_program = (ps == 1 || ps == 2 || ps == 3 || ps == 8) || (boxtalk_temp_override_origin() >= 0);
     if (!on_program || ps == 0) {

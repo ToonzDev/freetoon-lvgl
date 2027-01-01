@@ -38,6 +38,11 @@ int thermo_boost_active(void) {
     return settings.boost_until > 0 && time(NULL) < (time_t)settings.boost_until;
 }
 
+int thermo_boost_holds(void) {
+    int d = centi_now() - settings.boost_target_centi;
+    return thermo_boost_active() && d > -6 && d < 6;
+}
+
 int thermo_boost_start(void) {
     if (thermo_boost_active() || thermo_holiday_active() || thermo_dayas_running()) return -1;
     int cur = centi_now();

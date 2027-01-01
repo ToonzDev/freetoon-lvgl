@@ -5899,6 +5899,13 @@ static int sim_formstest(const char * dir) {
         pump(10);
         { FILE * c = fopen(lf, "r"); char b[8] = ""; if (c) { if (!fgets(b, sizeof b, c)) b[0] = 0; fclose(c); } fo_check(b[0] == 0, "logs: yes empties the log file", "logs"); }
         fo_check(lv_label_get_text(settings_info_sim_obj(20))[0] == '(', "logs: the tab says the log is empty", "logs");
+        {   /* back in Info: its clock goes on (the window on top took the timer with it) */
+            extern void modal_close(lv_event_t * e);
+            modal_close(NULL); pump(20);
+            char was[32]; snprintf(was, sizeof was, "%s", settings_info_sim_obj(8) ? lv_label_get_text(settings_info_sim_obj(8)) : "");
+            usleep(1100 * 1000); pump(90);
+            fo_check(was[0] && settings_info_sim_obj(8) && strcmp(was, lv_label_get_text(settings_info_sim_obj(8))) != 0, "info: the clock goes on after Logs closed", "info");
+        }
         remove(lf); remove(ls);
         unsetenv("TOONUI_LOG_FREETOON"); unsetenv("TOONUI_LOG_START"); unsetenv("TOONUI_LOG_SYSTEM");
 
@@ -5948,6 +5955,15 @@ static int sim_formstest(const char * dir) {
             }
             if (x) lv_obj_get_coords(x, &xa);
             fo_check(x && !_lv_area_is_on(&sa, &xa), "developer: the strip leaves the X of the window free", "dev");
+        }
+        {   /* the loop measurement (kill -USR2) with FPS on: the two frame callbacks must not call each other without end */
+            lv_disp_drv_t * dr = lv_disp_get_default()->driver;
+            loopstat_request(1);
+            int done = loopstat_pass_start(dr);
+            devoverlay_sim_tick();
+            lv_obj_invalidate(lv_scr_act()); lv_refr_now(NULL);
+            for (int i = 0; i < 300 && !done; i++) { lv_timer_handler(); loopstat_after_handler(); lv_tick_inc(5); usleep(5000); done = loopstat_pass_start(dr); }
+            fo_check(done && !loopstat_active(), "developer: a loop measurement with FPS on ends", "dev");
         }
         settings_info_sim_toggle(2);                  /* FPS off again */
         pump(10);
@@ -8523,6 +8539,9 @@ static int sim_dagtest(void) {
         dg_tap(6, i, "a pencil"); dg_check(DG_POPUP, "the pencil opens its popup");
         dg_tap(7, 0, "Behoud"); pump(20); dg_check(!DG_POPUP, "Behoud closes it");
     }
+    settings.boost_until = (int)(time(NULL) + 1800); settings.boost_target_centi = 2150;
+    lv_event_send(lv_obj_get_parent(screen_thermostat_sim_obj(6, 0)), LV_EVENT_CLICKED, NULL); pump(20);
+    dg_check(settings.boost_until == 0, "a stand on the thermostat screen ends a boost");
     dg_open(); dg_tap(5, 0, "the X"); pump(60);
     dg_check(lv_scr_act() != th, "the X closes the page with the popup open");
     fprintf(stderr, "[dagtest] %d checks, %d failed\n", dg_n, dg_fail);
@@ -8799,6 +8818,16 @@ static void dt_run(const char * size, int stands, const char * dir) {
         dt_tap(td_tile_sim_obj(1, 0)); dt_check(dt_opened(home) && toon_state.active_state == a, "a holiday: a stand opens the screen");
         thermo_holiday_stop(); pump(80);
         dt_reset(); dt_tap(td_tile_sim_obj(1, 0)); pump(60); dt_check(lv_scr_act() == home && toon_state.active_state == 0, "after the holiday the stands work again");
+
+        /* a boost: shown while its temperature is the one that is set; a stand ends it */
+        extern int thermo_boost_start(void), thermo_boost_active(void), thermo_boost_holds(void);
+        dt_reset(); settings.boost_until = 0;
+        dt_check(thermo_boost_start() == 0 && thermo_boost_holds() && dt_sp(205), "a boost starts and holds"); pump(80);
+        if (!strcmp(size, "6,4")) dt_check(kt_find(home, "Boost ") != NULL, "the tile names the boost");   /* a small ring has no words */ dt_shot(dir, "boost");
+        thermostat_set_program(2); pump(80);                       /* the program's next switch, or the app */
+        dt_check(thermo_boost_active() && !thermo_boost_holds(), "another temperature: the boost no longer holds");
+        dt_check(kt_find(home, "Boost ") == NULL, "and the tile does not name it"); dt_shot(dir, "boost_voorbij");
+        dt_tap(td_tile_sim_obj(1, 0)); pump(60); dt_check(!settings.boost_until && toon_state.active_state == 0, "a stand ends the boost");
     }
 
     /* the home screen is made again (theme, layout) with a finger on the knob */

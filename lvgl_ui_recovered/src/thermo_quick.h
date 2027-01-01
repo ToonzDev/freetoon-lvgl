@@ -8,6 +8,9 @@ int  thermo_boost_start(void);
 void thermo_boost_stop(void);
 /* The boost ends without going back: +/- (or a stand) took over, so the new temperature stays until the next change. */
 void thermo_boost_forget(void);
+/* The boost runs and the setpoint is still its own: not after another stand, the program's next switch or the app changed it
+ * (the clock then goes on until the hour is over, and nothing is put back). For what the tiles show. */
+int  thermo_boost_holds(void);
 int  thermo_boost_minutes(void);      /* minutes left (rounded up), 0 when none */
 int  thermo_holiday_active(void);
 int  thermo_holiday_start(time_t until);

@@ -587,7 +587,7 @@ static void tile_state(ring_t * r, boiler_t * b) {
         if (!lock || r->d < 112 || (r->flags & THERMO_RING_BESIDE)) return;
         b->f = b->t = b->x = b->fpc = b->tpc = 0;
     }
-    if (!lock && thermo_boost_active()) {                /* Boost +1: the time left, in the colour of the boost */
+    if (!lock && thermo_boost_holds()) {                /* Boost +1: the time left, in the colour of the boost */
         static char bt[24];
         snprintf(bt, sizeof bt, tr("Boost %d min", "Boost %d min"), thermo_boost_minutes());
         b->txt = bt; b->scol = THERMO_BOOST; b->sub[0] = 0;

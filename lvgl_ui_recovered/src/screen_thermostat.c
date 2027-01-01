@@ -71,6 +71,7 @@ static void on_open_vacation(lv_event_t * e) { (void)e; ui_push_owned(screen_vac
 static void program_tap_apply(void * ctx) {
     int s = (int)(intptr_t)ctx;
     thermo_ring_drop_hold();
+    if (s != -1) thermo_boost_forget();    /* a stand or Programma: the boost is over. Handmatig keeps the temperature, so the boost goes on */
     if      (s == -2) thermostat_resume_schedule();
     else if (s == -1) {
         /* Programma -> Handmatig: a stand that runs (its own temperature, no +/- on top) stays selected and is held */

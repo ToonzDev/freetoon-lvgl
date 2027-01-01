@@ -1,6 +1,7 @@
 /* devoverlay.c -- see devoverlay.h. */
 #include "devoverlay.h"
 #include "sysinfo.h"
+#include "loopstat.h"
 #include "settings.h"
 #include "display.h"
 #include "theme.h"
@@ -62,6 +63,9 @@ static void on_monitor(lv_disp_drv_t * d, uint32_t t, uint32_t px) {
 
 /* Count the drawn frames: LVGL draws only when something changed, so a still screen counts 0. */
 static void fps_hook(int on) {
+    /* loopstat.c wraps the callback while it measures and calls ours from there: hooking in again would make the two call
+     * each other without end. It puts ours back when it is done, and the next tick hooks in when it did not. */
+    if (on && loopstat_active()) return;
     lv_disp_t * d = lv_disp_get_default();
     if (!d) return;
     s_drv = d->driver;

@@ -141,6 +141,8 @@ SI_STATIC info_w_t W_info;
 static wifi_link_t s_link;
 static int s_link_known = 0;
 static int s_wifi_ask = 0;
+static lv_obj_t * s_info_win = NULL;
+static lv_timer_t * s_info_tick = NULL;      /* our own, not modal_timer: closing Logs or Ontwikkelaar on top of Info would stop that one */
 
 static void set_value(lv_obj_t * v, const char * t) {
     if (v && strcmp(lv_label_get_text(v), t)) lv_label_set_text(v, t);
@@ -226,8 +228,12 @@ static void info_tick(void) {
     info_refresh();
 }
 
+static void on_info_tick(lv_timer_t * t) { (void)t; info_tick(); }
+
 static void on_info_delete(lv_event_t * e) {
-    (void)e;
+    if (lv_event_get_target(e) != s_info_win) return;      /* an older window that goes after a new one came */
+    s_info_win = NULL;
+    if (s_info_tick) { lv_timer_del(s_info_tick); s_info_tick = NULL; }
     memset(&W_info, 0, sizeof W_info);
 }
 
@@ -296,6 +302,7 @@ void open_info_modal(lv_event_t * e) {
     lv_obj_t * p = modal_open(tr("Info", "Info"), 480);
     const int W = modal_form_w();
     memset(&W_info, 0, sizeof W_info);
+    s_info_win = p;
     lv_obj_add_event_cb(p, on_info_delete, LV_EVENT_DELETE, NULL);
 
     int retoon = platform_is_retoon();
@@ -374,7 +381,7 @@ void open_info_modal(lv_event_t * e) {
     W_info.tile_upd_badge = ui_count_badge(t);
     lv_obj_align(W_info.tile_upd_badge, LV_ALIGN_TOP_RIGHT, 0, 0);
     par = ui_form_custom(&f, 1, th, &x, &w);
-    info_tile(par, x, f.y, w, th, "Logs", tr("bekijken en delen", "view and share"), open_logs, NULL);
+    info_tile(par, x, f.y, w, th, "Logs", tr("bekijken", "view"), open_logs, NULL);
     par = ui_form_custom(&f, 1, th, &x, &w);
     info_tile(par, x, f.y, w, th, tr("Ontwikkelaar", "Developer"), tr("CPU, geheugen op scherm", "CPU, memory on screen"), open_dev, NULL);
     ui_form_end(&f);
@@ -382,8 +389,7 @@ void open_info_modal(lv_event_t * e) {
     s_wifi_ask = 1;
     s_link_known = 0;
     update_modal_check_now();          /* the check when this window opens: the line and the tile are up to date at once */
-    modal_tick_fn = info_tick;
-    modal_timer = lv_timer_create(modal_timer_cb, 1000, NULL);
+    if (!s_info_tick) s_info_tick = lv_timer_create(on_info_tick, 1000, NULL);
     info_tick();
 }
 
@@ -563,7 +569,7 @@ static void open_logs(lv_event_t * e) {
     /* the buttons under the log: the safe ones at the left, the one that deletes at the right */
     ui_form_t f = ui_form_begin(p, 4, btn_y, W);
     ui_form_btn_t bt[4] = {
-        { tr("Verwijder logstanden...", "Delete log..."), 270, on_logs_clear, NULL, UI_BAD_BG },
+        { tr("Verwijder log...", "Delete log..."), 190, on_logs_clear, NULL, UI_BAD_BG },
         { tr("Ververs", "Refresh"), 120, on_logs_refresh, NULL, UI_FORM_BTN_SEC },
         { tr("Alleen fouten", "Errors only"), 160, on_logs_errors, NULL, UI_FORM_BTN_SEC },
         { tr("Naar einde", "To the end"), 140, on_logs_end, NULL, UI_FORM_BTN_SEC },

@@ -117,7 +117,7 @@ static long mono_s(void) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (long)ts.tv_sec;
 }
-static lv_coord_t s_w_status, s_w_notes, s_w_apps;   /* label widths: texts are cut to them by fit_text() */
+static lv_coord_t s_w_status, s_w_apps;   /* label widths: texts are cut to them by fit_text() */
 static int  s_busy = 0;                       /* an install or an app update is going on (set by refresh) */
 static int  s_restart_ticks = 0;
 static int  s_restart_asked = 0;

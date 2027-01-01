@@ -210,7 +210,7 @@ void td_tile_build(lv_obj_t * tile, lv_obj_t * title, lv_event_cb_t on_open, int
 
 static void update_stands(void) {
     int on = thermo_schedule_on(), lock = stands_locked(), org = boxtalk_temp_override_origin();
-    int hol = thermo_holiday_active(), run = thermo_boost_active() && !lock;
+    int hol = thermo_holiday_active(), run = thermo_boost_holds() && !lock;
     int hi = (toon_state.active_state >= 0 && toon_state.active_state <= 3) ? toon_state.active_state : org;
     for (int i = 0; i < 4; i++) {
         /* a holiday: the bar over the stands (and the boost button) takes their place */
