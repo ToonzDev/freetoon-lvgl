@@ -31,8 +31,23 @@ static int stock_http_calls;
  * it), and what was written is kept in g_sets */
 static int g_hcb_up;
 static char g_sets[20000];
+/* the check after the write-back (#183): getRrdData of the gas per day answers
+ * with the old reading for every day, as on the real Toon; hourly gas with the
+ * right ones. Every other series: unknown. */
+static long g_day[4], g_hour; static double g_day_v[4], g_hour_v;
+static int g_gets;
 int stats_http_get_timeout(const char * q, char * o, size_t n, int l, int t) {
     (void)l; (void)t; stock_http_calls++; o[0] = 0;
+    if (q && g_hcb_up && strstr(q, "action=getRrdData")) {
+        g_gets++;
+        if (strstr(q, "loggerName=gas_quantity&rra=10yrdays"))
+            snprintf(o, n, "{\"%ld\": %.0f, \"%ld\": %.0f, \"%ld\": %.0f, \"%ld\": null}", g_day[0], g_day_v[0],
+                     g_day[1], g_day_v[1], g_day[2], g_day_v[2], g_day[3]);
+        else if (strstr(q, "loggerName=gas_quantity&rra=5yrhours"))
+            snprintf(o, n, "{\"%ld\": %.0f}", g_hour, g_hour_v);
+        else snprintf(o, n, "{\"result\": \"error\", \"error\": \"unknown logger\"}");
+        return 0;
+    }
     if (!q || !g_hcb_up || !strstr(q, "action=setRrdData")) return -1;
     size_t used = strlen(g_sets);
     snprintf(g_sets + used, sizeof g_sets - used, "%s\n", q);
@@ -94,7 +109,17 @@ static int fails;
 
 static long file_size(const char * p) { struct stat st; return stat(p, &st) == 0 ? (long)st.st_size : -1; }
 
+typedef struct { int n; long start; int tries; long end, wrote; int checks; } wb_file_t;
+static void wb_file(const char * p, wb_file_t * w) {
+    memset(w, 0, sizeof *w);
+    FILE * f = fopen(p, "r");
+    if (!f) return;
+    w->n = fscanf(f, "start %ld tries %d end %ld wrote %ld checks %d", &w->start, &w->tries, &w->end, &w->wrote, &w->checks);
+    fclose(f);
+}
+
 int main(void) {
+    wb_file_t wf;
     char dir[] = "/tmp/hist_own_test_XXXXXX";
     if (!mkdtemp(dir)) { perror("mkdtemp"); return 1; }
     setenv("TOONUI_HIST_DIR", dir, 1);
@@ -318,7 +343,8 @@ int main(void) {
     g_hcb_up = 1;
     g_sets[0] = 0;
     hist_shadow_writeback_now();
-    CHECK(access(p, F_OK) != 0);                                     /* done: the file is gone */
+    wb_file(p, &wf);                                                 /* kept for the checks */
+    CHECK(wf.n == 5 && wf.start == tf && wf.end == tf + 7200 && wf.checks == 0 && labs(wf.wrote - (long)time(NULL)) < 30);
     char want[200];
     /* the boiler temperature fed at tf + 60 (60.5): its 30days bin */
     const char * bl = strstr(g_sets, "loggerName=thermstat_boilerTemp&rra=30days");
@@ -329,10 +355,75 @@ int main(void) {
     CHECK(strstr(g_sets, want) == NULL);
     CHECK(strstr(g_sets, "loggerName=thermstat_boilerTemp&rra=year") != NULL);   /* tried, refused, skipped */
     if (fails) printf("%s", g_sets);
-    /* nothing pending: nothing asked */
+    /* written back already: not again at the next start */
     stock_http_calls = 0;
     hist_shadow_writeback_now();
     CHECK(stock_http_calls == 0);
+
+    setenv("TOONUI_BOOT_TIME", bt, 1);
+    /* ---- the checks afterwards (#183): three days on ReToon, and hcb_rrd
+     * has the old gas reading for each of them ---- */
+    {
+        long d0 = (tf / 86400 - 10) * 86400, S = d0 + 43200, E = d0 + 3 * 86400 + 3600, W = tf;
+        hist_pt_t dp[5], hp;
+        for (int k = 0; k < 5; k++) { dp[k].ts = d0 + k * 86400L; dp[k].v = 100000 + 4000 * k; }
+        CHECK(hist_shadow_own_write("gas_quantity", "10yrdays", dp, 5) == 5);
+        hp.ts = d0 + 86400; hp.v = 104000;
+        CHECK(hist_shadow_own_write("gas_quantity", "5yrhours", &hp, 1) == 1);
+        for (int k = 0; k < 4; k++) { g_day[k] = d0 + k * 86400L; g_day_v[k] = 100000; }
+        g_hour = hp.ts; g_hour_v = hp.v;
+        f = fopen(p, "w");
+        fprintf(f, "start %ld tries 0 end %ld wrote %ld checks 0\n", S, E, W); fclose(f);
+        g_sets[0] = 0; g_gets = 0;
+        hist_shadow_wb_check_now(W + 3500);                          /* not an hour yet */
+        CHECK(g_gets == 0 && !g_sets[0]);
+        hist_shadow_wb_check_now(W + 3600);
+        CHECK(strstr(g_sets, "loggerName=gas_quantity&rra=10yrdays") != NULL);
+        for (int k = 0; k < 5; k++) {                                /* days 1, 2 and 3; 0 and 4 are outside the period */
+            snprintf(want, sizeof want, "%%22%ld%%22%%3A%ld.000", dp[k].ts, 100000L + 4000 * k);
+            CHECK((strstr(g_sets, want) != NULL) == (k >= 1 && k <= 3));
+        }
+        snprintf(want, sizeof want, "%%22%ld%%22%%3A104000.000%%7D", hp.ts);
+        const char * hl = strstr(g_sets, "rra=5yrhours"), * he = hl ? strchr(hl, '\n') : NULL;
+        const char * hv = hl ? strstr(hl, want) : NULL;
+        CHECK(!hv || (he && hv > he));                               /* that hour is right already: left alone */
+        wb_file(p, &wf);
+        CHECK(wf.n == 5 && wf.checks == 1 && wf.start == S && wf.end == E && wf.wrote == W);
+        g_gets = 0; g_sets[0] = 0;
+        hist_shadow_wb_check_now(W + 7200);                          /* the next one is at three hours */
+        CHECK(g_gets == 0);
+        g_day_v[1] = 104000; g_day_v[2] = 108000;                    /* repaired, day 3 still missing */
+        hist_shadow_wb_check_now(W + 7 * 3600);                      /* two overdue: one run */
+        wb_file(p, &wf);
+        CHECK(wf.n == 5 && wf.checks == 3);
+        snprintf(want, sizeof want, "samples=%%7B%%22%ld%%22%%3A112000.000%%7D", dp[3].ts);
+        CHECK(strstr(g_sets, want) != NULL);                         /* only that one */
+
+        g_hcb_up = 0; g_sets[0] = 0;                                 /* hcb_rrd away: still due, asked again after an hour */
+        hist_shadow_wb_check_now(W + 12 * 3600);
+        wb_file(p, &wf);
+        CHECK(wf.n == 5 && wf.checks == 3);
+        g_hcb_up = 1; g_gets = 0;
+        hist_shadow_wb_check_now(W + 12 * 3600 + 60);
+        CHECK(g_gets == 0);
+        hist_shadow_wb_check_now(W + 25 * 3600);                     /* the last one: the file goes */
+        CHECK(g_gets > 0 && access(p, F_OK) != 0);
+        /* the last write-back from the day of the switch on */
+        f = fopen(p, "w"); fprintf(f, "start %ld tries 0\n", S); fclose(f);
+        snprintf(bt, sizeof bt, "%ld", E);
+        setenv("TOONUI_BOOT_TIME", bt, 1);
+        g_sets[0] = 0;
+        hist_shadow_writeback_now();
+        for (int k = 0; k < 5; k++) {
+            snprintf(want, sizeof want, "%%22%ld%%22%%3A%ld.000", dp[k].ts, 100000L + 4000 * k);
+            CHECK((strstr(g_sets, want) != NULL) == (k >= 1 && k <= 3));
+        }
+        unlink(p);
+        stock_http_calls = 0;                                        /* nothing pending: nothing asked */
+        hist_shadow_writeback_now();
+        hist_shadow_wb_check_now(W + 100 * 3600);
+        CHECK(stock_http_calls == 0);
+    }
     unsetenv("TOONUI_BOOT_TIME");
 
     char cmd[300];

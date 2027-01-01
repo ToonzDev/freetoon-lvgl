@@ -698,13 +698,53 @@ static int import_series(int i) {
  * ran instead of FreeToon) keeps what hcb_rrd recorded itself. An archive
  * or series hcb_rrd lacks is skipped. When hcb_rrd does not answer, the file
  * stays (tries + 1) and the next start tries again; after WB_MAX_TRIES it is
- * given up. Then the file goes. Several ReToon starts in a row (Always
- * start ReToon) count as one period: the file is only written when absent. */
+ * given up. Several ReToon starts in a row (Always start ReToon) count as
+ * one period: the file is only written when absent.
+ *
+ * Afterwards the period is checked (#183): on a real Toon the gas per day
+ * had the old reading again for every day of the period, while the gas per
+ * hour and the electricity were right. Probably hcb_rrd repeats its last
+ * value over the gap when the first new reading comes, and for gas that can
+ * be after the write-back. So the file stays, with the end of the period,
+ * and 1, 3, 6, 12 and 24 hours later the hours and days of the meters are
+ * compared; what differs is written again. Then the file goes. */
 #define WB_FILE      "retoon_pending"
 #define WB_MAX_TRIES 5
+static const int WB_CHECK_H[] = { 1, 3, 6, 12, 24 };
+#define WB_CHECKS    N_OF(WB_CHECK_H)
+
+/* "start S tries T" = to be written back; with " end E wrote W checks C" =
+ * written back at W, C of the checks done. */
+typedef struct { long start; int tries; long end, wrote; int checks; } wb_t;
 
 static void wb_path(char * p, size_t n) { snprintf(p, n, "%s/%s", hdir(), WB_FILE); }
 static long boot_time(void);
+
+static int wb_load(wb_t * w) {                         /* 1 = there is a file */
+    char p[300];
+    memset(w, 0, sizeof *w);
+    wb_path(p, sizeof p);
+    FILE * f = fopen(p, "r");
+    if (!f) return 0;
+    int got = fscanf(f, "start %ld tries %d end %ld wrote %ld checks %d", &w->start, &w->tries, &w->end, &w->wrote, &w->checks);
+    fclose(f);
+    if (got < 1) w->start = 0;
+    if (got < 5) { w->end = w->wrote = 0; w->checks = 0; }
+    return 1;
+}
+
+static int wb_save(const wb_t * w) {
+    char p[300];
+    wb_path(p, sizeof p);
+    FILE * f = fopen(p, "w");
+    if (!f) return -1;
+    fprintf(f, "start %ld tries %d", w->start, w->tries);
+    if (w->end) fprintf(f, " end %ld wrote %ld checks %d", w->end, w->wrote, w->checks);
+    fputc('\n', f);
+    fflush(f); fsync(fileno(f));
+    fclose(f);
+    return 0;
+}
 
 /* The start is when this Toon started up on ReToon (not FreeToon's first
  * minute): the same for a fresh switch, and for a Toon that was on ReToon
@@ -712,16 +752,19 @@ static long boot_time(void);
 static void retoon_pending_mark(long now) {
     static int done;
     if (done || !hist_own_only()) return;
-    char p[300];
-    wb_path(p, sizeof p);
-    if (access(p, F_OK) == 0) { done = 1; return; }
+    wb_t w;
+    if (wb_load(&w)) {
+        if (w.end) {                                   /* back on ReToon before the checks were done: */
+            w.end = 0; w.tries = 0;                    /* the whole period once more, from its start */
+            if (wb_save(&w) != 0) return;
+        }
+        done = 1;
+        return;
+    }
     long start = boot_time();
     if (start < 1600000000L || start > now) start = now;   /* unknown: from now */
-    FILE * f = fopen(p, "w");
-    if (!f) return;                                    /* read-only right now: next minute */
-    fprintf(f, "start %ld tries 0\n", start);
-    fflush(f); fsync(fileno(f));
-    fclose(f);
+    w.start = start;
+    if (wb_save(&w) != 0) return;                      /* read-only right now: next minute */
     done = 1;
     fprintf(stderr, "[hist-wb] ReToon period starts %ld: written back to hcb_rrd on the original software\n", start);
 }
@@ -738,6 +781,10 @@ static long boot_time(void) {
     return ok && up > 0 ? (long)time(NULL) - (long)up : 0;
 }
 
+static void wb_pause(void) {                           /* hcb_rrd is slow on a Toon 1 */
+    if (!getenv("TOONUI_BOOT_TIME")) sleep(1);         /* (not in the host test) */
+}
+
 /* One series: its archives' own values in [from, to] into hcb_rrd. Returns
  * the number written, or -1 when hcb_rrd did not answer. *refused counts the
  * archives hcb_rrd refused (no such logger / archive). */
@@ -751,10 +798,12 @@ static int writeback_one(const char * name, const hs_arch_def_t * defs, int na,
         long oldest = (long)time(NULL) - (long)ad->bin_len * ad->nbins;
         long af = from > oldest ? from : oldest;
         if (af >= to) continue;
-        int max = (int)((to - af) / ad->bin_len) + 4;
+        int max = (int)((to - af) / ad->bin_len) + 5;
         hist_pt_t * pts = malloc(sizeof *pts * (size_t)(max + 1));
         if (!pts) return -1;
-        int n = hist_shadow_own_read(name, ad->name, af, to, max, pts, 0);
+        /* one bin earlier: a ranged read leaves out the bin that `af` is in,
+         * and the day of the switch to ReToon was closed on ReToon */
+        int n = hist_shadow_own_read(name, ad->name, af - ad->bin_len, to, max, pts, 0);
         int m = 0;
         for (int k = 0; k < n; k++)                    /* values only, inside the period */
             if (!isnan(pts[k].v) && pts[k].ts >= af && pts[k].ts <= to) pts[m++] = pts[k];
@@ -774,7 +823,7 @@ static int writeback_one(const char * name, const hs_arch_def_t * defs, int na,
             } else {
                 total += w;
             }
-            sleep(1);                                  /* hcb_rrd is slow on a Toon 1 */
+            wb_pause();
         }
         free(pts);
     }
@@ -785,14 +834,10 @@ static void writeback_retoon(void) {
     if (hist_own_only()) return;
     char p[300];
     wb_path(p, sizeof p);
-    FILE * f = fopen(p, "r");
-    if (!f) return;
-    long start = 0;
-    int tries = 0;
-    int got = fscanf(f, "start %ld tries %d", &start, &tries);
-    fclose(f);
-    long end = boot_time();
-    if (got < 1 || start < 1600000000L || end <= start) {
+    wb_t st;
+    if (!wb_load(&st) || st.end) return;               /* nothing, or written back already: wb_check */
+    long start = st.start, end = boot_time();
+    if (start < 1600000000L || end <= start) {
         fprintf(stderr, "[hist-wb] %s unusable (start %ld, boot %ld): removed\n", p, start, end);
         unlink(p);
         return;
@@ -809,17 +854,94 @@ static void writeback_retoon(void) {
         int w = writeback_one(pn[k], A_PLUG, N_OF(A_PLUG), start, end, &refused);
         if (w < 0) unreach = 1; else written += w;
     }
-    if (unreach && ++tries < WB_MAX_TRIES) {
-        FILE * o = fopen(p, "w");
-        if (o) { fprintf(o, "start %ld tries %d\n", start, tries); fclose(o); }
+    if (unreach && ++st.tries < WB_MAX_TRIES) {
+        wb_save(&st);
         fprintf(stderr, "[hist-wb] hcb_rrd did not answer: ReToon period written back at the next start "
-                        "(try %d of %d; %d values so far)\n", tries, WB_MAX_TRIES, written);
+                        "(try %d of %d; %d values so far)\n", st.tries, WB_MAX_TRIES, written);
         return;
     }
-    unlink(p);
+    st.end = end; st.wrote = (long)time(NULL); st.checks = 0;
+    if (unreach || wb_save(&st) != 0) unlink(p);
     fprintf(stderr, "[hist-wb] ReToon period %ld..%ld %s: %d values into hcb_rrd in %ld s, %d archives "
                     "hcb_rrd does not have\n", start, end, unreach ? "given up" : "written back",
             written, (long)(time(NULL) - t0), refused);
+}
+
+/* One archive of a meter: our own closed bins in (from, to] next to those of
+ * hcb_rrd; the ones that differ are written again. The number written, or -1
+ * when hcb_rrd did not answer. */
+static int wb_check_one(const char * name, const hs_arch_def_t * ad, long from, long to) {
+    enum { N = 1000 };
+    int fixed = 0, seen = 0;
+    long oldest = (long)time(NULL) - (long)ad->bin_len * (ad->nbins - 1);
+    if (from < oldest) from = oldest;
+    hist_pt_t * own = malloc(sizeof *own * (N + 4)), * ref = malloc(sizeof *ref * (N + 4));
+    if (!own || !ref) { free(own); free(ref); return 0; }
+    for (long a = from; a < to; a += (long)ad->bin_len * N) {
+        long b = a + (long)ad->bin_len * N;
+        if (b > to) b = to;
+        /* one bin earlier, see writeback_one; a < time <= b */
+        int no = hist_shadow_own_read(name, ad->name, a - ad->bin_len, b, N + 3, own, 0);
+        if (no <= 0) continue;                         /* not kept here */
+        int nr = hist_read(name, ad->name, a - ad->bin_len, b, N + 3, ref, HIST_LOCAL | HIST_ENECO | HIST_SLOW);
+        if (nr == HIST_EUNREACH) { fixed = -1; break; }
+        if (nr < 0) break;                             /* hcb_rrd does not have it */
+        int m = 0;
+        for (int i = 0, j = 0; i < no; i++) {
+            if (isnan(own[i].v) || own[i].ts <= a || own[i].ts > b) continue;
+            while (j < nr && ref[j].ts < own[i].ts) j++;
+            seen++;
+            if (j < nr && ref[j].ts == own[i].ts && !isnan(ref[j].v) && fabs(ref[j].v - own[i].v) <= 1.0) continue;
+            own[m++] = own[i];
+        }
+        if (!m) continue;
+        int w = hist_write(name, ad->name, own, m);
+        if (w == HIST_EUNREACH) { fixed = -1; break; }
+        if (w < 0) break;
+        fixed += w;
+        wb_pause();
+    }
+    free(own); free(ref);
+    if (fixed > 0)
+        fprintf(stderr, "[hist-wb] check: %s/%s: %d of %d values of the ReToon period were different, written again\n",
+                name, ad->name, fixed, seen);
+    return fixed;
+}
+
+/* Every minute on the original software: is one of the checks due? */
+static void wb_check(long now) {
+    static long not_before;                            /* hcb_rrd did not answer: in an hour */
+    wb_t st;
+    if (now < not_before || g_import_running || !wb_load(&st) || !st.end) return;
+    int due = 0;                                       /* several overdue (the Toon was off): one will do */
+    while (due < WB_CHECKS && now - st.wrote >= WB_CHECK_H[due] * 3600L) due++;
+    if (due <= st.checks && st.checks < WB_CHECKS) return;
+    int fixed = 0, unreach = 0;
+    for (int i = 0; i < N_SERIES && !unreach; i++) {
+        if (SERIES[i].a != A_COUNTER && SERIES[i].a != A_WATER) continue;   /* the meters */
+        for (int a = 0; a < SERIES[i].na && !unreach; a++) {
+            int w = wb_check_one(SERIES[i].name, &SERIES[i].a[a], st.start, st.end);
+            if (w < 0) unreach = 1; else fixed += w;
+        }
+    }
+    static char pn[MAX_PLUGS][64], pd[MAX_PLUGS][48];
+    int np = unreach ? 0 : hist_own_plugs(pn, pd, MAX_PLUGS);
+    for (int k = 0; k < np && !unreach; k++)
+        for (int a = 0; a < N_OF(A_PLUG) && !unreach; a++) {
+            int w = wb_check_one(pn[k], &A_PLUG[a], st.start, st.end);
+            if (w < 0) unreach = 1; else fixed += w;
+        }
+    if (unreach) {
+        not_before = now + 3600;
+        fprintf(stderr, "[hist-wb] check: hcb_rrd did not answer, again in an hour\n");
+        return;
+    }
+    st.checks = due;
+    fprintf(stderr, "[hist-wb] check %d of %d of the ReToon period: %d values written again\n", due, WB_CHECKS, fixed);
+    if (due < WB_CHECKS && wb_save(&st) == 0) return;
+    char p[300];
+    wb_path(p, sizeof p);
+    unlink(p);
 }
 
 static void write_plug_map(void);
@@ -901,6 +1023,7 @@ static void * shadow_thread(void * arg) {
             last_stat = now;
         }
         if (hist_own_only()) continue;                  /* ReToon: no hcb_rrd to compare with */
+        wb_check(now);                                  /* a ReToon period that was written back */
         /* "touch .../compare_now": flush and compare at once (testing) */
         char p[300];
         snprintf(p, sizeof p, "%s/compare_now", hdir());
@@ -1488,4 +1611,8 @@ void hist_shadow_feed_now(long now) {
 
 void hist_shadow_writeback_now(void) {
     if (enabled()) writeback_retoon();
+}
+
+void hist_shadow_wb_check_now(long now) {
+    if (enabled() && !hist_own_only()) wb_check(now);
 }

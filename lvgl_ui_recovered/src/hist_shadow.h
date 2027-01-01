@@ -31,6 +31,9 @@ void hist_shadow_feed_now(long now);
  * from our own store into hcb_rrd now. The import thread does this after
  * its run at start; this is for the host test. */
 void hist_shadow_writeback_now(void);
+/* The checks of a period that was written back (the feed thread looks once a
+ * minute whether one is due); for the host test. */
+void hist_shadow_wb_check_now(long now);
 /* FreeToon is stopping (SIGTERM): write everything, open periods included. */
 void hist_shadow_stop(void);
 /* Flush and compare with hcb_rrd now (log lines "[hist-shadow] ..."). */
