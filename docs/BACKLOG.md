@@ -1586,3 +1586,11 @@
 - **Built**: a switch "Foto's wisselen" at the top of the gallery window: every tap adds or removes a photo (at most 10, the own one too), every 15 minutes, hour or day. By day and after sunset each have their own list. All of them are kept in `/mnt/data/freetoon_wall` (at most about 1 MB per list on a Toon 2); one that could not be fetched is skipped and tried again after 10 minutes. Which one is on follows from the clock, so nothing is saved at a change.
 - Test: `scripts/dim_photo_test.sh`.
 - **Status**: built, for 1.0.54.
+
+### 183. Gas of today 80 m3 too high after a power cut
+- **Report** (user, 2026-12-31): after a short power cut the tile of a Toon 2 and of its client showed more than 80 m3 of gas for today; the statistics were right.
+- **Cause**: that Toon ran ReToon, and started the original software after the cut. There the meter adapter still had the gas reading of the day it went to ReToon (17 December, 79.8 m3 lower). Electricity gets a new reading within seconds, gas only now and then, so the old one was stored for an hour. `hist_delta()` adds up the rises of the day: the way back up to the real reading counted as use. (Worked out from the hourly values in the client's log and the readings of both histories; the log of the Toon itself was not read. A test with such values gives 86.3 instead of 6.3.)
+- **Fix**: a drop that comes back up to where it was is not a new meter; counting goes on from the reading before it. A real new meter (the reading stays low) works as before. Test: `make test-hist`.
+- **Not changed**: the old reading still gets stored for that hour. "Controleer statistieken" repairs such a day, but spreads its use evenly over the hours.
+- **Also seen, open**: in the Eneco history of that Toon the days 18 to 31 December have the old gas reading (electricity is right), so the Eneco screen shows all that gas on one day. FreeToon's own history is right. The Eneco software does not run on ReToon; FreeToon fills its gap after the return (`writeback_retoon()`), and did so for electricity and for gas per hour, not for gas per day. Perhaps the late gas reading again: hcb_rrd repeats its old value over the gap when the first new one comes, after the gap was filled. Not proven, and it does not explain the right hours.
+- **Status**: fixed, for 1.0.54.

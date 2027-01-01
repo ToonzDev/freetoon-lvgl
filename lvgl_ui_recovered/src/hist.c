@@ -32,14 +32,24 @@ int hist_delta(const char * series, const char * res, long from, long to,
     /* Sum the rises instead of last - first: when the meter is replaced
      * mid-period the counter drops to near 0 and last < first, which would
      * discard the whole period. A drop is skipped; usage after it is still
-     * counted. */
-    double first = -1.0, last = -1.0, sum = 0.0;
+     * counted.
+     * But a drop that comes back up to where it was is no new meter: after a
+     * power cut the Toon gives the last reading it had saved, until the meter
+     * sends a new one (gas: up to an hour or more). That way back up is not
+     * use: count on from the reading before the drop (peak, with the sum up
+     * to there). */
+    double first = -1.0, last = -1.0, sum = 0.0, peak = -1.0, peak_sum = 0.0;
     int used = 0;
     for (int i = 0; i < n; i++) {
         double v = pts[i].v;
         if (isnan(v) || v < 0.0 || pts[i].ts < from) continue;
         if (first < 0.0) first = v;
         else if (v > last) sum += v - last;
+        if (v >= peak) {
+            if (peak >= 0.0 && last < peak) sum = peak_sum + (v - peak);
+            peak = v;
+            peak_sum = sum;
+        }
         last = v;
         used++;
     }

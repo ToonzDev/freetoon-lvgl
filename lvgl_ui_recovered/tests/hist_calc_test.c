@@ -24,6 +24,16 @@ int main(void){
   /* meter swap: drop is skipped, usage after it counted */
   canned="{ \"1\": 1000,\"2\": 1500,\"3\": 20,\"4\": 120}";
   r=hist_delta("x","h",0,10,&d,&l,0); CHECK(r==4); CHECK(d==600); CHECK(l==120);
+  /* after a power cut (1 January 2027): the Toon still had an old reading of the meter, stored for one hour; then the real
+   * one came. Gas of the day was 86 m3 instead of 6. */
+  canned="{ \"1\": 100000,\"2\": 103000,\"3\": 106000,\"4\": 26000,\"5\": 106200,\"6\": 106300}";
+  r=hist_delta("gas_quantity","h",0,10,&d,&l,0); CHECK(r==6); CHECK(d==6300); CHECK(l==106300);
+  /* the old reading is the newest one: nothing is known yet of after the cut */
+  canned="{ \"1\": 100000,\"2\": 106000,\"3\": 26000}";
+  r=hist_delta("gas_quantity","h",0,10,&d,&l,0); CHECK(d==6000);
+  /* two cuts, and a little use seen on the old reading */
+  canned="{ \"1\": 100000,\"2\": 106000,\"3\": 26000,\"4\": 26010,\"5\": 106100,\"6\": 26000,\"7\": 106500}";
+  r=hist_delta("gas_quantity","h",0,10,&d,&l,0); CHECK(d==6500); CHECK(l==106500);
   /* today up to now, as a real morning: the hours, and what the running hour has so far */
   { long now=(long)time(NULL), h=now/3600*3600, m=h-3*3600; static char c[300], e[80];
     snprintf(c,sizeof c,"{ \"%ld\": 50000,\"%ld\": 51500,\"%ld\": 51900,\"%ld\": 52300,\"%ld\": 52600,\"%ld\": null}",m-3600,m,m+3600,m+7200,h,h+3600);
