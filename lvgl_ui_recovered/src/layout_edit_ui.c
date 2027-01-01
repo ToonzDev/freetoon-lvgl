@@ -186,8 +186,12 @@ lv_obj_t * le_bot_btn(lv_obj_t * row, const char * txt, lv_event_cb_t cb, void *
 
 void le_tabs_build(lv_obj_t * row, lv_obj_t * tab[LE_TABS], lv_event_cb_t cb) {
     const char * names[LE_TABS] = {
-        tr("Hoofdscherm", "Home screen"), tr("Pagina 2", "Page 2"), tr("Pagina 3", "Page 3"), tr("Dimscherm", "Dim screen") };
-    for (int i = 0; i < LE_TABS; i++) tab[i] = le_bot_btn(row, names[i], cb, (void *)(intptr_t)i);
+        tr("Pagina 1", "Page 1"), "2", "3", "4", "5", tr("Dimscherm", "Dim screen") };   /* short: two more buttons stand in this row */
+    _Static_assert(LE_TABS == LAYOUT_PAGES + 1, "a tab for every home page and one for the dim screen");
+    for (int i = 0; i < LE_TABS; i++) {
+        tab[i] = le_bot_btn(row, names[i], cb, (void *)(intptr_t)i);
+        lv_obj_set_style_min_width(tab[i], 48, 0);
+    }
 }
 
 void le_tabs_style(lv_obj_t * tab[LE_TABS], int active) {

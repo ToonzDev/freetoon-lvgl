@@ -36,10 +36,11 @@ static char * extra_field(int slot, size_t * sz) {
 }
 
 /* The device setting of a tile slot: settings.tile_slot_ext for slots 0..32, tile_slot_ext_more for the
- * dim screen's Integratie blocks 2..4 (slots 33..35). All are char[96]. */
+ * dim screen's Integratie blocks 2..4 (slots 33..35), tile_slot_ext_p45 for pages 4 and 5. All are char[96]. */
 static char * ext_field(int slot) {
     if (slot >= 0 && slot < 33) return settings.tile_slot_ext[slot];
-    if (slot >= 33 && slot < TILE_EXT_SLOTS) return settings.tile_slot_ext_more[slot - 33];
+    if (slot >= 33 && slot < 36) return settings.tile_slot_ext_more[slot - 33];
+    if (slot >= 36 && slot < TILE_EXT_SLOTS) return settings.tile_slot_ext_p45[slot - 36];
     return NULL;
 }
 static void color_set(int slot, int mode);
@@ -613,10 +614,11 @@ static int hy_state(const hy_dev_t * d) {
 }
 
 /* ---- colour by state: a digit per tile slot, in settings.tile_ext_color (slots 0..32) or, for the
- * dim screen's Integratie blocks 2..4 (slots 33..35), in settings.tile_ext_color_dim */
+ * dim screen's Integratie blocks 2..4 (slots 33..35), in tile_ext_color_dim; pages 4 and 5: tile_ext_color_p45 */
 static char * color_str(int slot, int * idx, int * cap) {
     if (slot >= 0 && slot < 33) { *idx = slot; *cap = (int)sizeof settings.tile_ext_color - 1; return settings.tile_ext_color; }
-    if (slot >= 33 && slot < TILE_EXT_SLOTS) { *idx = slot - 33; *cap = (int)sizeof settings.tile_ext_color_dim - 1; return settings.tile_ext_color_dim; }
+    if (slot >= 36 && slot < TILE_EXT_SLOTS) { *idx = slot - 36; *cap = (int)sizeof settings.tile_ext_color_p45 - 1; return settings.tile_ext_color_p45; }
+    if (slot >= 33 && slot < 36) { *idx = slot - 33; *cap = (int)sizeof settings.tile_ext_color_dim - 1; return settings.tile_ext_color_dim; }
     return NULL;
 }
 
@@ -642,6 +644,25 @@ static void color_set(int slot, int mode) {
 void tile_ext_set_color_mode(int slot, int mode) {
     color_set(slot, mode);
     settings_save();
+}
+
+void tile_ext_raw(int slot, char * out, size_t n, int * color) {
+    const char * f = ext_field(slot);
+    snprintf(out, n, "%s", f ? f : "");
+    *color = tile_ext_color_mode(slot);
+}
+
+void tile_ext_raw_set(int slot, const char * v, int color) {
+    char * f = ext_field(slot);
+    if (!f) return;
+    if (strcmp(f, v)) {
+        pthread_mutex_lock(&g_mtx);
+        memset(&g_cache[slot], 0, sizeof g_cache[slot]);
+        g_fetched[slot] = 0;
+        snprintf(f, sizeof settings.tile_slot_ext[0], "%s", v);
+        pthread_mutex_unlock(&g_mtx);
+    }
+    if (tile_ext_color_mode(slot) != color) color_set(slot, color);
 }
 
 /* Red and green that read on the dark tiles and on the black dim screen without glaring. */

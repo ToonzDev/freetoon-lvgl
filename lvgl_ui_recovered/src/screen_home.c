@@ -223,10 +223,10 @@ static lv_obj_t * home_dot[LAYOUT_PAGES] = {0};   /* pagination dots */
 static lv_obj_t * home_pg_btn = NULL, * home_pg_lbl = NULL;
 static int        home_tile_page  = 0;
 static int        home_npages     = 2;      /* how many pages exist (home_order) */
-static lv_obj_t * page_edit_btn[LAYOUT_PAGES] = {0};   /* pencil on pages 2 and 3 */
+static lv_obj_t * page_edit_btn[LAYOUT_PAGES] = {0};   /* pencil on the pages after page 1 */
 /* The Integratie tiles of all pages. What one shows is bound to its slot (tile_slots.h), which follows from its page
  * and its place in the layout (layout_tile_slot()); unbound it says "tap to assign". */
-#define HOME_SLOTS_MAX (TILE_SLOT_HOME_N + TILE_SLOT_P1_N + TILE_SLOT_P3_N)
+#define HOME_SLOTS_MAX (TILE_SLOT_HOME_N + TILE_SLOT_P1_N + TILE_SLOT_P3_N + TILE_SLOT_P4_N + TILE_SLOT_P5_N)
 static struct { int slot, page; lv_obj_t * tile, * title, * main, * sub; } g_hs[HOME_SLOTS_MAX];
 static int g_hs_count;
 
@@ -837,7 +837,7 @@ static void update_rain_tile_ui(void) {
     }
     buienradar_rain_snapshot_t snap;
     buienradar_rain_get_snapshot(&snap);
-    rg_set_snapshot(rain_rg, &snap, rain_mode_24h ? RG_SPAN_24H : RG_SPAN_3H);
+    rg_set_snapshot(rain_rg, &snap, rain_btn && rain_mode_24h ? RG_SPAN_24H : RG_SPAN_3H);   /* no button (a narrow tile): 3 hours */
 }
 
 static void on_rain_toggle(lv_event_t * e) {
@@ -2634,10 +2634,12 @@ static void on_home_screen_change(lv_event_t * e) { (void)e; nw_ticker_anim_sync
 /* The home screen deleted by someone else than screen_home_destroy() (which clears scr_root
  * first), e.g. the simulator's rain-test: stop the refresh, or it could run on a new screen that
  * got the freed screen's address and touch the gone tiles (a crash on x86 in CI). */
+static void home_forget_all(void);
 static void on_home_root_deleted(lv_event_t * e) {
     if (lv_event_get_target(e) != scr_root) return;
     if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
     scr_root = NULL;
+    home_forget_all();
 }
 
 /* The texts, colours and icons of the thermostat tile (thermo_tile_build) from the state of now. */
@@ -3079,14 +3081,14 @@ static void home_show_page(int n) {
     if (n < 0 || n >= LAYOUT_PAGES || !home_pg[n]) n = n > 0 && home_pg[1] ? 1 : 0;
     home_tile_page = n;
     layout_set_page(n);
-    int built = 0;
+    int over1 = n == 1 && home_p2_fixed;           /* the four slots lie over page 1, whose right part makes room */
+    int built = 0, src = over1 ? 0 : n;
     for (int i = 0; i < g_layout.count; i++) {     /* a kind that is on more than one page: to this page, at its size here */
         const layout_tile_t * L = &g_layout.tiles[i];
-        if (L->page != n || !L->visible || L->type == LT_SLOT || !kind_obj[L->type] || kind_page[L->type] == n) continue;
+        if (L->page != src || !L->visible || L->type == LT_SLOT || !kind_obj[L->type] || kind_page[L->type] == src) continue;
         home_tile_put(L);
         built = 1;
     }
-    int over1 = n == 1 && home_p2_fixed;           /* the four slots lie over page 1, whose right part makes room */
     for (int p = 0; p < LAYOUT_PAGES; p++) {
         if (!home_pg[p]) continue;
         if (p == n || (p == 0 && over1)) ui_obj_clear_flag(home_pg[p], LV_OBJ_FLAG_HIDDEN);
@@ -3109,7 +3111,10 @@ static void home_show_page(int n) {
         lv_obj_move_foreground(home_pg[n]);        /* over the buttons of page 1 */
         if (page_edit_btn[n]) lv_obj_move_foreground(page_edit_btn[n]);
     }
-    if (built) refresh_cb(NULL);                   /* their values at once, not at the next tick */
+    if (built) {                                   /* their values at once, not at the next tick; lists count their lines from the height */
+        lv_obj_update_layout(home_pg[n]);
+        refresh_cb(NULL);
+    }
     nw_ticker_update(kind_page[LT_NEWS_TICKER] == n);
     home_set_dot(n);
 }
@@ -3297,6 +3302,8 @@ void screen_home_reset_to_main(void) {
 void screen_home_force_page(int n) { home_show_page(n); }
 #ifdef SIM
 lv_obj_t * screen_home_sim_camera(int k) { return kind_obj[cam_tile_type(k)]; }
+/* the object of a kind of tile (NULL: not built) and the page it is on */
+lv_obj_t * screen_home_sim_kind(int type, int * page) { if (page) *page = kind_page[type]; return kind_obj[type]; }
 lv_obj_t * screen_home_sim_update(int which) { return which == 0 ? update_banner : which == 1 ? update_env_btn : gear_badge; }
 #endif
 int screen_home_page(void) { return home_tile_page; }
@@ -3881,8 +3888,6 @@ static lv_obj_t * rain_tile_make(lv_obj_t * pg, const layout_tile_t * L) {
         lv_obj_center(bl);
         rain_btn = b;
         rg_reserve_corner(rain_rg, bw + SX(4), SY(4) + bh + SY(2));
-    } else {
-        rain_mode_24h = 0;
     }
     update_rain_tile_ui();
     return t;
@@ -4073,6 +4078,15 @@ static void home_tile_forget(int type) {
     }
 }
 
+/* All tiles go with the home screen. */
+static void home_forget_all(void) {
+    for (int k = 1; k < LT_COUNT; k++) home_tile_forget(k);
+    memset(g_hs, 0, sizeof g_hs);
+    g_hs_count = 0;
+    memset(rot_dot, 0, sizeof rot_dot);
+    memset(rot_tile, 0, sizeof rot_tile);
+}
+
 /* Build the tile L on its page; a tile of the same kind on another page goes away. */
 static void home_tile_put(const layout_tile_t * L) {
     lv_obj_t * old = kind_obj[L->type];
@@ -4138,8 +4152,9 @@ static void home_build_pages(void) {
             if (L->type == LT_SLOT) {
                 int x, y, w, h, slot = layout_tile_slot(&g_layout, i);
                 tile_place_px(L, &x, &y, &w, &h);
-                make_slot_tile(p, x, y, w, h, p == 0 ? 0x778899 : p == 1 ? COL2[(slot - TILE_SLOT_P1_0 + 6) % 6]
-                                                                         : COL3[(slot - TILE_SLOT_P3_0 + 6) % 6], slot);
+                if (slot < 0) continue;              /* more than the page can have: a layout made by hand */
+                int k = (slot - tile_slot_page_first(p)) % 6;
+                make_slot_tile(p, x, y, w, h, p == 0 ? 0x778899 : p % 2 ? COL2[k] : COL3[k], slot);
             } else if (!kind_obj[L->type]) {
                 home_tile_put(L);
             }
@@ -4343,14 +4358,10 @@ void screen_home_destroy(void) {
         fam_map_stop_timer();
         lv_obj_t * s = scr_root;
         scr_root = NULL;
-        for (int k = 1; k < LT_COUNT; k++) home_tile_forget(k);
+        home_forget_all();
         /* the dim popup is a child of this screen: deleted with it */
         tl_pop = tl_pop_slider = tl_pop_val = tl_pop_sw = NULL;
         tl_pop_slot = -1;
-        memset(g_hs, 0, sizeof g_hs);
-        g_hs_count = 0;
-        memset(rot_dot, 0, sizeof rot_dot);      /* the tiles (and their dots) are gone */
-        memset(rot_tile, 0, sizeof rot_tile);
         envelope_btn = NULL;
         envelope_badge = NULL;
         update_banner = NULL;

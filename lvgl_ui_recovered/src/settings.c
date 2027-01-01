@@ -509,6 +509,7 @@ void settings_load(void) {
             int n = atoi(k + 14);                  /* tile_slot_ext_0 .. _32, and _33 .. _35: dim blocks 2..4 */
             if (n >= 0 && n < 33) snprintf(settings.tile_slot_ext[n], 96, "%s", v);
             else if (n >= 33 && n < 36) snprintf(settings.tile_slot_ext_more[n - 33], 96, "%s", v);
+            else if (n >= 36 && n < 60) snprintf(settings.tile_slot_ext_p45[n - 36], 96, "%s", v);   /* pages 4 and 5 */
         }
         else if (strncmp(k, "tile_slot_dim_", 14) == 0) {
             int n = atoi(k + 14);                  /* tile_slot_dim_2 .. _4: the dim screen's Integratie blocks 2..4 */
@@ -524,6 +525,16 @@ void settings_load(void) {
             int n = atoi(k + 13);                  /* tile_slot_p3_0 .. _11 */
             if (n >= 0 && n < 12) snprintf(settings.tile_slot_page3[n], 48, "%s", v);
         }
+        else if (strncmp(k, "tile_slot_p4_", 13) == 0) {
+            int n = atoi(k + 13);                  /* tile_slot_p4_0 .. _11 */
+            if (n >= 0 && n < 12) snprintf(settings.tile_slot_page45[n], 48, "%s", v);
+        }
+        else if (strncmp(k, "tile_slot_p5_", 13) == 0) {
+            int n = atoi(k + 13);                  /* tile_slot_p5_0 .. _11 */
+            if (n >= 0 && n < 12) snprintf(settings.tile_slot_page45[12 + n], 48, "%s", v);
+        }
+        else if (strcmp(k, "tile_ext_color_p45") == 0)
+            snprintf(settings.tile_ext_color_p45, sizeof settings.tile_ext_color_p45, "%s", v);
         else if (strncmp(k, "tile_slot_p1_", 13) == 0) {
             int n = atoi(k + 13);                  /* tile_slot_p1_0 .. _11 */
             if (n >= 0 && n < 12) snprintf(settings.tile_slot_page1[n], 48, "%s", v);
@@ -1153,6 +1164,7 @@ static void sanitize_all_strings(void) {
     settings_sanitize_str(settings.hw_kwh_host);
     for (int i = 0; i < 12; i++) settings_sanitize_str(settings.tile_slot_page3[i]);
     for (int i = 0; i < 33; i++) settings_sanitize_str(settings.tile_slot_ext[i]);
+    for (int i = 0; i < 24; i++) { settings_sanitize_str(settings.tile_slot_page45[i]); settings_sanitize_str(settings.tile_slot_ext_p45[i]); }
     for (int i = 0; i < 3; i++) { settings_sanitize_str(settings.tile_slot_ext_more[i]); settings_sanitize_str(settings.tile_slot_dim_more[i]); }
     for (int i = 0; i < 4; i++) {
         settings_sanitize_str(settings.cam_name[i]);
@@ -1372,6 +1384,13 @@ static void settings_write_file(void) {
         if (settings.tile_slot_ext_more[i][0]) fprintf(f, "tile_slot_ext_%d=%s\n", i + 33, settings.tile_slot_ext_more[i]);
         fprintf(f, "dim_integ_only_on_%d=%d\n", i + 2, settings.dim_integ_only_on_more[i]);
     }
+    for (int i = 0; i < 12; i++) {                 /* pages 4 and 5: only what is used */
+        if (settings.tile_slot_page45[i][0])      fprintf(f, "tile_slot_p4_%d=%s\n", i, settings.tile_slot_page45[i]);
+        if (settings.tile_slot_page45[12 + i][0]) fprintf(f, "tile_slot_p5_%d=%s\n", i, settings.tile_slot_page45[12 + i]);
+    }
+    for (int i = 0; i < 24; i++)
+        if (settings.tile_slot_ext_p45[i][0]) fprintf(f, "tile_slot_ext_%d=%s\n", i + 36, settings.tile_slot_ext_p45[i]);
+    if (settings.tile_ext_color_p45[0]) fprintf(f, "tile_ext_color_p45=%s\n", settings.tile_ext_color_p45);
     if (settings.tile_ext_color_dim[0]) fprintf(f, "tile_ext_color_dim=%s\n", settings.tile_ext_color_dim);
     tile_rot_write(f);
     /* The old keys, for a downgrade: they described page 2 tile 1 (slot 4). */

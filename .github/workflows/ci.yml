@@ -169,7 +169,8 @@ jobs:
             'SIM_LANG=nl $B stats-sun-test' \
             'SIM_LANG=en $B stats-sun-test' \
             'SIM_LANG=nl $B layouttest' \
-            'SIM_LANG=en $B layouttest'
+            'SIM_LANG=en $B layouttest' \
+            'SIM_LANG=nl $B pages-test'
 
   sim-ui:
     # The X always closes, no window scrolls unless allowed, greyed controls take no tap, the keyboard works, a
@@ -242,6 +243,7 @@ jobs:
             'SIM_LANG=en $S1 closetest' \
             'SIM_LANG=nl $S1 layouttest' \
             'SIM_LANG=en $S1 layouttest' \
+            'SIM_LANG=en $S1 pages-test' \
             'SIM_LANG=nl $S2 layouttest' \
             'SIM_RAIN=heavy3h SIM_LANG=nl $S1 tiletest . "$GITHUB_WORKSPACE/scripts/ui_check_allow_tiles.txt"' \
             'SIM_RAIN=heavy3h SIM_LANG=en $S1 tiletest . "$GITHUB_WORKSPACE/scripts/ui_check_allow_tiles.txt"' \

@@ -130,7 +130,7 @@ static void build_row(lv_obj_t * tile, int dev, lv_coord_t y, lv_coord_t w, lv_c
         lv_obj_set_size(P->slider, wide ? w - btns_w - SX(16) : (cover ? w : w - bw - SX(12)), 6);
         ui_obj_align(P->slider, LV_ALIGN_TOP_LEFT, 0, SY(22));
         lv_slider_set_range(P->slider, 0, 100);
-        lv_slider_set_value(P->slider, 0, LV_ANIM_OFF);
+        lv_slider_set_value(P->slider, cover && D->position > 0 ? D->position : 0, LV_ANIM_OFF);
         ui_obj_set_style_bg_color(P->slider, lv_color_hex(0x223344), LV_PART_MAIN);
         ui_obj_set_style_bg_color(P->slider, lv_color_hex(THEME_ACCENT_BLUE), LV_PART_INDICATOR);
         lv_obj_remove_style(P->slider, NULL, LV_PART_KNOB);

@@ -65,6 +65,14 @@ const char * tile_slot_label(int slot) {
         snprintf(buf, sizeof buf, "%s %d", tr("Pagina 3 - Slot", "Page 3 - Slot"), slot - TILE_SLOT_P3_0 + 1);
         return buf;
     }
+    if (slot >= TILE_SLOT_P4_0 && slot < TILE_SLOT_P4_0 + TILE_SLOT_P4_N) {
+        snprintf(buf, sizeof buf, "%s %d", tr("Pagina 4 - Slot", "Page 4 - Slot"), slot - TILE_SLOT_P4_0 + 1);
+        return buf;
+    }
+    if (slot >= TILE_SLOT_P5_0 && slot < TILE_SLOT_P5_0 + TILE_SLOT_P5_N) {
+        snprintf(buf, sizeof buf, "%s %d", tr("Pagina 5 - Slot", "Page 5 - Slot"), slot - TILE_SLOT_P5_0 + 1);
+        return buf;
+    }
     return "?";
 }
 
@@ -381,6 +389,8 @@ static char * slot_field(int slot) {
                 return settings.tile_slot_dim_more[slot - TILE_SLOT_DIM2];
             if (slot >= TILE_SLOT_P3_0 && slot < TILE_SLOT_P3_0 + TILE_SLOT_P3_N)
                 return settings.tile_slot_page3[slot - TILE_SLOT_P3_0];
+            if (slot >= TILE_SLOT_P4_0 && slot < TILE_SLOT_P5_0 + TILE_SLOT_P5_N)
+                return settings.tile_slot_page45[slot - TILE_SLOT_P4_0];
             return NULL;
     }
 }

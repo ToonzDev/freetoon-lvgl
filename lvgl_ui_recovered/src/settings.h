@@ -695,6 +695,12 @@ typedef struct {
     int  dim_wall_rot[2];
     char dim_wall_list[2][340];
     int  dim_wall_every;
+    /* Home pages 4 and 5: their Integratie tiles (tile slots 36..47 and 48..59, tile_slots.h
+     * TILE_SLOT_P4_0 / _P5_0), as tile_slot_page3, tile_slot_ext and tile_ext_color have them for the
+     * other pages. Keys tile_slot_p4_<n>, tile_slot_p5_<n>, tile_slot_ext_36..59, tile_ext_color_p45. */
+    char tile_slot_page45[24][48];
+    char tile_slot_ext_p45[24][96];
+    char tile_ext_color_p45[28];
 } settings_t;
 
 #define FORECAST_AUTO   0

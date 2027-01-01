@@ -97,9 +97,9 @@ static void fetch(int k, int w, int h, uint32_t top, uint32_t bottom, int full, 
     if (!ok && started && t2 - started < CT_WAKE_MS) wait = CT_WAKE_TRY_MS;
     else if (!ok && fails < CT_RETRIES && wait > CT_RETRY_MS) wait = CT_RETRY_MS;     /* a hiccup, or is the feed gone? */
     if (wait < 3 * (t2 - t1)) wait = 3 * (t2 - t1);  /* a slow Toon keeps time for the rest */
+    v->starts += started != was_started;             /* also when the tile was built again meanwhile: no second start within the minute */
+    v->started = started;
     if (gen == v->gen) {
-        v->starts += started != was_started;
-        v->started = started;
         v->next = t2 + wait;
         if (ok) {
             v->starts = 0;

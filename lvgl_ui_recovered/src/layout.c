@@ -111,13 +111,22 @@ void layout_reset_default(void) {
     memcpy(g_layout.tiles, DEFAULTS, g_layout.count * sizeof(layout_tile_t));
 }
 
+/* Files from before the five pages have no "pages=" line. Pages 2 and 3 showed only these kinds then, and each
+ * kind stood on one page: other lines in such a file were never on the screen, so they do not come up now. */
+static int was_on_page(int type, int page) {
+    return page == 0 || ((page == 1 || page == 2) &&
+           (type == LT_SLOT || type == LT_RAINFALL || type == LT_ENERGYFLOW || type == LT_CAMERA || (type >= LT_CAMERA2 && type <= LT_CAMERA4)));
+}
+
 void layout_load_named(const char * name) {
     char path[256];
     FILE * f = fopen(layout_path(name, path, sizeof path), "r");
     if (!f) { layout_reset_default(); return; }
     g_layout.count = 0;
     char line[160];
+    int old = 1;
     while (fgets(line, sizeof line, f) && g_layout.count < LAYOUT_MAX_TILES) {
+        if (strncmp(line, "pages=", 6) == 0) old = 0;
         if (strncmp(line, "tile=", 5) != 0) continue;
         layout_tile_t t = { .slot = -1 };
         int got = sscanf(line + 5, "%d,%d,%d,%d,%d,%d,%d,%d",
@@ -128,28 +137,24 @@ void layout_load_named(const char * name) {
     fclose(f);
     if (g_layout.count == 0) layout_reset_default();   /* empty/garbled → defaults */
 
-    /* Drop tiles on a page that can't show them. The editor used to offer every
-     * type on page 2, but page 2 only renders slots + the rain tile: a news
-     * tile added there came out as an empty slot on page 2 AND as the real
-     * ticker on page 1 at the page-2 position, over the page-1 tiles. */
-    /* Also drop a second VISIBLE tile of the same type (slots excepted): each
-     * type is one object on the home screen, so a duplicate (e.g. a rain tile
-     * on both pages, seen on a Toon 1) only showed up as an empty slot. */
+    /* Drop tiles on a page that does not exist, and a second VISIBLE tile of the same type on
+     * the same page (slots excepted): a type is one object on the home screen, which moves to
+     * the page on show. */
     {
         int w = 0;
         for (int i = 0; i < g_layout.count; i++) {
             const layout_tile_t * t = &g_layout.tiles[i];
-            if (!layout_type_fits_page(t->type, t->page)) {
-                fprintf(stderr, "[layout] dropped '%s' on page %d: that page can't show it\n",
+            if (t->page < 0 || t->page >= LAYOUT_PAGES || (old && !was_on_page(t->type, t->page))) {
+                fprintf(stderr, "[layout] dropped '%s' on page %d: not on that page\n",
                         layout_type_name(t->type), t->page + 1);
                 continue;
             }
             int dup = 0;
             if (t->type != LT_SLOT && t->visible)
                 for (int k = 0; k < w && !dup; k++)
-                    dup = g_layout.tiles[k].type == t->type && g_layout.tiles[k].visible;
+                    dup = g_layout.tiles[k].type == t->type && g_layout.tiles[k].visible && (old || g_layout.tiles[k].page == t->page);
             if (dup) {
-                fprintf(stderr, "[layout] dropped second '%s' on page %d: shown once only\n",
+                fprintf(stderr, "[layout] dropped second '%s' on page %d: once per page\n",
                         layout_type_name(t->type), t->page + 1);
                 continue;
             }
@@ -183,7 +188,7 @@ void layout_load_named(const char * name) {
     int thermo_idx = -1;
     for (int i = 0; i < g_layout.count; i++) {
         if (g_layout.tiles[i].type == LT_CLOCK) has_clock = 1;
-        if (g_layout.tiles[i].type == LT_THERMOSTAT) thermo_idx = i;
+        if (g_layout.tiles[i].type == LT_THERMOSTAT && g_layout.tiles[i].page == 0) thermo_idx = i;
     }
     if (!has_clock && thermo_idx >= 0 && g_layout.count < LAYOUT_MAX_TILES) {
         layout_tile_t * th = &g_layout.tiles[thermo_idx];
@@ -210,6 +215,7 @@ void layout_save_named(const char * name) {
     char path[256];
     FILE * f = fopen(layout_path(name, path, sizeof path), "w");
     if (!f) return;
+    fprintf(f, "pages=%d\n", LAYOUT_PAGES);            /* first: see layout_load_named() */
     for (int i = 0; i < g_layout.count; i++) {
         const layout_tile_t * t = &g_layout.tiles[i];
         fprintf(f, "tile=%d,%d,%d,%d,%d,%d,%d,%d\n",
@@ -262,29 +268,16 @@ void layout_cell_px(int col, int row, int w, int h,
     if (ph) *ph = y1 - y0;
 }
 
-/* Page 1 (0) shows every type (an LT_SLOT there is a home Integratie tile); pages 2
- * and 3 (1, 2) show integration slots, the rain tile, Energiestroom and the
- * cameras only (on the page's overlay). Each other type is one object on page 1, placed from
- * layout_find(). */
-int layout_type_fits_page(int type, int page) {
-    if (page == 0) return 1;            /* LT_SLOT too: home Integratie tiles (TILE_SLOT_HOME_*) */
-    if (page == 1 || page == 2)
-        return type == LT_SLOT || type == LT_RAINFALL || type == LT_ENERGYFLOW || type == LT_CAMERA ||
-               (type >= LT_CAMERA2 && type <= LT_CAMERA4);
-    return 0;
-}
-
 static int g_page;                     /* the home page on show, or the one a tile is being built on */
 void layout_set_page(int page) { g_page = page; }
 
-/* The tile that places `type` on the home screen: on a page that can show it, the one on the page of
- * layout_set_page() first, then any visible one (a hidden duplicate earlier in the list used to win and
+/* The tile that places `type` on the home screen: the one on the page of layout_set_page() first, then any visible one (a hidden duplicate earlier in the list used to win and
  * hide the tile). */
 const layout_tile_t * layout_find(int type) {
     const layout_tile_t * hidden = NULL, * other = NULL;
     for (int i = 0; i < g_layout.count; i++) {
         const layout_tile_t * t = &g_layout.tiles[i];
-        if (t->type != type || !layout_type_fits_page(type, t->page)) continue;
+        if (t->type != type) continue;
         if (t->visible && t->page == g_page) return t;
         if (t->visible && !other) other = t;
         if (!hidden) hidden = t;
@@ -638,14 +631,12 @@ int layout_tile_slot(const layout_t * L, int i) {
     if (!L || i < 0 || i >= L->count) return -1;
     const layout_tile_t * t = &L->tiles[i];
     if (!t->visible) return -1;
-    if (t->page == 0) {
-        switch (t->type) {
-            case LT_ENERGY: return TILE_SLOT_ENERGY;
-            case LT_FAMILY: return TILE_SLOT_FAMILY;
-            case LT_VENT:   return TILE_SLOT_VENT;
-            case LT_WATER:  return TILE_SLOT_WATER;
-            default: break;
-        }
+    switch (t->type) {
+        case LT_ENERGY: return TILE_SLOT_ENERGY;
+        case LT_FAMILY: return TILE_SLOT_FAMILY;
+        case LT_VENT:   return TILE_SLOT_VENT;
+        case LT_WATER:  return TILE_SLOT_WATER;
+        default: break;
     }
     if (t->type != LT_SLOT) return -1;
     int k = 0;
@@ -654,8 +645,5 @@ int layout_tile_slot(const layout_t * L, int i) {
         if (!u->visible || u->page != t->page) continue;
         if (t->page == 1 || u->type == LT_SLOT) k++;
     }
-    if (t->page == 0) return k < TILE_SLOT_HOME_N ? TILE_SLOT_HOME_0 + k : -1;
-    if (t->page == 1) return k < TILE_SLOT_P1_N ? TILE_SLOT_P1_0 + k : -1;
-    if (t->page == 2) return k < TILE_SLOT_P3_N ? TILE_SLOT_P3_0 + k : -1;
-    return -1;
+    return k < tile_slot_page_n(t->page) ? tile_slot_page_first(t->page) + k : -1;
 }

@@ -689,7 +689,7 @@ int screen_dim_layout_editor_sim_geo(int * x0, int * y0, int * cw, int * ch) {
     *x0 = G.x0; *y0 = G.y0; *cw = G.cw; *ch = G.ch;
     return 1;
 }
-/* 0 Verplaats, 1 Formaat, 2 trash, 3 Opslaan, 4..7 tabs, 8 X, 9 the close popup, 10 Kies app, 11 + Tegel,
+/* 0 Verplaats, 1 Formaat, 2 trash, 3 Opslaan, 4..6 and 7 the tabs of pages 1..3 and Dimscherm, -4 and -5 those of pages 4 and 5, 8 X, 9 the close popup, 10 Kies app, 11 + Tegel,
  * 12 Gebruik standaard, 13 the reset popup, 14 the first button of the + Tegel list, 20+i the rect of block i */
 lv_obj_t * screen_dim_layout_editor_sim_obj(int which) {
     if (!modal) return NULL;
@@ -698,7 +698,9 @@ lv_obj_t * screen_dim_layout_editor_sim_obj(int which) {
     case 0: case 1: return mode_btn[which];
     case 2: return del_btn;
     case 3: return save_btn;
-    case 4: case 5: case 6: case 7: return tab_btn[which - 4];
+    case 4: case 5: case 6: return tab_btn[which - 4];
+    case 7: return tab_btn[LE_TABS - 1];
+    case -4: case -5: return tab_btn[-which - 1];
     case 8: return pg.close;
     case 9: return close_modal;
     case 10: return app_btn;

@@ -9,11 +9,12 @@
  *
  * Persisted to /mnt/data/toonui_layout.cfg, one tile per line:
  *   tile=<type>,<page>,<col>,<row>,<w>,<h>,<visible>,<slot>
+ * after a first line pages=<n> (files without it are from before the five pages).
  * A missing/empty file seeds the built-in default arrangement, so behaviour is
  * unchanged until the user edits the layout in the "Indeling" editor. */
 
-#define LAYOUT_PAGES     3    /* home page 1 + swipe pages 2 and 3 */
-#define LAYOUT_MAX_TILES 36   /* all pages together (page 3: up to 12 slots) */
+#define LAYOUT_PAGES     5    /* home page 1 + swipe pages 2..5 */
+#define LAYOUT_MAX_TILES 80   /* all pages together */
 #define LAYOUT_COLS      12      /* grid columns across the screen */
 #define LAYOUT_ROWS       8      /* grid rows down the screen      */
 #define LAYOUT_NAME_MAX  24      /* max preset-name length (incl. NUL) */
@@ -140,10 +141,9 @@ void layout_cell_px(int col, int row, int w, int h,
 const char * layout_type_name(int type);   /* human label for the editor palette */
 
 /* The tile_slots.h slot that tile i of L shows on the home screen, or -1 when its content
- * cannot be chosen. Home: Energie/Familie/Ventilatie/Water -> slots 0..3, and the k-th
- * Integratie tile -> TILE_SLOT_HOME_0 + k. Page 2: the k-th visible tile of any type
- * (an Integratie tile only). Page 3: the k-th Integratie tile. Keep in step with
- * screen_home.c and ed_slot_of() in screen_layout_editor.c. */
+ * cannot be chosen. Energie/Familie/Ventilatie/Water -> slots 0..3, on every page. An
+ * Integratie tile: the k-th of its page -> slot k of that page (tile_slot_page_first()); on
+ * page 2 every visible tile counts for k, whatever its type (as it always was). */
 int layout_tile_slot(const layout_t * L, int i);
 
 /* Smallest grid span (in cells) a tile type's content renders sensibly at.
@@ -152,14 +152,10 @@ int layout_tile_slot(const layout_t * L, int i);
  * forecast) report min height 1. Writes 0 to both for an unknown type. */
 void layout_type_min(int type, int * min_w, int * min_h);
 
-/* The placed tile of `type` (a visible one first, on a page that can show
- * it), or NULL if none. */
+/* The placed tile of `type` (a visible one first), or NULL if none. A type can be on
+ * several pages, each with its own place and size; once per page (Integratie tiles: more). */
 const layout_tile_t * layout_find(int type);
 void layout_set_page(int page);     /* the page on show: its tile goes first in layout_find() */
-
-/* 1 if home page `page` (0 = page 1, 1 = page 2, 2 = page 3) can show tile
- * type `type`: pages 2 and 3 only render integration slots and the rain tile. */
-int layout_type_fits_page(int type, int page);
 
 /* "Push & re-pack" reflow. `moved` is already at its desired col/row/w/h; shove
  * the other visible tiles on its page straight down to clear any collision with

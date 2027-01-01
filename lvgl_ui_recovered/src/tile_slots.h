@@ -19,7 +19,7 @@
  *   tile_slot_water=<integration-id>
  * Empty value → built-in behaviour for that slot (HomeWizard P1, Life360,
  * Itho, HWE-WTR respectively). The later slots (below) are stored as
- * tile_slot_p1_<n>, tile_slot_home_<n>, tile_slot_dim and tile_slot_p3_<n>.
+ * tile_slot_p1_<n>, tile_slot_home_<n>, tile_slot_dim and tile_slot_p3_<n> .. _p5_<n>.
  *
  * BoxTalk dispatch — when toonui starts, tile_slots_init() scans
  * /mnt/data/integrations/<id>/manifest.json, registers each integration,
@@ -54,7 +54,21 @@
  * numbers above (and the settings that store them by number) stay as they were. */
 #define TILE_SLOT_DIM2    33
 #define TILE_SLOT_DIM_N   4                           /* Integratie blocks on the dim screen */
-#define TILE_SLOT_COUNT   36
+/* Pages 4 and 5: as page 3. */
+#define TILE_SLOT_P4_0    36
+#define TILE_SLOT_P4_N    12
+#define TILE_SLOT_P5_0    48
+#define TILE_SLOT_P5_N    12
+#define TILE_SLOT_COUNT   60
+/* The Integratie tiles of a home page (0..4): the slot of the first, and how many there can be. */
+static inline int tile_slot_page_first(int page) {
+    return page == 0 ? TILE_SLOT_HOME_0 : page == 1 ? TILE_SLOT_P1_0 : page == 2 ? TILE_SLOT_P3_0
+         : page == 3 ? TILE_SLOT_P4_0 : TILE_SLOT_P5_0;
+}
+static inline int tile_slot_page_n(int page) {
+    return page == 0 ? TILE_SLOT_HOME_N : page == 1 ? TILE_SLOT_P1_N : page == 2 ? TILE_SLOT_P3_N
+         : page == 3 ? TILE_SLOT_P4_N : page == 4 ? TILE_SLOT_P5_N : 0;
+}
 /* The slot of dim Integratie block k (0..TILE_SLOT_DIM_N-1), and the block of a slot (-1: not one). */
 static inline int tile_slot_dim_k(int k) { return k <= 0 ? TILE_SLOT_DIM : TILE_SLOT_DIM2 + k - 1; }
 static inline int tile_slot_dim_index(int slot) {

@@ -4043,6 +4043,237 @@ static int sim_layouttest(const char * dir) {
     return lt_fail ? 1 : 0;
 }
 
+/* `pages-test [dir]`: five home pages, every kind of tile on each of them (#155).
+ *   1. layouts that put every kind on several pages, each time with another size: on every page the tiles of that
+ *      page are there, at the place and size of that page, round and round, and no memory is kept;
+ *   2. the layout file: the same kind once per page, no page past the last, files from before as they were shown;
+ *   3. the Integratie tiles of pages 4 and 5: their slots, and what is bound to them through a save and a load;
+ *   4. the editor: its tabs, what "+ Tegel" offers, and a device, its colour and its app that stay with their tile
+ *      when a tile before it is deleted.
+ * Exit 1 when a check fails. Run it with TOONUI_DATA_DIR pointing at an empty directory: it saves layouts. */
+#include <stdarg.h>
+extern void modal_close(lv_event_t * e);
+extern lv_obj_t * screen_home_sim_kind(int type, int * page);
+static void sim_ext_color_devices(int open);
+#ifdef __SANITIZE_ADDRESS__           /* the exact number of bytes in use; mallinfo counts glibc's own cache too, so without ASan it is not looked at */
+size_t __sanitizer_get_current_allocated_bytes(void);
+#define PT_LIVE() ((long)__sanitizer_get_current_allocated_bytes())
+#else
+#define PT_LIVE() 0L
+#endif
+static int pt_n, pt_fail;
+static void pt_check(int ok, const char * fmt, ...) __attribute__((format(printf, 2, 3)));
+static void pt_check(int ok, const char * fmt, ...) {
+    pt_n++;
+    if (!ok) pt_fail++;
+    if (ok && !getenv("SIM_TEST_VERBOSE")) return;
+    va_list a; va_start(a, fmt);
+    fprintf(stderr, "[pages] %s ", ok ? "ok  " : "FAIL");
+    vfprintf(stderr, fmt, a); fputc('\n', stderr);
+    va_end(a);
+}
+static void pt_dump(const char * dir, const char * name) {
+    if (!dir) return;
+    char p[300]; snprintf(p, sizeof p, "%s/pages_%s.ppm", dir, name);
+    pump(40); dump_ppm(p);
+}
+static void pt_add(int type, int page, int c, int r, int w, int h) {
+    if (g_layout.count < LAYOUT_MAX_TILES)
+        g_layout.tiles[g_layout.count++] = (layout_tile_t){ .type = type, .page = page, .col = c, .row = r, .w = w, .h = h, .visible = 1, .slot = -1 };
+}
+/* Every kind but the Integratie tile, over the pages: 1, 3 and 5 have nine tiles of 4 wide, 2 and 4 four of 6x4. */
+static void pt_layout(int s) {
+    int k[LT_COUNT], n = 0;
+    for (int t = 1; t < LT_COUNT; t++) if (t != LT_SLOT) k[n++] = t;
+    g_layout.count = 0;
+    for (int i = 0; i < 9; i++) {
+        int c = (i % 3) * 4, r = (i / 3) * 3, h = i < 6 ? 3 : 2;
+        pt_add(k[(s + i) % n], 0, c, r, 4, h);
+        pt_add(k[(s + 9 + i) % n], 2, c, r, 4, h);
+        pt_add(k[(s + 18 + i) % n], 4, c, r, 4, h);
+    }
+    for (int i = 0; i < 4; i++) {
+        pt_add(k[(s + i * 7) % n], 1, (i % 2) * 6, (i / 2) * 4, 6, 4);
+        pt_add(k[(s + 3 + i * 7) % n], 3, (i % 2) * 6, (i / 2) * 4, 6, 4);
+    }
+}
+static void pt_home(void) {                                /* the home screen again, from g_layout */
+    screen_home_destroy();
+    lv_scr_load(screen_home_create());
+    pump(10);
+}
+static void pt_page_ok(int pg, const char * what) {
+    for (int i = 0; i < g_layout.count; i++) {
+        const layout_tile_t * L = &g_layout.tiles[i];
+        if (L->page != pg || L->type == LT_SLOT) continue;
+        int on = -1, x, y, w, h;
+        lv_obj_t * o = screen_home_sim_kind(L->type, &on);
+        layout_cell_px(L->col, L->row, L->w, L->h, &x, &y, &w, &h);
+        lv_area_t a = { 0, 0, 0, 0 };
+        if (o) { lv_obj_update_layout(o); lv_obj_get_coords(o, &a); }
+        int hid = 0;
+        for (lv_obj_t * p = o ? lv_obj_get_parent(o) : NULL; p; p = lv_obj_get_parent(p)) hid |= lv_obj_has_flag(p, LV_OBJ_FLAG_HIDDEN);
+        pt_check(o && on == pg && !hid, "%s: '%s' is on page %d (it is on %d)", what, layout_type_name(L->type), pg + 1, on + 1);
+        pt_check(o && a.x1 >= x && a.y1 >= y && a.x2 <= x + w && a.y2 <= y + h &&
+                 lv_area_get_width(&a) >= w - 24 && lv_area_get_height(&a) >= h - 24,
+                 "%s: '%s' has its place and size of page %d: %d,%d %dx%d in %d,%d %dx%d", what, layout_type_name(L->type), pg + 1,
+                 (int)a.x1, (int)a.y1, (int)lv_area_get_width(&a), (int)lv_area_get_height(&a), x, y, w, h);
+    }
+}
+static void pt_load(const char * txt) {
+    char p[300]; snprintf(p, sizeof p, "%s/toonui_layout_pt.cfg", getenv("TOONUI_DATA_DIR") ? getenv("TOONUI_DATA_DIR") : ".");
+    FILE * f = fopen(p, "w");
+    if (f) { fputs(txt, f); fclose(f); }
+    layout_load_named("pt");
+}
+static int sim_pagestest(const char * dir) {
+    ui_init();
+    pump(40);
+    sim_ext_color_devices(1);
+    char nm[40];
+
+    /* 1. the pages */
+    for (int s = 0; s < 27; s += 4) {
+        char what[24]; snprintf(what, sizeof what, "layout %d", s);
+        pt_layout(s);
+        pt_home();
+        static const int order[] = { 0, 1, 2, 3, 4, 0, 3, 1, 4, 2, 0 };
+        for (unsigned i = 0; i < sizeof order / sizeof order[0]; i++) {
+            screen_home_force_page(order[i]); pump(2);
+            pt_check(screen_home_page() == order[i], "%s: page %d is on show", what, order[i] + 1);
+            pt_page_ok(order[i], what);
+            if (i < 5) { snprintf(nm, sizeof nm, "%02d_%d", s, order[i] + 1); pt_dump(dir, nm); }
+        }
+        if (s) continue;
+        long m0 = 0;
+        for (int r = 0; r < 24; r++) {                     /* round and round: nothing stays behind */
+            if (r == 8) m0 = PT_LIVE();
+            for (int p = 0; p < LAYOUT_PAGES; p++) { screen_home_force_page(p); pump(1); }
+        }
+        long grown = PT_LIVE() - m0;
+        pt_check(grown < 2048, "80 page changes keep no memory (%ld bytes)", grown);
+    }
+    /* the page button goes past all five, and back to the first */
+    for (int i = 1; i <= LAYOUT_PAGES; i++) {
+        sim_tap(DISP_HOR - SX(20), DISP_VER - SY(10)); pump(20);
+        pt_check(screen_home_page() == i % LAYOUT_PAGES, "the page button: page %d", i % LAYOUT_PAGES + 1);
+    }
+    /* page 2 without tiles lies over page 1: what page 1 and page 3 share is back on page 1 then */
+    g_layout.count = 0;
+    pt_add(LT_THERMOSTAT, 0, 0, 2, 6, 4); pt_add(LT_CLOCK, 0, 0, 0, 6, 2); pt_add(LT_ENERGY, 0, 6, 0, 6, 4);
+    pt_add(LT_THERMOSTAT, 2, 4, 4, 4, 4); pt_add(LT_CLOCK, 2, 0, 0, 4, 2);
+    pt_home();
+    screen_home_force_page(2); pump(3); pt_page_ok(2, "empty page 2");
+    screen_home_force_page(1); pump(3);
+    int on = -1;
+    pt_check(screen_home_sim_kind(LT_THERMOSTAT, &on) && on == 0, "page 2 without tiles, from page 3: the thermostat beside it");
+    pt_check(screen_home_sim_kind(LT_CLOCK, &on) && on == 0, "page 2 without tiles, from page 3: the clock beside it");
+    pt_dump(dir, "fixed2");
+
+    /* 2. the layout file */
+    pt_load("pages=5\ntile=14,0,0,0,4,2,1,-1\ntile=1,0,0,2,4,3,1,-1\ntile=6,0,9,0,3,2,1,-1\n"
+            "tile=6,1,0,0,6,4,1,-1\ntile=6,4,0,0,4,3,1,-1\ntile=6,4,4,0,4,3,1,-1\n"      /* Energie: pages 1, 2 and 5; twice on 5 */
+            "tile=1,3,0,0,7,5,1,-1\n"                                                       /* a big thermostat on page 4 */
+            "tile=5,5,0,0,4,3,1,-1\ntile=5,-1,0,0,4,3,1,-1\n");                           /* pages that do not exist */
+    pt_check(g_layout.count == 6, "the file keeps 6 of its 9 tiles (%d)", g_layout.count);
+    layout_set_page(4);
+    const layout_tile_t * L = layout_find(LT_ENERGY);
+    pt_check(L && L->page == 4 && L->w == 4, "Energie on page 5: the tile of page 5");
+    layout_set_page(2);
+    L = layout_find(LT_ENERGY);
+    pt_check(L && L->page == 0 && L->w == 3, "Energie on a page without it: the first one");
+    layout_set_page(0);
+    pt_check(g_layout.count == 6 && g_layout.tiles[5].w == 7 && g_layout.tiles[5].h == 5, "the big thermostat of page 4 keeps its size");
+    layout_save_named("pt");
+    layout_t was = g_layout;
+    layout_load_named("pt");
+    pt_check(!memcmp(&was, &g_layout, sizeof was), "saved and loaded: the same layout");
+    /* a file from before: what was never on the screen does not come up, and the apps keep their tiles */
+    pt_load("tile=14,0,0,0,4,2,1,-1\ntile=1,0,0,2,4,3,1,-1\ntile=15,0,4,0,4,3,1,-1\n"
+            "tile=3,1,0,0,12,1,1,-1\ntile=15,1,0,1,4,3,1,-1\ntile=12,1,4,1,4,3,1,-1\ntile=12,2,0,0,4,3,1,-1\ntile=5,2,4,0,4,3,1,-1\n");
+    pt_check(g_layout.count == 5 && g_layout.tiles[3].type == LT_SLOT && layout_tile_slot(&g_layout, 3) == TILE_SLOT_P1_0 &&
+             layout_tile_slot(&g_layout, 4) == TILE_SLOT_P3_0, "a file from before the five pages: as it was shown (%d tiles)", g_layout.count);
+
+    /* 3. the Integratie tiles of pages 4 and 5 */
+    g_layout.count = 0;
+    pt_add(LT_CLOCK, 0, 0, 0, 4, 2);
+    pt_add(LT_THERMOSTAT, 0, 0, 2, 4, 3);
+    for (int i = 0; i < 3; i++) pt_add(LT_SLOT, 3, i * 4, 0, 4, 3);      /* tiles 2, 3, 4 */
+    pt_add(LT_WASTE, 4, 0, 0, 4, 3);
+    pt_add(LT_SLOT, 4, 4, 0, 4, 3);                                     /* tile 6 */
+    pt_add(LT_ENERGY, 4, 8, 0, 4, 3);
+    pt_check(layout_tile_slot(&g_layout, 2) == 36 && layout_tile_slot(&g_layout, 4) == 38, "page 4: slots 36..38");
+    pt_check(layout_tile_slot(&g_layout, 6) == 48 && layout_tile_slot(&g_layout, 7) == TILE_SLOT_ENERGY, "page 5: slot 48, and Energie has its own");
+    tile_ext_bind(36, TEXT_HY, "gd", "Garagedeur");
+    tile_slots_bind(37, "local:clock");
+    tile_ext_bind(38, TEXT_HY, "lamp", "Lamp keuken");
+    tile_ext_set_color_mode(38, TILE_EXT_COL_ON_GREEN);
+    tile_ext_bind(48, TEXT_HY, "gd", "Garagedeur");
+    settings_save();
+    static settings_t kept;
+    kept = settings;
+    memset(settings.tile_slot_page45, 0, sizeof settings.tile_slot_page45);
+    memset(settings.tile_slot_ext_p45, 0, sizeof settings.tile_slot_ext_p45);
+    memset(settings.tile_ext_color_p45, 0, sizeof settings.tile_ext_color_p45);
+    settings_load();
+    int same = !strcmp(kept.tile_ext_color_p45, settings.tile_ext_color_p45);
+    for (int i = 0; i < 24; i++)
+        same = same && !strcmp(kept.tile_slot_page45[i], settings.tile_slot_page45[i]) && !strcmp(kept.tile_slot_ext_p45[i], settings.tile_slot_ext_p45[i]);
+    pt_check(same && settings.tile_slot_page45[12][0], "pages 4 and 5 through a save and a load");
+    tile_ext_t x;
+    pt_check(tile_ext_get(48, &x) && x.have, "the device of page 5's tile is found");
+    pt_home();
+    screen_home_force_page(3); pump(20); pt_dump(dir, "slots_4");
+    screen_home_force_page(4); pump(20); pt_dump(dir, "slots_5");
+    screen_home_force_page(0); pump(5);
+    screen_settings_open_tile_map_for(48); pump(20); pt_dump(dir, "content_5");
+    modal_close(NULL); pump(10);
+
+    /* 4. the editor */
+    screen_layout_editor_show(); pump(30); pt_dump(dir, "editor");
+    static const int tab[LAYOUT_PAGES] = { 4, 5, 6, -4, -5 };
+    for (int p = 0; p < LAYOUT_PAGES; p++) {
+        lt_tap_obj(screen_layout_editor_sim_obj(tab[p])); pump(20);
+        pt_check(screen_layout_editor_sim_page() == p, "the editor's tab of page %d", p + 1);
+    }
+    lv_obj_t * row = lv_obj_get_parent(screen_layout_editor_sim_obj(4));
+    lv_area_t ra, ba, la; lv_obj_get_coords(row, &ra);
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(row); i++) {
+        lv_obj_t * b = lv_obj_get_child(row, i);
+        lv_obj_get_coords(b, &ba); lv_obj_get_coords(lv_obj_get_child(b, 0), &la);
+        pt_check(ba.x2 <= ra.x2 && la.x1 >= ba.x1 && la.x2 <= ba.x2 && lv_area_get_width(&ba) >= 44, "the bottom row: button %d fits", (int)i);
+    }
+    /* page 5 has Afval and Energie: grey there; the clock and the thermostat of page 1 are not */
+    screen_layout_editor_sim_add(); pump(10);
+    int seen = 0;
+    for (int t = 0; t < 5; t++) {
+        ui_tile_add_sim_tab(t); pump(3);
+        for (int i = 0; i < ui_tile_add_sim_items(); i++) {
+            int ty = ui_tile_add_sim_item_type(i), grey = ui_tile_add_sim_item_grey(i);
+            if (ty == LT_WASTE || ty == LT_ENERGY) { seen++; pt_check(grey == 2, "'%s' is on page 5 already", layout_type_name(ty)); }
+            if (ty == LT_CLOCK || ty == LT_THERMOSTAT) { seen++; pt_check(grey == 0, "'%s' of page 1 can go on page 5 too", layout_type_name(ty)); }
+        }
+    }
+    pt_check(seen == 4, "all four are in the window (%d)", seen);
+    ui_tile_add_close(); pump(5);
+    /* page 4: delete the first of its three tiles; the clock app and the lamp with its colour stay where they are */
+    lt_tap_obj(screen_layout_editor_sim_obj(-4)); pump(20);
+    lt_tap_obj(screen_layout_editor_sim_obj(10 + 2)); pump(10);
+    lt_tap_obj(screen_layout_editor_sim_obj(2)); pump(10);
+    pt_check(screen_layout_editor_sim_count() == 7, "the trash can took one tile (%d left)", screen_layout_editor_sim_count());
+    screen_layout_editor_commit();
+    screen_layout_editor_close(); pump(10);
+    const char * b36 = tile_slots_binding_raw(36), * b37 = tile_slots_binding_raw(37), * b38 = tile_slots_binding_raw(38);
+    pt_check(b36 && !strcmp(b36, "local:clock"), "the clock app moved along (%s)", b36 ? b36 : "-");
+    pt_check(b37 && !strcmp(b37, "local:ext") && !strcmp(settings.tile_slot_ext_p45[1], "hy:lamp"), "the lamp moved along");
+    pt_check(tile_ext_color_mode(37) == TILE_EXT_COL_ON_GREEN && tile_ext_color_mode(38) == TILE_EXT_COL_NONE, "and its colour");
+    pt_check((!b38 || !b38[0]) && !settings.tile_slot_ext_p45[2][0], "the last slot is free");
+    pt_check(!strcmp(settings.tile_slot_ext_p45[12], "hy:gd"), "page 5 kept its door");
+
+    fprintf(stderr, "[pages] %d checks, %d failed\n", pt_n, pt_fail);
+    return pt_fail ? 1 : 0;
+}
+
 /* `formstest [dir]`: self-test of the settings forms built on ui_form (Webtoegang, Pincode, Homey, Philips Hue,
  * Clientmodus, Home Assistant). Per window: nothing sticks out of its block, of the screen or of the window;
  * no two controls overlap; the window fits the screen without scrolling. Per screen the logic: what the switches
@@ -10701,6 +10932,7 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "savetest")) return sim_savetest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "timetest")) return sim_timetest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "nettest")) return sim_nettest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "pages-test")) return sim_pagestest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "layouttest")) return sim_layouttest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "tiletest")) return sim_tiletest(argc > 2 ? argv[2] : NULL, argc > 3 ? argv[3] : NULL);
     /* `toonui-sim addlist <dir>`: the "+ Tegel" list of the home and the dim editor, as pictures. */

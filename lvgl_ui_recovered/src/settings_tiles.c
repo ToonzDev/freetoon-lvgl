@@ -214,7 +214,7 @@ lv_obj_t * marketplace_button(lv_obj_t * parent) {
 static int        tm_page = 0;
 static int        tm_sel = -1;                 /* index in g_layout.tiles, or -1 */
 static lv_obj_t * tm_map = NULL, * tm_panel = NULL;
-#define TM_DIM_PAGE 3                     /* the tab of the dim screen (the home pages are 0..2) */
+#define TM_DIM_PAGE LAYOUT_PAGES           /* the tab of the dim screen, after the home pages */
 #define TM_DIM_SEL   1000                  /* tm_sel for dim block id = TM_DIM_SEL + id */
 static lv_obj_t * tm_tab[LAYOUT_PAGES + 1];
 static int        tm_y0 = 70;
@@ -693,19 +693,22 @@ static void tm_build_panel(void) {
 }
 
 static void tm_build_tabs(void) {
-    int on_p3 = 0;                                        /* page 3 exists only when the layout puts a tile on it */
+    int on[LAYOUT_PAGES + 1] = {0};                       /* pages 3..5 exist only when the layout puts a tile on them */
+    on[0] = on[1] = on[TM_DIM_PAGE] = on[tm_page] = 1;
     for (int i = 0; i < g_layout.count; i++)
-        if (g_layout.tiles[i].visible && g_layout.tiles[i].page == 2) on_p3 = 1;
+        if (g_layout.tiles[i].visible) on[g_layout.tiles[i].page] = 1;
     int nshow = 0;
-    for (int k = 0; k <= LAYOUT_PAGES; k++) nshow += !(k == 2 && !on_p3 && tm_page != 2);
-    int gap = SX(8), tw = (tm_mw - (nshow - 1) * gap) / (nshow ? nshow : 1);   /* the tabs fill the map's width */
-    for (int k = 0, shown = 0; k <= LAYOUT_PAGES; k++) {
-        int hide = (k == 2 && !on_p3 && tm_page != 2);
+    for (int k = 0; k <= LAYOUT_PAGES; k++) nshow += on[k];
+    int gap = SX(8), nw = SX(52);                         /* the tabs fill the map's width; "2".."5" are narrow */
+    int ww = (tm_mw - (nshow - 1) * gap - (nshow - 2) * nw) / 2;
+    for (int k = 0, x = 0; k <= LAYOUT_PAGES; k++) {
+        int w = k == 0 || k == TM_DIM_PAGE ? ww : nw;
         lv_obj_set_style_bg_color(tm_tab[k], lv_color_hex(k == tm_page ? 0x2e6e9e : 0x33445a), 0);
-        if (hide) { lv_obj_add_flag(tm_tab[k], LV_OBJ_FLAG_HIDDEN); continue; }
+        if (!on[k]) { lv_obj_add_flag(tm_tab[k], LV_OBJ_FLAG_HIDDEN); continue; }
         lv_obj_clear_flag(tm_tab[k], LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_width(tm_tab[k], tw);
-        lv_obj_set_pos(tm_tab[k], shown++ * (tw + gap), tm_y0 + tm_mh + SY(10));   /* under the map */
+        lv_obj_set_width(tm_tab[k], w);
+        lv_obj_set_pos(tm_tab[k], x, tm_y0 + tm_mh + SY(10));   /* under the map */
+        x += w + gap;
     }
 }
 
@@ -748,8 +751,10 @@ static void tm_open(int slot) {
     lv_obj_add_event_cb(tm_map, tm_on_del, LV_EVENT_DELETE, &tm_map);
 
     for (int k = 0; k <= LAYOUT_PAGES; k++) {
-        const char * nm = k == 0 ? tr("Hoofdscherm", "Home") : (k == 1 ? tr("Pagina 2", "Page 2")
-                        : (k == 2 ? tr("Pagina 3", "Page 3") : tr("Dimscherm", "Dim screen")));
+        char nm[24];
+        if (k == TM_DIM_PAGE) snprintf(nm, sizeof nm, "%s", tr("Dimscherm", "Dim screen"));
+        else if (k) snprintf(nm, sizeof nm, "%d", k + 1);
+        else snprintf(nm, sizeof nm, "%s", tr("Pagina 1", "Page 1"));
         tm_tab[k] = modal_small_btn(p, SX(130), nm, 0x33445a, tm_on_tab, k);
         lv_obj_set_height(tm_tab[k], SY(46));
     }

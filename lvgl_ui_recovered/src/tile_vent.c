@@ -103,17 +103,15 @@ static lv_obj_t * vent_btn_high  = NULL;
 static lv_obj_t * vent_btn_auto  = NULL;
 static lv_obj_t * vent_btn_timer = NULL;
 static int        vent_timer_step = 0;
+static const char * vent_timer_text(void) {
+    return vent_timer_step == 1 ? "10m" : vent_timer_step == 2 ? "20m" : vent_timer_step == 3 ? "30m" : tr("Timer", "Timer");
+}
 static void on_vent_timer(lv_event_t * e) {
     (void)e;
     vent_timer_step = (vent_timer_step + 1) & 3;
-    const char * cmd; const char * label;
-    switch (vent_timer_step) {
-        case 1:  cmd = "timer1"; label = "10m"; break;
-        case 2:  cmd = "timer2"; label = "20m"; break;
-        case 3:  cmd = "timer3"; label = "30m"; break;
-        default: cmd = "auto";   label = tr("Timer", "Timer"); vent_timer_step = 0; break;
-    }
-    if (vent_timer_lbl) ui_label_set_text(vent_timer_lbl, label);
+    static const char * const cmds[4] = { "auto", "timer1", "timer2", "timer3" };
+    const char * cmd = cmds[vent_timer_step];
+    if (vent_timer_lbl) ui_label_set_text(vent_timer_lbl, vent_timer_text());
     vent_send_vremote_async(cmd);
 }
 
@@ -240,7 +238,7 @@ void vt_tile_build(lv_obj_t * t, lv_obj_t * title_lbl, lv_obj_t ** state_out, lv
             if      (i == 0) disp = tr("Laag",  "Low");
             else if (i == 1) disp = tr("Hoog",  "High");
             else if (i == 2) disp = tr("Auto",  "Auto");
-            else             disp = tr("Timer", "Timer");
+            else             disp = vent_timer_text();
             ui_label_set_text(bl, disp);
             lv_obj_center(bl);
             if (btn[i].cb == on_vent_timer) { vent_timer_lbl = bl; vent_btn_timer = b; }

@@ -1,7 +1,7 @@
 #ifndef TOON_TILE_EXT_H
 #define TOON_TILE_EXT_H
 /* tile_ext — a Home Assistant entity, a Domoticz device or a Homey device on
- * an Integratie tile (home page, pages 2 and 3, the dim Integratie block).
+ * an Integratie tile (the home pages, the dim Integratie blocks).
  *
  * The tile's slot binding is "local:ext"; what it shows is in
  * settings.tile_slot_ext[slot]: "ha:<entity_id>", "dz:<idx>" or
@@ -13,7 +13,7 @@
 #include <time.h>
 #include <stddef.h>
 
-#define TILE_EXT_SLOTS 36          /* = TILE_SLOT_COUNT; settings.tile_slot_ext (0..32) + tile_slot_ext_more (33..35) */
+#define TILE_EXT_SLOTS 60          /* = TILE_SLOT_COUNT; settings.tile_slot_ext (0..32), tile_slot_ext_more (33..35), tile_slot_ext_p45 (36..59) */
 /* More entries, not tile slots: the values of the Energiestroom tile (tile_eflow.c), the EV
  * charger's power (settings.eflow_ev), the home battery's power (eflow_bat) and its charge level
  * (eflow_soc). Fetched and updated like the tiles' values. */
@@ -50,6 +50,11 @@ typedef struct {
  * backend for the value at once. */
 void tile_ext_bind(int slot, int kind, const char * id, const char * name);
 int  tile_ext_kind(int slot);                      /* TEXT_* of a slot (from settings) */
+/* A slot's device and colour as they are stored ("ha:..", or ""), for the layout editor: an Integratie
+ * tile that gets another slot takes them along. tile_ext_raw_set() does not save. */
+#define TILE_EXT_RAW_MAX 96
+void tile_ext_raw(int slot, char * out, size_t n, int * color);
+void tile_ext_raw_set(int slot, const char * v, int color);
 int  tile_ext_get(int slot, tile_ext_t * out);     /* 1 = bound (out filled) */
 /* "Home Assistant: sensor.x" / "Domoticz: apparaat 12" / "Homey: Lamp" for the assign dialog. */
 void tile_ext_describe(int slot, char * out, size_t n);

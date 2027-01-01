@@ -267,7 +267,7 @@ void wq_tile_preview(lv_obj_t * t, lv_obj_t * title) {
 /* ------------------------------------------ an Integratie tile ("local:wifiqr") */
 /* Slot tiles (home Integratie tiles, pages 2 and 3) bound to "local:wifiqr"
  * get a QR box over their value labels. */
-#define WQ_SLOTS 40
+#define WQ_SLOTS 56        /* every Integratie tile (tile_slots.h: 52) and a few */
 static struct { lv_obj_t * tile, * box, * qr, * mn, * sb; int sb_was_hidden; char last[300]; } g_sl[WQ_SLOTS];
 
 static void on_slot_box_delete(lv_event_t * e) {

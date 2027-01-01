@@ -15,7 +15,7 @@
 #include "layout.h"
 
 typedef struct {
-    int page;                    /* the home page being edited, 0..2 */
+    int page;                    /* the home page being edited, 0..LAYOUT_PAGES-1 */
     int replace;                 /* 1: change the type of one tile of size cur_w x cur_h (no map, no sizes) */
     int cur_w, cur_h;
     const layout_tile_t * tiles; /* the working copy: every tile of every page */
