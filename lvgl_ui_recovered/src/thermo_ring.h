@@ -50,6 +50,10 @@ const char * thermo_ring_program_text(int with_stand, uint32_t * col);
 #define THERMO_STAND_BG (settings.home_light_mode ? 0xd0d8e2u : (theme_index() == UI_THEME_BLUE ? 0x243242u : THEME_BTN_BG))
 #define THERMO_STAND_ON (theme_is_colorful() ? THEME_BTN_ACCENT : 0x3377ccu)
 
+/* Boost: its own colour (not the amber of a holiday), on a stand, its button and the words on the ring. */
+#define THERMO_BOOST    (settings.home_light_mode ? 0xd9480f : 0xff7030)
+#define THERMO_BOOST_BG (settings.home_light_mode ? 0xffd9c4 : 0x54301e)
+
 /* The program runs, also while a change by hand lasts until its next switch. */
 int thermo_schedule_on(void);
 

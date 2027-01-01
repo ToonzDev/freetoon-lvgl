@@ -93,9 +93,9 @@ static int cur_setpoint(void) {
 
 static void adjusting(ring_t * r) { r->adj_until = time(NULL) + ADJ_SECONDS; }
 
-static void apply_cb(void * ctx) { thermostat_setpoint_user((int)(intptr_t)ctx / 10.0f); }
-static void up_cb(void * ctx)    { (void)ctx; thermostat_setpoint_increase(); }
-static void down_cb(void * ctx)  { (void)ctx; thermostat_setpoint_decrease(); }
+static void apply_cb(void * ctx) { thermo_boost_forget(); thermostat_setpoint_user((int)(intptr_t)ctx / 10.0f); }
+static void up_cb(void * ctx)    { (void)ctx; thermo_boost_forget(); thermostat_setpoint_increase(); }
+static void down_cb(void * ctx)  { (void)ctx; thermo_boost_forget(); thermostat_setpoint_decrease(); }
 
 static void hold(int v) { g_hold_val = v; g_hold_until = time(NULL) + HOLD_SECONDS; }
 
@@ -587,7 +587,11 @@ static void tile_state(ring_t * r, boiler_t * b) {
         if (!lock || r->d < 112 || (r->flags & THERMO_RING_BESIDE)) return;
         b->f = b->t = b->x = b->fpc = b->tpc = 0;
     }
-    if (!stands || lock || (!busy && !thermo_schedule_on())) { b->txt = thermo_ring_program_text(!stands, &b->scol); b->sub[0] = 0; }
+    if (!lock && thermo_boost_active()) {                /* Boost +1: the time left, in the colour of the boost */
+        static char bt[24];
+        snprintf(bt, sizeof bt, tr("Boost %d min", "Boost %d min"), thermo_boost_minutes());
+        b->txt = bt; b->scol = THERMO_BOOST; b->sub[0] = 0;
+    } else if (!stands || lock || (!busy && !thermo_schedule_on())) { b->txt = thermo_ring_program_text(!stands, &b->scol); b->sub[0] = 0; }
     else if (b->scol == COL_PRE) b->scol = COL_NOTE;
     else if (b->scol == COL_OFF) b->scol = THEME_TEXT_DIM;
     if (r->d < 230 || lv_txt_get_width(b->sub, (uint32_t)strlen(b->sub), SF(12), 0, LV_TEXT_FLAG_NONE) > r->tw) b->sub[0] = 0;

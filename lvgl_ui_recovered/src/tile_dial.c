@@ -10,6 +10,7 @@
 #include "boxtalk.h"
 #include "thermostat.h"
 #include "thermo_quick.h"
+#include "thermo_bar.h"
 #include "preset_temps.h"
 #include "schedule.h"
 #include "pin_modal.h"
@@ -21,6 +22,9 @@
 #define T1 (DISP_VER < 600)
 
 static lv_obj_t * g_tile, * g_ring;
+static lv_obj_t * g_bar;          /* a holiday: the bar over the stands (thermo_bar.c) */
+static lv_obj_t * g_bolt[4];      /* the bolt of the stand that the boost runs on (hidden otherwise) */
+static lv_obj_t * g_strip[4];     /* the stands' colour strips: the stand that the boost runs on shows a bolt instead */
 static lv_obj_t * g_pre[4], * g_name[4], * g_temp[4];    /* the stands, their names and temperatures (NULL: no room) */
 static lv_obj_t * g_info, * g_boiler, * g_pct, * g_prog; /* the state in words: beside a low ring; g_prog alone: under a small one */
 static lv_obj_t * g_hvac;      /* "Verwarming staat uit in ReToon" (retoon_hvac_ui.h) */
@@ -35,6 +39,7 @@ static int stands_locked(void) { return thermo_holiday_active() || thermo_dayas_
  * stand; otherwise set the stand and stay manual. */
 static void preset_cb(void * ctx) {
     int s = (int)(intptr_t)ctx;
+    thermo_boost_forget();                                   /* a stand of your own: the boost is over, the new one stays */
     thermo_ring_drop_hold();
     if (!thermo_schedule_on() || toon_state.program_state == 0) thermostat_set_manual_preset(s);
     else                                                         thermostat_set_program(s);
@@ -46,8 +51,8 @@ static void on_preset(lv_event_t * e) {
 
 static void on_tile_delete(lv_event_t * e) {
     if (lv_event_get_target(e) != g_tile) return;
-    g_tile = g_ring = g_info = g_boiler = g_pct = g_prog = g_hvac = NULL;
-    for (int i = 0; i < 4; i++) g_pre[i] = g_name[i] = g_temp[i] = NULL;
+    g_tile = g_ring = g_info = g_boiler = g_pct = g_prog = g_hvac = g_bar = NULL;
+    for (int i = 0; i < 4; i++) g_pre[i] = g_name[i] = g_temp[i] = g_strip[i] = g_bolt[i] = NULL;
 }
 
 static lv_obj_t * label(lv_obj_t * parent, const lv_font_t * f, const char * text) {
@@ -91,13 +96,23 @@ static void stand(int i, int x, int y, int w, int h, int temps) {
         lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(s, 3, 0);
         lv_obj_clear_flag(s, LV_OBJ_FLAG_CLICKABLE);
+        g_strip[i] = s;
     }
+    g_bolt[i] = label(b, T1 ? &lv_font_montserrat_12 : &lv_font_montserrat_14, LV_SYMBOL_CHARGE);
+    lv_obj_set_style_text_color(g_bolt[i], lv_color_hex(THERMO_BOOST), 0);
+    lv_obj_align(g_bolt[i], LV_ALIGN_LEFT_MID, bar ? 7 : 6, 0);
+    lv_obj_add_flag(g_bolt[i], LV_OBJ_FLAG_HIDDEN);
     g_name[i] = label(b, f, settings.language == LANG_EN ? en[i] : nl[i]);
     if (bar) lv_obj_align(g_name[i], LV_ALIGN_LEFT_MID, lead, 0); else lv_obj_center(g_name[i]);
     if (temps) {
         g_temp[i] = label(b, f, "");
         lv_obj_align(g_temp[i], LV_ALIGN_RIGHT_MID, -10, 0);
     }
+}
+
+/* Over the stands while a holiday runs: one bar with Weg, the end and Stoppen... */
+static void hol_bar(int x, int y, int w, int h) {
+    g_bar = thermo_bar_create(g_tile, x, y, w, h, g_open);
 }
 
 /* Beside a low ring: what the boiler does, its percentage, and the program. */
@@ -142,7 +157,10 @@ static void place(int cw, int ch, int corner) {
         if (rh > maxh) { rh = maxh; if ((ch - 4 * rh - 3 * 8) / 2 > y0) y0 = (ch - 4 * rh - 3 * 8) / 2; }
         int x0 = (cw - (d + KNOB + gap + colw)) / 2, x1 = x0 + d + KNOB + gap;
         ring_at(x0 + (d + KNOB) / 2, (ch - ring_h(d)) / 2 + d / 2 + 1, d, stands ? 0 : THERMO_RING_BESIDE);
-        if (stands) for (int i = 0; i < 4; i++) stand(i, x1, y0 + i * (rh + vgap), colw, rh, colw >= (T1 ? 136 : 140));
+        if (stands) {
+            for (int i = 0; i < 4; i++) stand(i, x1, y0 + i * (rh + vgap), colw, rh, colw >= (T1 ? 136 : 140));
+            hol_bar(x1, y0, colw, 4 * rh + 3 * vgap);
+        }
         else info(x1 - 2, colw + 8, ch);                      /* a little into the padding of the tile: the words are long */
         return;
     }
@@ -158,6 +176,7 @@ static void place(int cw, int ch, int corner) {
             if (one) stand(i, i * (w + 6), by, w, bh, 0);
             else     stand(i, (i & 1) * (w + g2) - out, by + (i >> 1) * (bh + 6), w, bh, w >= (T1 ? 118 : 128));
         }
+        hol_bar(one ? 0 : -out, by, one ? cw : cw + 2 * out, one ? bh : 2 * bh + 6);
         return;
     }
     /* the ring alone. A small one has no words: the program goes under it when there is room */
@@ -191,20 +210,43 @@ void td_tile_build(lv_obj_t * tile, lv_obj_t * title, lv_event_cb_t on_open, int
 
 static void update_stands(void) {
     int on = thermo_schedule_on(), lock = stands_locked(), org = boxtalk_temp_override_origin();
+    int hol = thermo_holiday_active(), run = thermo_boost_active() && !lock;
     int hi = (toon_state.active_state >= 0 && toon_state.active_state <= 3) ? toon_state.active_state : org;
     for (int i = 0; i < 4; i++) {
+        /* a holiday: the bar over the stands (and the boost button) takes their place */
+        if (hol) ui_obj_add_flag(g_pre[i], LV_OBJ_FLAG_HIDDEN); else ui_obj_clear_flag(g_pre[i], LV_OBJ_FLAG_HIDDEN);
         /* the stand that runs has a border, and is filled while the program runs (in Handmatig: the border only) */
-        int act = !lock && i == hi, fill = act && on;
+        int act = !lock && i == hi, fill = act && on, bst = act && run;     /* bst: the boost runs on it: orange, with a bolt */
         ui_obj_set_style_border_width(g_pre[i], act ? 2 : 0, 0);
-        ui_obj_set_style_border_color(g_pre[i], lv_color_hex(settings.home_light_mode ? 0x1e2838 : 0xffffff), 0);
-        ui_obj_set_style_bg_color(g_pre[i], lv_color_hex(fill ? THERMO_STAND_ON : lock ? THEME_ROW_BG : THERMO_STAND_BG), 0);
-        lv_color_t tc = lv_color_hex(fill ? 0xffffff : lock ? THEME_TEXT_MUTED : settings.home_light_mode ? 0x1e2838 : THEME_TEXT_HI);
+        ui_obj_set_style_border_color(g_pre[i], lv_color_hex(bst ? THERMO_BOOST : settings.home_light_mode ? 0x1e2838 : 0xffffff), 0);
+        ui_obj_set_style_bg_color(g_pre[i], lv_color_hex(bst ? THERMO_BOOST_BG : fill ? THERMO_STAND_ON : lock ? THEME_ROW_BG : THERMO_STAND_BG), 0);
+        lv_color_t tc = lv_color_hex(fill || bst ? (bst && settings.home_light_mode ? 0x1e2838 : 0xffffff) : lock ? THEME_TEXT_MUTED : settings.home_light_mode ? 0x1e2838 : THEME_TEXT_HI);
         ui_obj_set_style_text_color(g_name[i], tc, 0);
+        if (g_strip[i]) { if (bst) ui_obj_add_flag(g_strip[i], LV_OBJ_FLAG_HIDDEN); else ui_obj_clear_flag(g_strip[i], LV_OBJ_FLAG_HIDDEN); }
+        {   /* the boost: a bolt in the place of the strip, or (no strip) before the name when there is room; else only the border.
+             * Without the boost everything stands where the stand was built: the name at the strip, or in the middle */
+            const lv_font_t * nf = lv_obj_get_style_text_font(g_name[i], 0);
+            int bolt = bst, room = lv_obj_get_width(g_pre[i]) - 4;
+            if (bolt && !g_strip[i] && text_w(lv_label_get_text(g_name[i]), nf) + 2 * 16 > room) bolt = 0;
+            if (bolt) ui_obj_clear_flag(g_bolt[i], LV_OBJ_FLAG_HIDDEN); else ui_obj_add_flag(g_bolt[i], LV_OBJ_FLAG_HIDDEN);
+            if (g_strip[i]) lv_obj_align(g_name[i], LV_ALIGN_LEFT_MID, 22, 0);
+            else if (bolt)  lv_obj_align(g_name[i], LV_ALIGN_CENTER, 8, 0);
+            else            lv_obj_align(g_name[i], LV_ALIGN_CENTER, 0, 0);
+        }
         if (!g_temp[i]) continue;
         ui_obj_set_style_text_color(g_temp[i], tc, 0);
         int v = preset_temps_get(i);
-        if (v >= 500) ui_label_set_text_fmt(g_temp[i], "%d.%d\xC2\xB0", v / 100, v / 10 % 10);
+        if (v >= 500 && bst && settings.boost_target_centi >= 500 && lv_obj_get_width(g_pre[i]) >= (T1 ? 180 : 200))
+            ui_label_set_text_fmt(g_temp[i], "%d.%d\xC2\xB0 " LV_SYMBOL_RIGHT " %d.%d\xC2\xB0", v / 100, v / 10 % 10,
+                                  settings.boost_target_centi / 100, settings.boost_target_centi / 10 % 10);
+        else if (v >= 500 && bst && settings.boost_target_centi >= 500)
+            ui_label_set_text_fmt(g_temp[i], "%d.%d\xC2\xB0", settings.boost_target_centi / 100, settings.boost_target_centi / 10 % 10);
+        else if (v >= 500) ui_label_set_text_fmt(g_temp[i], "%d.%d\xC2\xB0", v / 100, v / 10 % 10);
         else          ui_label_set_text(g_temp[i], "--");
+    }
+    if (g_bar) {
+        if (hol) { ui_obj_clear_flag(g_bar, LV_OBJ_FLAG_HIDDEN); thermo_bar_update(g_bar); }
+        else ui_obj_add_flag(g_bar, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
@@ -228,12 +270,12 @@ static void update_info(void) {
 
 /* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's widgets alone. */
 void td_tile_preview(lv_obj_t * tile, lv_obj_t * title) {
-#define TD_STATE(X) X(g_tile) X(g_ring) X(g_pre) X(g_name) X(g_temp) X(g_info) X(g_boiler) X(g_pct) X(g_prog) X(g_hvac) X(g_open)
+#define TD_STATE(X) X(g_tile) X(g_ring) X(g_bar) X(g_strip) X(g_bolt) X(g_pre) X(g_name) X(g_temp) X(g_info) X(g_boiler) X(g_pct) X(g_prog) X(g_hvac) X(g_open)
 #define TD_SAVE(v) __typeof__(v) sv_##v; memcpy(&sv_##v, &v, sizeof v);
 #define TD_LOAD(v) memcpy(&v, &sv_##v, sizeof v);
     TD_STATE(TD_SAVE)
-    g_info = g_boiler = g_pct = g_prog = g_hvac = NULL;
-    memset(g_pre, 0, sizeof g_pre); memset(g_name, 0, sizeof g_name); memset(g_temp, 0, sizeof g_temp);
+    g_info = g_boiler = g_pct = g_prog = g_hvac = g_bar = NULL;
+    memset(g_strip, 0, sizeof g_strip); memset(g_bolt, 0, sizeof g_bolt); memset(g_pre, 0, sizeof g_pre); memset(g_name, 0, sizeof g_name); memset(g_temp, 0, sizeof g_temp);
     td_tile_build(tile, title, NULL, 0);
     TD_STATE(TD_LOAD)
 #undef TD_SAVE
@@ -244,7 +286,7 @@ void td_tile_update(void) {
     if (!g_tile) return;
     rt_hvac_banner_sync(g_hvac);
     thermo_ring_update(g_ring);
-    thermo_ring_set_locked(g_ring, thermo_dayas_running());
+    thermo_ring_set_locked(g_ring, thermo_dayas_running() || thermo_holiday_active());   /* - and + dim, a tap opens the thermostat screen */
     if (g_pre[0]) update_stands();
     if (g_info) update_info();
     else if (g_prog) {

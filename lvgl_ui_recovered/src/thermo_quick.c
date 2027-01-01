@@ -79,6 +79,18 @@ void thermo_boost_stop(void) {
     fprintf(stderr, "[quick] boost stopped (%s)\n", still ? "restored" : "setpoint changed meanwhile, left as is");
 }
 
+void thermo_boost_forget(void) {
+    if (!settings.boost_until) return;
+    settings.boost_until = 0;
+    settings_save();
+    fprintf(stderr, "[quick] boost ended by a change, the new temperature stays\n");
+}
+
+int thermo_boost_minutes(void) {
+    if (!thermo_boost_active()) return 0;
+    return (int)(((time_t)settings.boost_until - time(NULL) + 59) / 60);
+}
+
 int thermo_holiday_active(void) {
     return settings.holiday_until > 0;
 }
