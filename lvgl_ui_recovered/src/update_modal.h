@@ -28,7 +28,7 @@ bool update_modal_already_installed(void);
 /* 1 when there is a newer release to offer: not the running one and not skipped. ver (may be NULL) gets its name. */
 int update_modal_offered(char * ver, size_t n);
 
-/* Ask for an update check now (the Info window does this when it opens); on ReToon also for ReToon's own update. Nothing while an
+/* Ask for an update check, unless one was done in the last ten minutes, or failed in the last minute (the Info window does this when it opens); on ReToon also for ReToon's own update. Nothing while an
  * install or an app update runs. */
 void update_modal_check_now(void);
 

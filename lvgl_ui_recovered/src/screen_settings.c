@@ -792,7 +792,7 @@ static void fill_group(int g) {
         {
             char rlat[32];
             int n = upd_count_system(rlat, sizeof rlat);
-            tile_upd("Info", n ? tr("versie, netwerk, updates", "version, network, updates") : tr("versie, netwerk, logs", "version, network, logs"),
+            tile_upd(tr("Info en updates", "Info and updates"), n ? tr("update staat klaar", "an update is ready") : tr("versie, netwerk, logs", "version, network, logs"),
                      open_info_modal, n);
         }
         tile(tr("Stijl en systeem", "Style and system"),

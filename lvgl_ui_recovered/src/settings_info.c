@@ -299,7 +299,7 @@ static void open_dev(lv_event_t * e);
 void open_info_modal(lv_event_t * e) {
     (void)e;
     g_modal_wide = 1;
-    lv_obj_t * p = modal_open(tr("Info", "Info"), 480);
+    lv_obj_t * p = modal_open(tr("Info en updates", "Info and updates"), 480);
     const int W = modal_form_w();
     memset(&W_info, 0, sizeof W_info);
     s_info_win = p;
@@ -418,17 +418,24 @@ static const char * log_path(int i) {
     return (e && *e) ? e : dflt[i];
 }
 
-/* Does this line talk about a problem? (error, fail, warn, crash, in English and Dutch; case does not matter.) */
-static int line_is_problem(const char * s, size_t n) {
-    static const char * const key[] = { "error", "fail", "warn", "crash", "fatal", "fout", "mislukt", "segv", "timeout", "lost", "refused", "unreachable", "verbroken", "denied", "geen antwoord", "niet bereikbaar" };
-    for (size_t k = 0; k < sizeof key / sizeof key[0]; k++) {
-        size_t kl = strlen(key[k]);
-        for (size_t i = 0; i + kl <= n; i++) {
-            size_t j = 0;
-            while (j < kl && (s[i + j] | 0x20) == key[k][j]) j++;
-            if (j == kl) return 1;
-        }
+/* Is `key` (lower case) in these n bytes? Case does not matter. */
+static int line_has(const char * s, size_t n, const char * key) {
+    size_t kl = strlen(key);
+    for (size_t i = 0; i + kl <= n; i++) {
+        size_t j = 0;
+        while (j < kl && (s[i + j] | 0x20) == key[j]) j++;
+        if (j == kl) return 1;
     }
+    return 0;
+}
+
+/* Does this line talk about a problem? (error, fail, warn, crash, in English and Dutch.) */
+static int line_is_problem(const char * s, size_t n) {
+    /* Normal lines that have such a word in them: the launcher after a restart on purpose, and the thermostat's "no error". */
+    static const char * const normal[] = { "crash counter reset", "<otcommerror>0<", "<errorfound>255<" };
+    for (size_t k = 0; k < sizeof normal / sizeof normal[0]; k++) if (line_has(s, n, normal[k])) return 0;
+    static const char * const key[] = { "error", "fail", "warn", "crash", "fatal", "fout", "mislukt", "segv", "timeout", "lost", "refused", "unreachable", "verbroken", "denied", "geen antwoord", "niet bereikbaar" };
+    for (size_t k = 0; k < sizeof key / sizeof key[0]; k++) if (line_has(s, n, key[k])) return 1;
     return 0;
 }
 
@@ -496,6 +503,7 @@ static void logs_reload(void) {
     for (int i = 0; i < LOG_TABS; i++) {
         if (!W_logs.txt[i]) continue;
         load_log(i, buf, sizeof buf, W_logs.only_errors);
+        ui_text_known(buf, lv_obj_get_style_text_font(W_logs.txt[i], 0));   /* else drawing the log fills the log with warnings */
         log_fit_height(buf, lv_obj_get_style_text_font(W_logs.txt[i], 0), lv_obj_get_width(W_logs.txt[i]));
         lv_label_set_text(W_logs.txt[i], buf);
         lv_obj_update_layout(W_logs.box[i]);

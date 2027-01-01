@@ -5845,8 +5845,10 @@ static int sim_formstest(const char * dir) {
         snprintf(lm, sizeof lm, "%s/ft_info_system.%ld.log", tmp, pid);
         FILE * lg = fopen(lf, "w");
         if (lg) { fputs("2026-12-30 11:02:14 [weather] fetched\n2026-12-30 11:04:01 [mqtt] connected\n2026-12-30 11:22:01 [mqtt] connection lost, retry\n"
-                        "2026-12-30 11:25:00 [calendar] 3 events\n2026-12-30 11:26:00 [net] fetch FAILED (rc=-1)\n", lg); fclose(lg); }
-        lg = fopen(ls, "w"); if (lg) { fputs("start 1\nstart 2\n", lg); fclose(lg); }
+                        "2026-12-30 11:25:00 [calendar] 3 events\n2026-12-30 11:26:00 [net] fetch FAILED (rc=-1)\n2026-12-30 11:27:00 [client_link] slave mode \xE2\x86\x92 master \xE2\x80\x94 caf\xC3\xA9 \xF0\x9F\x98\x80 \xE2\n", lg); fclose(lg); }   /* font-ok */
+        lg = fopen(ls, "w"); if (lg) { fputs("start 1\nstart 2\n2026-12-30 11:00:00 intentional UI restart (marker) \xE2\x80\x94 crash counter reset\n"   /* font-ok */
+                        "2026-12-30 11:01:00     <errorFound>255</errorFound>\n2026-12-30 11:01:00     <otCommError>0</otCommError>\n"
+                        "2026-12-30 11:02:00     <otCommError>3</otCommError>\n2026-12-30 11:03:00 toonui crash-looped (3 fast exits)\n", lg); fclose(lg); }
         remove(lm);                                   /* the system log is missing: the tab says so */
         setenv("TOONUI_LOG_FREETOON", lf, 1); setenv("TOONUI_LOG_START", ls, 1); setenv("TOONUI_LOG_SYSTEM", lm, 1);
         update_modal_test_hooks(1, 0, 1);
@@ -5854,6 +5856,25 @@ static int sim_formstest(const char * dir) {
         app_updates_set_mock(NULL, 0);
         fo_open(open_info_modal);
         fo_layout("info, nothing to update");
+        {   /* opening Info asks GitHub, but not again within ten minutes (one minute after a check that failed) */
+            int keep_on = settings.update_check_enabled, keep_ok = g_update_state.last_check_ok;
+            long keep_ep = g_update_state.last_check_epoch, now = (long)time(NULL);
+            settings.update_check_enabled = 1;
+            static const struct { int age, ok, asks; const char * what; } CK[] = {
+                { -1, 1, 1, "info: never checked: it asks" }, { 60, 1, 0, "info: checked a minute ago: it does not ask again" },
+                { 700, 1, 1, "info: checked over ten minutes ago: it asks" }, { 20, 0, 0, "info: refused just now: it waits" },
+                { 90, 0, 1, "info: refused over a minute ago: it asks" } };
+            for (int i = 0; i < 5; i++) {
+                update_state_lock();
+                g_update_state.last_check_epoch = CK[i].age < 0 ? 0 : now - CK[i].age; g_update_state.last_check_ok = CK[i].ok;
+                update_state_unlock();
+                int before = update_modal_test_checks();
+                update_modal_check_now();
+                fo_check(update_modal_test_checks() == before + CK[i].asks, CK[i].what, "info");
+            }
+            update_state_lock(); g_update_state.last_check_epoch = keep_ep; g_update_state.last_check_ok = keep_ok; update_state_unlock();
+            settings.update_check_enabled = keep_on;
+        }
         fo_check(strstr(lv_label_get_text(settings_info_sim_obj(0)), BUILD_VERSION) != NULL, "info: the FreeToon line shows the running version", "info");
         fo_check(strstr(lv_label_get_text(settings_info_sim_obj(0)), "#") == NULL, "info: nothing to update: no amber text in the version line", "info");
         fo_check(strlen(lv_label_get_text(settings_info_sim_obj(3))) > 8, "info: Aan sinds shows a date and a duration", "info");
@@ -5884,10 +5905,14 @@ static int sim_formstest(const char * dir) {
         fo_layout("logs");
         fo_check(strstr(lv_label_get_text(settings_info_sim_obj(20)), "mqtt") != NULL, "logs: the FreeToon tab shows the log", "logs");
         fo_check(strstr(lv_label_get_text(settings_info_sim_obj(22)), "[") == NULL && lv_label_get_text(settings_info_sim_obj(22))[0] == '(', "logs: a missing log says so", "logs");
+        fo_check(strstr(lv_label_get_text(settings_info_sim_obj(20)), "slave mode -> master - caf\xC3\xA9 ? ?\n") != NULL, "logs: characters the font does not have are shown as plain ones", "logs");
         settings_info_sim_click(111);                 /* Alleen fouten */
         pump(10);
         fo_check(strstr(lv_label_get_text(settings_info_sim_obj(20)), "FAILED") != NULL && strstr(lv_label_get_text(settings_info_sim_obj(20)), "lost") != NULL, "logs: errors only keeps the problem lines", "logs");
         fo_check(strstr(lv_label_get_text(settings_info_sim_obj(20)), "weather") == NULL, "logs: errors only drops the other lines", "logs");
+        {   const char * st = lv_label_get_text(settings_info_sim_obj(21));      /* normal lines with "crash" or "error" in them */
+            fo_check(!strstr(st, "counter reset") && !strstr(st, ">0<") && !strstr(st, ">255<"), "logs: errors only leaves out a restart on purpose and 'no error'", "logs");
+            fo_check(strstr(st, ">3<") && strstr(st, "crash-looped"), "logs: errors only keeps a real crash and a real error number", "logs"); }
         settings_info_sim_click(111);                 /* all lines again */
         pump(10);
         fo_check(strstr(lv_label_get_text(settings_info_sim_obj(20)), "weather") != NULL, "logs: all lines again", "logs");
@@ -9550,7 +9575,7 @@ static int sim_updnotice(const char * dir) {
     lv_obj_t * sett = lv_scr_act();
     un_check(!strcmp(un_text(screen_settings_sim_badge(0)), "1") && !strcmp(un_text(screen_settings_sim_badge(1)), "2"), "numbers on Systeem and Apps");
     screen_settings_sim_select(4); pump(60);
-    un_check(cm_find(sett, tr("versie, netwerk, updates", "version, network, updates")) != NULL, "the Info tile says an update waits");
+    un_check(cm_find(sett, tr("update staat klaar", "an update is ready")) != NULL, "the Info tile says an update waits");
     cm_shot(dir, "inst_systeem");
     screen_settings_sim_select(2); pump(60);
     cm_shot(dir, "inst_apps");
@@ -9559,7 +9584,7 @@ static int sim_updnotice(const char * dir) {
     ui_pop(); pump(120);
     un_check(lv_scr_act() == sett && !un_text(screen_settings_sim_badge(1))[0], "seen: no number on Apps any more");
     screen_settings_sim_select(4); pump(60);
-    screen_settings_sim_tile("Info"); pump(80);
+    screen_settings_sim_tile(tr("Info en updates", "Info and updates")); pump(80);
     un_check(settings_info_sim_obj(11) && strstr(lv_label_get_text(settings_info_sim_obj(11)), "6.5.0"), "the Info window: its Updates tile names the version");
     settings_info_sim_click(100); pump(80);
     un_check(un_open(), "the Updates tile opens the Update screen");

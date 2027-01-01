@@ -2173,6 +2173,36 @@ void ui_tabs_create(ui_tabs_t * t, lv_obj_t * parent, int x, int y, int w, int h
     ui_tabs_select(t, 0);
 }
 
+void ui_text_known(char * s, const lv_font_t * f) {
+    unsigned char * r = (unsigned char *)s, * w = r;                /* a replacement is never longer than what it replaces */
+    while (*r) {
+        int n = *r < 0x80 ? 1 : (*r & 0xE0) == 0xC0 ? 2 : (*r & 0xF0) == 0xE0 ? 3 : (*r & 0xF8) == 0xF0 ? 4 : 0;
+        uint32_t c = n == 1 ? *r : n == 2 ? *r & 0x1Fu : n == 3 ? *r & 0x0Fu : *r & 0x07u;
+        for (int i = 1; i < n; i++) {
+            if ((r[i] & 0xC0) != 0x80) { n = 0; break; }             /* cut off or not UTF-8 (also the end of the text) */
+            c = (c << 6) | (r[i] & 0x3Fu);
+        }
+        if (n == 0) { *w++ = '?'; r++; continue; }
+        if (n == 1) { *w++ = (*r == '\n' || *r >= 0x20) ? *r : ' '; r++; continue; }
+        lv_font_glyph_dsc_t g;
+        if (lv_font_get_glyph_dsc(f, &g, c, 0)) { for (int i = 0; i < n; i++) *w++ = *r++; continue; }
+        const char * to = "?";
+        if (c >= 0x2010 && c <= 0x2015) to = "-";
+        else if (c == 0x2212) to = "-";
+        else if (c == 0x2192) to = "->";
+        else if (c == 0x2190) to = "<-";
+        else if (c == 0x2026) to = "...";
+        else if (c == 0x2018 || c == 0x2019) to = "'";
+        else if (c >= 0x201C && c <= 0x201E) to = "\"";
+        else if (c == 0x2022 || c == 0xD7) to = c == 0xD7 ? "x" : "-";
+        else if (c == 0xA0) to = " ";
+        else if (c == 0xFE0F || c == 0x200D || c == 0xFEFF) to = "";    /* joiners and marks that show nothing */
+        while (*to) *w++ = (unsigned char)*to++;
+        r += n;
+    }
+    *w = 0;
+}
+
 void ui_tabs_select(ui_tabs_t * t, int i) {
     if (!t || t->n == 0) return;
     if (i < 0 || i >= t->n) i = 0;

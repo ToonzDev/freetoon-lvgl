@@ -447,8 +447,18 @@ static void start_check(void) {
 
 void update_modal_check_now(void) {
     if (s_install_pinned || __atomic_load_n(&s_apps_updating, __ATOMIC_ACQUIRE)) return;
-    start_check();
-    if (platform_is_retoon() && !s_test_no_check) start_retoon_cmd(0);
+    /* Not again within ten minutes (one minute after a check that failed): GitHub answers a house about 60 times an hour, and
+     * then refuses every Toon in it. */
+    long now = (long)time(NULL);
+    update_state_lock();
+    long last = g_update_state.last_check_epoch, wait = g_update_state.last_check_ok ? 600 : 60;
+    update_state_unlock();
+    if (last <= 0 || now < last || now - last >= wait) start_check();
+    static long rt_last = 0;
+    if (platform_is_retoon() && !s_test_no_check && (rt_last == 0 || now < rt_last || now - rt_last >= 600)) {
+        rt_last = now;
+        start_retoon_cmd(0);
+    }
 }
 
 int update_modal_retoon_info(char * cur, size_t cn, char * latest, size_t ln) {
@@ -607,11 +617,13 @@ static lv_obj_t * notes_para(lv_obj_t * parent, const char * p, size_t n, lv_coo
     char * buf = lv_mem_alloc(n + 1);
     if (!buf) return sg;
     memcpy(buf, p, n); buf[n] = 0;
+    ui_text_known(buf, f);
     int bold = 0, pairs = 0;                   /* only the first **title** is bold; later ** words read as plain text */
     for (char * s = buf; s && *s; ) {
         char * m = strstr(s, "**");
         if (m) *m = 0;
         if (*s) {
+            if (bold && pairs == 0) ui_text_known(s, disp_font_bold(f));    /* the bold font has fewer characters */
             lv_span_t * sp = lv_spangroup_new_span(sg);
             lv_span_set_text(sp, s);           /* the span keeps its own copy */
             if (bold && pairs == 0) {

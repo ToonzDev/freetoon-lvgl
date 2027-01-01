@@ -357,6 +357,11 @@ void ui_tabs_create(ui_tabs_t * t, lv_obj_t * parent, int x, int y, int w, int h
                     const char * const * names, int n);
 void ui_tabs_select(ui_tabs_t * t, int i);
 
+/* Text from outside (a log, release notes) made fit for font f, in place: a character the font does not have becomes a plain one
+ * (a long dash "-", an arrow "->", curly quotes straight, else "?"). LVGL draws an empty box for such a character and writes
+ * a warning to the log every time it draws it. */
+void ui_text_known(char * s, const lv_font_t * f);
+
 #ifdef SIM
 /* The gallery of all parts (sim screen "win_formgrid"); fills the body of a modal. */
 void ui_form_gallery(lv_obj_t * body);
