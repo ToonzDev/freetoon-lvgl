@@ -365,6 +365,31 @@ static void extremes(sb_t * b, const mon_t * m, int u, const char * name, const 
         tr("minst op", "least on"), lo + 1, month_name(m->month), num(m->use[u][lo], 1).s, unit);
 }
 
+/* The standby use went up: how much, and what that costs in a year. Next to last year, else next to the month before.
+ * "Up" is what the slow check of nightuse.h calls it: more than 10 % and 25 W; not in the first two weeks of a month. */
+static void standby_rise(sb_t * b, const mon_t * m) {
+    const mon_t * a = &m[M_THIS];
+    if (a->cnt < 14) return;
+    for (int k = 0; k < 2; k++) {
+        const mon_t * r = k ? &m[M_BEFORE] : &m[M_YEAR];
+        int d = a->night - r->night;
+        if (r->night <= 0 || d < 25 || d * 10 <= r->night) continue;
+        put(b, "<br>");
+        if (k) put(b, tr("Dat is <b>%d W meer</b> dan in %s", "That is <b>%d W more</b> than in %s"), d, month_name(r->month));
+        else   put(b, tr("Dat is <b>%d W meer</b> dan vorig jaar", "That is <b>%d W more</b> than last year"), d);
+        if (!isnan(a->eur[EP_ELEC]) && a->sum[U_IN] > 0) {
+            double y = d * 24 * 365.25 / 1000 * a->eur[EP_ELEC] / a->sum[U_IN];
+            put(b, tr(". Blijft dat zo, dan kost het ongeveer <b>&euro;&nbsp;%s per jaar</b>", ". If it stays, it costs about <b>&euro;&nbsp;%s a year</b>"),
+                num(floor(y / 5 + 0.5) * 5, 0).s);
+        }
+        put(b, ".");
+        return;
+    }
+}
+
+/* From this difference on the gas per degree day is told as more or less. Finer than the 10 % of Statistieken
+ * (DD_SAME_PCT): a whole month says more than a week. */
+#define GAS_TELL_PCT 5
 static void in_short(sb_t * b, const mon_t * m) {
     const mon_t * a = &m[M_THIS], * y = &m[M_YEAR];
     put(b, "<div class=\"short\">");
@@ -377,7 +402,7 @@ static void in_short(sb_t * b, const mon_t * m) {
     }
     if (!isnan(a->fig) && !isnan(y->fig) && y->fig > 0) {
         int p = pct_of(a->fig, y->fig);
-        if (abs(p) <= DD_SAME_PCT)
+        if (abs(p) < GAS_TELL_PCT)
             put(b, "<p>%s</p>", tr("Rekening houdend met het weer gebruikte je <b>ongeveer evenveel gas</b>.",
                                    "Allowing for the weather you used <b>about the same amount of gas</b>."));
         else
@@ -431,9 +456,9 @@ static void page(sb_t * b, const mon_t * m, const hist_pt_t * const * r, const i
            ".key{color:#475569;font-size:12.5px;margin:0 0 2px}.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 5px 0 0}.key span{margin-right:16px}"
            "svg{display:block;width:100%%;height:auto}.ax{font-size:11px;fill:#64748b}.gr{stroke:#e2e8f0;stroke-width:1}.gr.ze{stroke:#94a3b8}.note{color:#64748b;font-size:12px;margin:6px 0 0}"
            "@media(max-width:600px){.ax{font-size:20px}body{padding:8px}.sheet{padding:16px 12px}table{font-size:12px}td,th{padding:4px 3px}td.p{width:34px;font-size:11px}.l td:first-child{width:90px}}"
-           "@page{size:A4;margin:11mm 13mm}"
-           "@media print{body{background:#fff;padding:0;font-size:11.5px;line-height:1.25}.bar{display:none}.sheet{max-width:none;padding:0;border-radius:0}h1{font-size:20px}.short{font-size:12.5px;padding:6px 12px;margin:8px 0 2px}.short p{margin:1px 0}"
-           "svg,rect,.short,.key i{-webkit-print-color-adjust:exact;print-color-adjust:exact}h2{font-size:13px;margin:9px 0 2px;break-after:avoid}table,svg{break-inside:avoid}td,th{padding:2px 6px}th,td.p,.note,.key{font-size:10.5px}.note{margin-top:3px}}"
+           "@page{size:A4;margin:8mm 13mm}"
+           "@media print{body{background:#fff;padding:0;font-size:11.5px;line-height:1.2}.bar{display:none}.sheet{max-width:none;padding:0;border-radius:0}h1{font-size:20px}.short{font-size:12.5px;padding:6px 12px;margin:8px 0 2px}.short p{margin:1px 0}"
+           "svg,rect,.short,.key i{-webkit-print-color-adjust:exact;print-color-adjust:exact}h2{font-size:13px;margin:6px 0 1px;break-after:avoid}table,svg{break-inside:avoid}td,th{padding:1px 6px}th,td.p,.note,.key{font-size:10.5px}.note{margin-top:3px}}"
            "</style></head><body>", tr("Maandoverzicht", "Monthly report"), month_name(a->month), a->year);
 
     /* the buttons: not on paper */
@@ -533,6 +558,7 @@ static void page(sb_t * b, const mon_t * m, const hist_pt_t * const * r, const i
         put(b, tr("<tr><td>Sluipverbruik</td><td><b>%d W</b> in de nacht", "<tr><td>Standby use</td><td><b>%d W</b> at night"), a->night);
         if (m[M_BEFORE].night > 0) put(b, tr(", in %s %d W", ", in %s %d W"), month_name(m[M_BEFORE].month), m[M_BEFORE].night);
         if (m[M_YEAR].night > 0)   put(b, tr(", vorig jaar %d W", ", last year %d W"), m[M_YEAR].night);
+        standby_rise(b, m);
         put(b, "</td></tr>");
     }
     if (!isnan(a->temp)) {

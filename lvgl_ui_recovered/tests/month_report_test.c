@@ -109,11 +109,12 @@ int ep_day_market(int kind, long day, double * mk) {
     return P_rough ? 2 : 1;
 }
 
-/* ---- the nights ---- */
+/* ---- the nights: from day H_night_from on H_night_up W more ---- */
+static int H_night_from, H_night_up;
 int snight_until(void) { return H_sun ? 5 : 6; }
 int snight_read(int from, int n, int until, short * w) {
     CHECK(until == (H_sun ? 5 : 6) && n >= 1 && n <= 31, "snight_read n %d", n);
-    for (int i = 0; i < n; i++) w[i] = (short)(from >= H_first ? 120 + (from + i) % 5 : NU_NONE);
+    for (int i = 0; i < n; i++) w[i] = (short)(from >= H_first ? 120 + (from + i) % 5 + (H_night_from && from + i >= H_night_from ? H_night_up : 0) : NU_NONE);
     return 0;
 }
 
@@ -122,6 +123,7 @@ static void house(void) {
     H_out = 0;
     H_sun = H_no_out = H_water = H_fail = H_no_gas = H_gap0 = H_gap1 = H_new_meter = H_no_temp = H_busy = 0;
     P_dyn_e = P_dyn_g = P_after = P_never = P_rough = P_asked = 0;
+    H_night_from = H_night_up = 0;
     H_first = dd_day(2024, 6, 1);
     memset(&settings, 0, sizeof settings);
     settings.language = LANG_NL;
@@ -208,6 +210,49 @@ int main(void) {
     CHECK(fabs(r1 - r0 - g) < 0.01, "readings %f, days %f", r1 - r0, g);
     HAS(h, "<th>1 november</th><th>1 december</th>");
     free(h);
+
+    /* the standby use went up: how much, and the cost of a year */
+    house();
+    static const struct { int from, up; const char * nl; } N[] = {
+        { 2026 * 100 + 3, 53, "vorig jaar 122 W<br>Dat is <b>53 W meer</b> dan vorig jaar. Blijft dat zo, dan kost het ongeveer <b>&euro;&nbsp;140 per jaar</b>.</td>" },
+        { 2026 * 100 + 3, 25, "<b>25 W meer</b> dan vorig jaar" },
+        { 2026 * 100 + 3, 24, NULL },                       /* too little */
+        { 2026 * 100 + 3, -40, NULL } };                    /* it went down */
+    for (int i = 0; i < 4; i++) {
+        H_night_from = dd_day(N[i].from / 100, N[i].from % 100, 1); H_night_up = N[i].up;
+        h = get(NULL, i ? NULL : "sluip");
+        if (N[i].nl) HAS(h, N[i].nl); else HASNT(h, "W meer</b>");
+        free(h);
+    }
+    H_night_from = dd_day(2026, 11, 1); H_night_up = 60;    /* since this month, and last year is not known */
+    H_first = dd_day(2026, 2, 1);
+    h = get(NULL, NULL);
+    HAS(h, "Dat is <b>60 W meer</b> dan in oktober. Blijft");
+    free(h);
+    g_now = dd_day(2026, 12, 10) * DAY + 10 * 3600;         /* nine days of a month: too early to say */
+    H_night_from = dd_day(2026, 12, 1);
+    h = get("m=2026-12", NULL);
+    HASNT(h, "W meer</b>");
+    free(h);
+    house();
+    settings.language = LANG_EN;
+    H_night_from = dd_day(2026, 3, 1); H_night_up = 53;
+    h = get(NULL, NULL);
+    HAS(h, "That is <b>53 W more</b> than last year. If it stays, it costs about <b>&euro;&nbsp;140 a year</b>.");
+    free(h);
+    /* gas for the weather: told from 5 % on */
+    {
+        mon_t mm[M_N]; memset(mm, 0, sizeof mm);
+        for (int k = 0; k < M_N; k++) { for (int u = 0; u < U_N; u++) mm[k].sum[u] = NAN; mm[k].temp = mm[k].house = mm[k].own = NAN; }
+        static const struct { double f; const char * t; } F[] = { { 0.49, "<b>6% less gas</b>" }, { 0.495, "<b>5% less gas</b>" }, { 0.50, "same amount of gas" }, { 0.54, "same amount of gas" }, { 0.55, "<b>6% more gas</b>" } };
+        for (int i = 0; i < 5; i++) {
+            sb_t sb; memset(&sb, 0, sizeof sb);
+            mm[M_THIS].fig = F[i].f; mm[M_YEAR].fig = 0.521;
+            in_short(&sb, mm);
+            CHECK(sb.s && strstr(sb.s, F[i].t), "%.3f next to 0.521: %s", F[i].f, sb.s ? sb.s : "-");
+            free(sb.s);
+        }
+    }
 
     /* frost: 0 degrees is a line of its own, and it is told where */
     house();

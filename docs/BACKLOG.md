@@ -1426,6 +1426,7 @@
 - **Dynamic contract**: each day at the prices of that day, weighted by the hours of use. Prices come in on their own thread; the page waits 5 s at most, then shows what there is and refreshes itself (12 times at most).
 - **Not in it**: how long the boiler ran and the room temperature (the Toon keeps those for a day only), fixed charges, the payment for delivering back.
 - Test: `make test-month-report` (made-up house; `MONTH_HTML=<folder>` keeps the pages to look at).
+- **After the first full month** (user, 2027-01-01): gas for the weather is told from 5 % on (was more than 10 %), and under the standby use, when it went up by more than 10 % and 25 W, how much and what that costs in a year at the average price of the month (rounded to 5 euro). Print: with solar panels, water and a dynamic contract together it took two pages; the spacing is a little tighter now. For 1.0.55.
 - **Perhaps later**: a message on the 1st, "Je maandoverzicht staat klaar", with a switch.
 - **Status**: done, in 1.0.51.
 
