@@ -4,6 +4,12 @@
 #include <sys/ioctl.h>
 #include <linux/input.h>
 
+int touch_tap_activity(touch_tap_t * t, int dimmed) {
+    int first = t->down && !t->seen;
+    t->seen = t->down;
+    return dimmed ? first : t->down;
+}
+
 int touch_tap_read(int fd, touch_tap_t * t) {
     struct input_event e;
     if (fd < 0) return 0;

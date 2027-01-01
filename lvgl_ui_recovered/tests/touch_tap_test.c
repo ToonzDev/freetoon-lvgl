@@ -55,6 +55,23 @@ int main(void) {
     CHECK(touch_tap_read(r, &t) == 1 && !t.down, "released");
     CHECK(touch_tap_read(-1, &t) == 0, "no touchscreen");
 
+    /* what counts as a touch: a long press on the gear dims the Toon under the finger (#184) */
+    CHECK(!touch_tap_activity(&t, 0), "no finger: no touch");
+    press(50, 60); touch_tap_read(r, &t);
+    CHECK(touch_tap_activity(&t, 0), "awake: the press");
+    move(51, 60); touch_tap_read(r, &t);
+    CHECK(touch_tap_activity(&t, 0), "awake: the finger that stays");
+    for (int i = 0; i < 20; i++) { move(51 + i % 2, 60); touch_tap_read(r, &t); CHECK(!touch_tap_activity(&t, 1), "dimmed under the finger: it does not wake the Toon"); }
+    release(); touch_tap_read(r, &t);
+    CHECK(!touch_tap_activity(&t, 1), "dimmed: nor does letting go");
+    press(50, 60); touch_tap_read(r, &t);
+    CHECK(touch_tap_activity(&t, 1), "dimmed: a new press does");
+    move(52, 60); touch_tap_read(r, &t);
+    CHECK(!touch_tap_activity(&t, 1), "dimmed: once");
+    CHECK(touch_tap_activity(&t, 0), "awake again: the finger that stays counts");
+    release(); touch_tap_read(r, &t);
+    CHECK(!touch_tap_activity(&t, 0), "let go");
+
     printf(fails ? "touch_tap: %d failed\n" : "touch_tap: %d checks ok\n", fails ? fails : checks);
     return fails != 0;
 }

@@ -7,7 +7,8 @@
 #include "tile_slots.h"
 
 extern int  evdev_fd;                /* lv_drivers/indev/evdev.c: evdev_set_file() opens it */
-extern void ui_mark_activity(void);  /* ui_stack.c: any press resets the idle timer */
+extern void ui_mark_activity(void);  /* ui_stack.c: any press resets the idle timer, and wakes a dimmed Toon */
+extern int  ui_is_dimmed(void);
 
 void toon2_touch_read(lv_indev_drv_t * drv, lv_indev_data_t * data) {
     static touch_tap_t t;
@@ -16,7 +17,7 @@ void toon2_touch_read(lv_indev_drv_t * drv, lv_indev_data_t * data) {
     data->point.y = t.y < 0 ? 0 : t.y >= DISP_VER ? DISP_VER - 1 : t.y;
     data->state   = t.down ? LV_INDEV_STATE_PR : LV_INDEV_STATE_REL;
     static int was_pressed = 0;
-    if (t.down) ui_mark_activity();
+    if (touch_tap_activity(&t, ui_is_dimmed())) ui_mark_activity();
     if (t.down && !was_pressed)      /* only the press itself, as toon1_touch.c */
         tile_slots_rot_touch_at(data->point.x, data->point.y);   /* a tile must not change under the finger */
     was_pressed = t.down;

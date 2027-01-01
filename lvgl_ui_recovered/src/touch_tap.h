@@ -12,6 +12,7 @@ typedef struct {
     int x, y, down;             /* what to report */
     int nx, ny, ndown;          /* being received, until its SYN_REPORT */
     int started;
+    int seen;                   /* touch_tap_activity: this press was counted */
 } touch_tap_t;
 
 /* Reads the waiting events of `fd` (non-blocking) into `t`, up to and including the first press or release.
@@ -19,5 +20,10 @@ typedef struct {
  * of the last one before a restart comes without it.
  * Returns 1 when it stopped at one: there can be more, so read again soon. 0: nothing is waiting any more. */
 int touch_tap_read(int fd, touch_tap_t * t);
+
+/* After every read: does this count as somebody touching the screen? Awake: as long as the finger is down. Dimmed: only
+ * the press itself. A long press on the gear dims while the finger is still on it, and that finger must not wake the
+ * Toon again when it stays a little longer (#184). */
+int touch_tap_activity(touch_tap_t * t, int dimmed);
 
 #endif

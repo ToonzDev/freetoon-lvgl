@@ -1596,3 +1596,9 @@
 - **Fix for that** (user, 2027-01-01): the period is compared 1, 3, 6, 12 and 24 hours after it was written back, and what differs is written again (`wb_check()`, docs/RETOON.md). The day of the switch to ReToon is now written back too; it was left out. Tested on the real hcb_rrd of a Toon 2: 6 spoiled days of gas repaired, 123 hours left alone. For the Toon of the report: put the start of the period back in `retoon_pending` once, before its next start on the Eneco software.
 - **Status**: fixed, for 1.0.54.
 
+### 184. Toon 2: a long press on the gear dims, and the Toon wakes again at once
+- **Report** (user, 2027-01-01): a long press on the gear does not start the dim screen immediately any more.
+- **Cause**: it did dim, 8 times out of 8 in the log of .16, and woke again 0.6 to 1 second later. After a dim by hand touches are ignored for 600 ms; a finger that was still on the gear after that counted as a new touch. That rule and the handling of a held finger are the same in 1.0.52; why it shows now is not known (perhaps the finger stays longer because the photo is drawn a little later).
+- **Fixed**: while dimmed only the press itself wakes the Toon, not a finger that was there already (`touch_tap_activity()`), as on a Toon 1. Test: `make test-touch-tap`.
+- **Status**: fixed, for 1.0.54.
+
