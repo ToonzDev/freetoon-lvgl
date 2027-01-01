@@ -250,7 +250,6 @@ Het venster heeft vijf tabbladen.
 **Uiterlijk**
 - **Kleurthema:** Licht, Blauw, Donker of Kleurrijk. Met **Ook op dimscherm** krijgt het dimscherm dezelfde kleuren (behalve bij Licht).
 - **Taal / Language:** Nederlands of Engels.
-- **Klok Studio:** wijzerplaten voor de Klok Studio-tegel en voor de klok op het dimscherm, elk met eigen instellingen. Een **Thema** (Blauw, Paars, Wit, Rood, Groen) kleurt de hele klok; daaronder kies je losse kleuren, bijvoorbeeld een rode secondewijzer. Kies je daarna een ander thema, dan vervallen de losse kleuren.
 - **Kleur temperatuur:** de kleur van de grote temperatuur van de **Thermostaat** en van **Weer nu**, op het hoofdscherm en op het dimscherm. **Standaard** volgt het kleurthema. Een keuze wordt meteen bewaard en is binnen een paar seconden te zien.
 
 ![Scherm, tabblad Uiterlijk](handleiding/30-inst-scherm.png)
@@ -288,6 +287,19 @@ Het venster heeft vijf tabbladen.
 ![Scherm, tabblad Schalen](handleiding/30-inst-scherm-schalen.png)
 
 Het weer en het afval op het dimscherm stel je in bij [Weer](#6-weer) en [Afval](#afval).
+
+### Klok Studio instellen (Instellingen → Apps → Klok Studio)
+
+Klok Studio is een klok met een wijzerplaat naar keuze, voor een tegel op het thuisscherm en voor het dimscherm. Bovenin kies je **Thuistegel** of **Dimscherm**: elk heeft eigen instellingen.
+
+- **Wijzerplaat:** Auto, Klassiek, Minimaal, Vierkant, LED, Gestapeld, Digitaal of Agenda.
+- **Kleurthema:** Blauw, Paars, Wit, Rood of Groen kleurt de hele klok.
+- **Grootte en vorm:** Schaal en Afronding.
+- **Opties:** Seconden, Datum en 12-uurs. Daaronder de **Titel**: zet de schakelaar aan en tik op het veld om de tekst boven de klok te typen.
+- **Eigen kleuren...:** losse kleuren, bijvoorbeeld een rode secondewijzer. Kies je daarna een ander thema, dan vervallen de losse kleuren.
+- **Meer groottes tonen...:** de klok in alle groottes van de tegel, om te zien hoe elke versie eruitziet.
+
+Wat je verandert zie je meteen in het voorbeeld en op de tegel. Met **Opslaan** bewaar je het. Sluit je met de X zonder opslaan, dan vraagt de Toon: **Oude klok behouden**, **Verder bewerken** of **Nieuwe klok opslaan**.
 
 ---
 
@@ -934,7 +946,7 @@ Het tandwiel rechtsboven opent **Instellingen**. Links staan vijf groepen, recht
 | **Nieuwslezer** | Apps | Nieuwsticker en RSS-feeds | [12](#nieuws) |
 | **Philips Hue** | Smart home | Bridge koppelen, lampen bekijken | [schermafdruk](handleiding/30-inst-philips-hue.png) |
 | **Pincode** | Systeem | Een pincode van 4-6 cijfers voor instellingen, voorkeurstemperaturen, + en − en het programma | [schermafdruk](handleiding/30-inst-pincode.png) |
-| **Scherm** | Weergave | Kleurthema, taal, Klok Studio, dimmen, helderheid, foto achter het dimscherm, scherm uit, verbruiksbalken | [4](#scherm-en-dimmen-instellen-instellingen--weergave--scherm) |
+| **Scherm** | Weergave | Kleurthema, taal, dimmen, helderheid, foto achter het dimscherm, scherm uit, verbruiksbalken | [4](#scherm-en-dimmen-instellen-instellingen--weergave--scherm) |
 | **Schoonmaken** | Weergave | Het scherm 30 seconden op slot om het schoon te vegen | [schermafdruk](handleiding/30-inst-schoonmaken.png) |
 | **Stekkers**, **Ventilatie** | Smart home | HomeWizard-stekkers, Itho en Homey | [9](#9-energie-water-en-zon-koppelen) |
 | **Stijl en systeem** | Systeem | Tegel-stijl, Oude Toon-stijl of de originele Toon, keuzescherm bij het opstarten | [1](#terug-naar-de-originele-eneco-interface) |

@@ -153,6 +153,7 @@ jobs:
             'SIM_LANG=nl sh $GITHUB_WORKSPACE/scripts/dim_photo_test.sh $B' \
             'SIM_LANG=nl $B update-notice-test' \
             '$B clocktheme-test' \
+            '$B clockstudio-test' \
             '$B updtest' \
             '$B inbox-client-test && $B dim-inbox-test' \
             'SIM_LANG=nl $B ext-color-test' \
@@ -238,6 +239,7 @@ jobs:
             'SIM_LANG=en sh $GITHUB_WORKSPACE/scripts/dim_photo_test.sh $S1' \
             'SIM_LANG=en $S1 update-notice-test' \
             '$S1 clocktheme-test' \
+            '$S1 clockstudio-test' \
             'SIM_LANG=nl $S1 noscrolltest' \
             'SIM_LANG=en $S1 noscrolltest' \
             'SIM_LANG=en $S1 closetest' \

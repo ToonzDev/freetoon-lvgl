@@ -9075,7 +9075,7 @@ static lv_obj_t * nv_find_btn(lv_obj_t * o, const char * text) {
 /* "clocktheme-test": Klok Studio, a theme button applies the whole theme. Colours chosen one by one used to win
  * over it, so on the dim screen (no background) the five buttons did nothing visible. For the home tile and the dim
  * block: own colours, tap every theme, all colours are the theme's again; the background "Tegel" (-2) stays; the
- * other configuration is not touched; and it is all in the file after "Klaar". */
+ * other configuration is not touched; and it is all in the file after "Opslaan". */
 static int sim_clocktheme_test(void) {
     static const char * const NAMES[CS_THEME_COUNT] = { "Blauw", "Paars", "Wit", "Rood", "Groen" };
     char dir[] = "/tmp/sim_clockthemeXXXXXX";
@@ -9098,8 +9098,8 @@ static int sim_clocktheme_test(void) {
             CT_OK(b, "cfg %d: no button %s", w, NAMES[t]);
             if (b) lv_event_send(b, LV_EVENT_CLICKED, NULL);
             pump(10);
-            b = nv_find_btn(lv_layer_top(), "Klaar");
-            CT_OK(b, "cfg %d: no button Klaar", w);
+            b = nv_find_btn(lv_layer_top(), "Opslaan");
+            CT_OK(b, "cfg %d: no button Opslaan", w);
             if (b) lv_event_send(b, LV_EVENT_CLICKED, NULL);
             pump(10);
             CT_OK(!memcmp(&other, &g_cs_cfg[!w], sizeof other), "cfg %d %s: the other clock changed", w, NAMES[t]);
@@ -9114,6 +9114,108 @@ static int sim_clocktheme_test(void) {
 #undef CT_OK
     char p[80]; snprintf(p, sizeof p, "%s/toonui_clockstudio.cfg", dir); unlink(p); rmdir(dir);
     fprintf(stderr, "[clocktheme-test] %d checks, %d failed\n", n, fail);
+    return fail ? 1 : 0;
+}
+
+/* "clockstudio-test": the Klok Studio window. The tabs, Terug asking when something changed ("Oude klok behouden" goes back,
+ * "Verder bewerken" stays, "Nieuwe klok opslaan" stores), Opslaan only usable with a change and storing, the title
+ * window with its header switch, Eigen kleuren and Meer groottes tonen. */
+static lv_obj_t * cs_find(lv_obj_t * o, const lv_obj_class_t * cls) {
+    if (lv_obj_check_type(o, cls)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) { lv_obj_t * r = cs_find(lv_obj_get_child(o, i), cls); if (r) return r; }
+    return NULL;
+}
+static int sim_clockstudio_test(void) {
+    extern lv_obj_t * cur_modal;
+    extern void modal_close(lv_event_t * e);
+    char dir[] = "/tmp/sim_clockstudioXXXXXX";
+    if (!mkdtemp(dir)) return 1;
+    setenv("TOONUI_DATA_DIR", dir, 1);
+    settings.language = 0;
+    lv_scr_load(lv_obj_create(NULL)); pump(5);
+    int fail = 0, n = 0;
+#define CS_OK(c, ...) do { n++; if (!(c)) { fail++; fprintf(stderr, "[clockstudio-test] FAIL "); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } } while (0)
+#define CS_BTN(t) nv_find_btn(lv_layer_top(), (t))
+#define CS_X() do { lv_obj_t * x_ = nv_find_btn(cur_modal, LV_SYMBOL_CLOSE); CS_OK(x_, "no X"); if (x_) lv_event_send(x_, LV_EVENT_CLICKED, NULL); pump(10); } while (0)
+#define CS_TAP(t) do { lv_obj_t * b_ = CS_BTN(t); CS_OK(b_, "no button %s", (t)); if (b_) lv_event_send(b_, LV_EVENT_CLICKED, NULL); pump(10); } while (0)
+    cs_load();
+    cs_cfg_t was[CS_NCFG]; memcpy(was, g_cs_cfg, sizeof was);
+
+    cs_open_settings(CS_HOME); pump(10);
+    const char * const need[] = { "Thuistegel", "Dimscherm", "Opslaan", "Eigen kleuren...", "Meer groottes tonen..." };
+    for (unsigned i = 0; i < sizeof need / sizeof need[0]; i++) CS_OK(CS_BTN(need[i]), "window has no button %s", need[i]);
+    lv_obj_t * sv = CS_BTN("Opslaan");
+    CS_OK(sv && lv_obj_has_state(sv, LV_STATE_DISABLED), "Opslaan usable with no change");
+    CS_TAP("Digitaal");
+    CS_OK(g_cs_cfg[CS_HOME].face == CS_FACE_DIGITAL, "face of the tile is %d", g_cs_cfg[CS_HOME].face);
+    sv = CS_BTN("Opslaan");
+    CS_OK(sv && !lv_obj_has_state(sv, LV_STATE_DISABLED), "Opslaan not usable after a change");
+    CS_TAP("Dimscherm"); CS_TAP("LED");
+    CS_OK(g_cs_cfg[CS_DIM].face == CS_FACE_LED, "face of the dim screen is %d", g_cs_cfg[CS_DIM].face);
+    CS_OK(g_cs_cfg[CS_HOME].face == CS_FACE_DIGITAL, "the tile changed with the dim screen");
+    CS_OK(!CS_BTN("Terug"), "the window still has a Terug");
+    CS_X();
+    CS_OK(CS_BTN("Oude klok behouden") && CS_BTN("Verder bewerken") && CS_BTN("Nieuwe klok opslaan"), "the X does not ask");
+    CS_TAP("Verder bewerken");
+    CS_OK(!CS_BTN("Oude klok behouden") && CS_BTN("Opslaan"), "Verder bewerken does not stay in the window");
+    CS_X(); CS_TAP("Oude klok behouden");
+    CS_OK(!CS_BTN("Opslaan"), "the window is open after Oude klok behouden");
+    CS_OK(!memcmp(was[CS_HOME].col, g_cs_cfg[CS_HOME].col, sizeof was[CS_HOME].col) && g_cs_cfg[CS_HOME].face == was[CS_HOME].face &&
+          g_cs_cfg[CS_DIM].face == was[CS_DIM].face, "Oude klok behouden did not go back");
+
+    cs_open_settings(CS_HOME); pump(10);
+    CS_TAP("Vierkant"); CS_TAP("Opslaan");
+    sv = CS_BTN("Opslaan");
+    CS_OK(sv && lv_obj_has_state(sv, LV_STATE_DISABLED), "Opslaan usable right after saving");
+    cs_load();
+    CS_OK(g_cs_cfg[CS_HOME].face == CS_FACE_SQUARE, "Opslaan did not store (face %d)", g_cs_cfg[CS_HOME].face);
+    CS_X();
+    CS_OK(!CS_BTN("Oude klok behouden") && !CS_BTN("Opslaan"), "the X asks or stays after saving");
+
+    /* the title: the row in OPTIES, a switch and a field */
+    g_cs_cfg[CS_HOME].title[0] = 0;
+    cs_open_settings(CS_HOME); pump(10);
+    CS_OK(!CS_BTN("Titel: uit...") && !CS_BTN("Titel..."), "there is still a title button");
+    lv_obj_t * ta = cs_find(cur_modal, &lv_textarea_class);
+    CS_OK(ta && ui_form_is_off(ta), "the title field is not dimmed with no title");
+    lv_obj_t * sw = ta ? lv_obj_get_child(lv_obj_get_parent(ta), 1) : NULL;
+    CS_OK(sw && lv_obj_check_type(sw, &lv_switch_class) && !lv_obj_has_state(sw, LV_STATE_CHECKED), "the title switch is not off");
+    if (sw) { lv_obj_add_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL); pump(10); }
+    CS_OK(!strcmp(g_cs_cfg[CS_HOME].title, "Woonkamer"), "title after the switch is '%s'", g_cs_cfg[CS_HOME].title);
+    CS_OK(ta && !ui_form_is_off(ta), "the title field is dimmed while the switch is on");
+    if (ta) { lv_textarea_set_text(ta, "Keuken"); pump(10); }
+    CS_OK(!strcmp(g_cs_cfg[CS_HOME].title, "Keuken"), "typed title is '%s'", g_cs_cfg[CS_HOME].title);
+    if (sw) { lv_obj_clear_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL); pump(10); }
+    CS_OK(!g_cs_cfg[CS_HOME].title[0], "title is '%s' after the switch went off", g_cs_cfg[CS_HOME].title);
+    if (sw) { lv_obj_add_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL); pump(10); }
+    CS_OK(!strcmp(g_cs_cfg[CS_HOME].title, "Keuken"), "switching on again gives '%s', not the old text", g_cs_cfg[CS_HOME].title);
+
+    /* own colours and the sizes */
+    lv_obj_t * kb0 = CS_BTN("Klassiek"); int kw0 = kb0 ? lv_obj_get_width(kb0) : 0;
+    CS_TAP("Eigen kleuren...");
+    CS_OK(CS_BTN("Alles op thema") && CS_BTN("Tegel"), "Eigen kleuren has no 'Alles op thema' or 'Tegel'");
+    lv_obj_t * tb = nv_find_btn(cur_modal, "Terug");
+    if (tb) lv_event_send(tb, LV_EVENT_CLICKED, NULL); pump(10);
+    CS_OK(CS_BTN("Meer groottes tonen..."), "back in the window no Meer groottes tonen");
+    /* Eigen kleuren and the sizes must not change the width of the form: the tile of Eigen kleuren once made it wider */
+    CS_TAP("Dimscherm"); CS_TAP("Thuistegel");
+    kb0 = CS_BTN("Klassiek");
+    CS_OK(kw0 > 0 && kb0 && lv_obj_get_width(kb0) == kw0, "the form is %d wide after Eigen kleuren, was %d", kb0 ? (int)lv_obj_get_width(kb0) : -1, kw0);
+    CS_TAP("Meer groottes tonen...");
+    CS_OK(!CS_BTN("Meer groottes tonen...") || nv_find_btn(cur_modal, "Terug"), "Meer groottes tonen opens no window");
+    tb = nv_find_btn(cur_modal, "Terug");
+    CS_OK(tb && !nv_find_btn(cur_modal, "Sluiten"), "the sizes window has no Terug or still a Sluiten");
+    if (tb) lv_event_send(tb, LV_EVENT_CLICKED, NULL); pump(10);
+    CS_OK(CS_BTN("Opslaan") && CS_BTN("Thuistegel") && CS_BTN("Dimscherm"), "the main window is gone after Terug of the sizes");
+
+    screen_settings_close_modals(); pump(10);
+    memcpy(g_cs_cfg, was, sizeof was);
+#undef CS_TAP
+#undef CS_X
+#undef CS_BTN
+#undef CS_OK
+    char p[80]; snprintf(p, sizeof p, "%s/toonui_clockstudio.cfg", dir); unlink(p); rmdir(dir);
+    fprintf(stderr, "[clockstudio-test] %d checks, %d failed\n", n, fail);
     return fail ? 1 : 0;
 }
 
@@ -11258,6 +11360,7 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "camera-tile-test")) return sim_cameratest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "update-notice-test")) return sim_updnotice(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "clocktheme-test")) return sim_clocktheme_test();
+    if (!strcmp(mode, "clockstudio-test")) return sim_clockstudio_test();
     if (!strcmp(mode, "ingangtest")) return sim_ingangtest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "markttest")) return sim_markttest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "taptest")) return sim_taptest(argc > 2 ? argv[2] : NULL);
