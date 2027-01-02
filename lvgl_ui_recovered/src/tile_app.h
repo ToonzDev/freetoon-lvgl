@@ -12,13 +12,18 @@
 
 void tile_app_init(void);                       /* at the start, after the settings and the message store */
 void tile_app_rescan(void);                     /* any thread: apps were installed, updated or removed */
-int  tile_app_has(const char * id);             /* this app brings a tile of its own */
+int  tile_app_has(const char * id);             /* this app brings a tile of its own, or a block for the dim screen */
+int  tile_app_dim_size(const char * id, int * w, int * h);      /* it has such a block: 1, and its smallest size in cells. Loads the library */
+int  tile_app_cfg_file(const char * id, int remove_it);         /* any thread: the app kept settings (cfg_set): 1 */
 
 /* The Integratie tile `tile` shows the app `id` (NULL or another kind of content: ""). 1 = the app draws it (or its text
  * why not), the caller hides its own labels. corner_w/h: what the settings button covers of it. */
 int  tile_app_render(lv_obj_t * tile, const char * id, int corner_w, int corner_h);
+/* The same for an Integratie block of the dim screen. has_values: the app has a value to show when it does not draw the
+ * block. bg: the colour behind the block. */
+int  tile_app_render_dim(lv_obj_t * box, const char * id, int has_values, uint32_t bg);
 int  tile_app_tap(lv_obj_t * tile);             /* 1 = handled; 0: open the app's screen */
-void tile_app_frame(void);                      /* after each refresh of the home screen, and when it comes or goes */
+void tile_app_frame(void);                      /* after each refresh of the home and the dim screen, and when one comes or goes */
 
 /* For the crash handler (async-signal-safe): an app was running, or this address is in the code of one? It is remembered. */
 void tile_app_crashed_at(const void * pc, const void * lr);

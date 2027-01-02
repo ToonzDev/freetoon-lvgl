@@ -947,6 +947,22 @@ done:
     return out;
 }
 
+int month_report_days(int year, int month) {
+    static const char * const series[3] = { "elec_quantity_nt", "elec_quantity_lt", "gas_quantity" };
+    mon_t * m = malloc(sizeof *m);
+    hist_pt_t * r = malloc(64 * sizeof *r);
+    int err = !m || !r, n = 0;
+    if (!err) month_set(m, year, month);
+    for (int i = 0; i < 3 && !err; i++) {
+        int k = read_daily(series[i], m->first, m->first + m->cnt, r, 64, &err);
+        add_days(r, k, m, m->use[i < 2 ? U_IN : U_GAS]);
+    }
+    for (int k = 0; !err && k < m->cnt; k++) n += !isnan(m->use[U_IN][k]) || !isnan(m->use[U_GAS][k]);
+    free(r);
+    free(m);
+    return err ? -1 : n;
+}
+
 char * year_report_html(const char * query) {
     time_t now = time(NULL);
     int today = (int)(now / DAY), ty, tm, td, year, again = 0, v = 0, x = 0;

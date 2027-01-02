@@ -20,6 +20,7 @@
 #include "display.h"
 #include "screens.h"
 #include "screen_zwave.h"
+#include "data_dir.h"
 extern lv_obj_t * screen_zwave_sim_repeater(void);   /* screen_zwave.c (SIM) */
 extern int screen_zwave_selftest(void (*pump)(int), void (*tap)(int, int));   /* screen_zwave.c (SIM) */
 extern lv_obj_t * screen_zwave_sim_dlg(void);        /* screen_zwave.c (SIM): SIM_ZW_TAB, SIM_ZW_DLG */
@@ -8551,6 +8552,22 @@ static int sim_markttest(const char * dir) {
              strstr(mk_txt(screen_marketplace_sim_row(0, 2)), tr("Niet meer in de catalogus", "No longer in the catalog")) != NULL,
              "an app that left the catalog says so and can only be removed");
     mk_shot(dir, "4_overige");
+    {   /* the label of an app that draws its own tile (#187): before the text, left of the buttons; its popup says how to add the tile */
+        lv_obj_t * own = screen_marketplace_sim_row(1, 6), * nm = screen_marketplace_sim_row(1, 1);
+        mk_check(!strcmp(mk_txt(own), tr("Eigen tegel", "Own tile")) && !screen_marketplace_sim_row(0, 6), "the label 'Eigen tegel' only at the app that has one");
+        lv_area_t oa, na, ba; lv_obj_update_layout(lv_scr_act());
+        lv_obj_get_coords(own, &oa); lv_obj_get_coords(nm, &na); lv_obj_get_coords(screen_marketplace_sim_row(1, 5), &ba);
+        lv_area_t da; lv_obj_get_coords(screen_marketplace_sim_row(1, 2), &da);
+        mk_check(oa.y1 >= na.y2 && oa.x2 < da.x1 && da.x2 < ba.x1 && oa.y2 <= screen_marketplace_sim_row(1, 0)->coords.y2, "under the name, before the text");
+        mk_check(!strcmp(mk_txt(nm), "Zonnescherm Besturing  v0.1.0"), "the name is whole");
+        mk_tap(screen_marketplace_sim_row(1, 4), "Info... of an app with its own tile"); pump(10);
+        lv_obj_t * d = screen_marketplace_sim_obj(5, 0);
+        mk_check(fo_find_text(d, tr("Eigen tegel", "Own tile")) && fo_find_text(d, tr("Tegelindeling, + Tegel, tab Apps", "Tile layout, + Tile, tab Apps")) &&
+                 fo_find_text(d, tr("Voor het dimscherm", "For the dim screen")), "the popup says so and how to add the tile");
+        mk_noover("the popup of an app with its own tile");
+        mk_shot(dir, "4c_eigen_tegel");
+        mk_tap(mk_find_btn(d, tr("Sluiten", "Close")), "Sluiten"); pump(20);
+    }
 
     /* Info...: the popup with the whole text */
     mk_tap(screen_marketplace_sim_obj(3, 1), "Klimaat & energie");
@@ -8601,16 +8618,24 @@ static int sim_markttest(const char * dir) {
         mk_check(keep != NULL, "the question has 'Behoud Daikin Airco'");
         mk_noover("the question");
         mk_shot(dir, "6_vraag");
+        mk_check(screen_marketplace_sim_obj(10, 0) == NULL, "without data of the app: no switch");
         mk_tap(keep, "Behoud"); pump(20);
     }
+    const char * dd = getenv("TOONUI_DATA_DIR");
+    char cfg[300]; snprintf(cfg, sizeof cfg, "%s/toonui_app_daikin.cfg", dd && *dd ? dd : data_dir_default());       /* settings its own tile kept (tile_app.c) */
+    { FILE * f = fopen(cfg, "w"); if (f) { fputs("a=1\n", f); fclose(f); } }
     mk_check(screen_marketplace_sim_obj(8, 0) == NULL && !strcmp(mk_cnt(screen_marketplace_sim_obj(2, 1)), "9"), "Behoud: the question is gone, nothing was removed");
     mk_tap(screen_marketplace_sim_row(0, 3), "Verwijderen...");
     pump(10);
     q = screen_marketplace_sim_obj(8, 0);
+    mk_check(screen_marketplace_sim_obj(10, 0) != NULL, "with settings of its own tile: 'Ook mijn gegevens wissen'");
+    if (screen_marketplace_sim_obj(10, 0)) lv_obj_add_state(screen_marketplace_sim_obj(10, 0), LV_STATE_CHECKED);
     mk_tap(mk_find_btn(q, tr("Verwijder", "Uninstall")), "Verwijder");
     for (int i = 0; i < 300 && strcmp(mk_cnt(screen_marketplace_sim_obj(2, 1)), "8"); i++) pump(20);
     pump(60);
     mk_check(!strcmp(mk_cnt(screen_marketplace_sim_obj(2, 1)), "8"), "Verwijder: the app is gone, Geinstalleerd counts 8 again");
+    mk_check(access(cfg, F_OK) != 0, "and its settings with it");
+    unlink(cfg);
 
     /* Verwijderen... from the Info popup of an installed app */
     mk_tap(screen_marketplace_sim_obj(2, 1), "Geinstalleerd");
@@ -8723,6 +8748,7 @@ static int sim_dagtest(void) {
 void open_notify_modal(lv_event_t * e);
 /* `night-test [dir]`: Statistieken > Elektriciteit > Sluipverbruik and its message (BACKLOG 153) with real taps. */
 #include "stats_night.h"
+#include "month_note.h"
 #include "inbox.h"
 extern lv_obj_t * stats_sim_obj(int what, int i);
 extern int stats_sim_period(void), stats_sim_bar(int b, int * x, int * y);
@@ -8847,8 +8873,8 @@ static int sim_nighttest(const char * dir) {
     /* a client has no switch: the line says where it is, and the window still fits */
     settings.client_mode = 1; open_notify_modal(NULL); pump(60); nn_shot("settings_client");
     nn_check(!ect_find_label(lv_layer_top(), nl ? "Als het sluipverbruik stijgt" : "When the standby use rises"), "no switch on a client");
-    lb = ect_find_label(lv_layer_top(), nl ? "Het bericht over sluipverbruik stel je in op de hoofd-Toon. Het staat ook hier in Berichten."
-                                           : "You set the message about standby use on the main Toon. It is in Messages here too.");
+    lb = ect_find_label(lv_layer_top(), nl ? "Berichten over sluipverbruik en het maandoverzicht stel je in op de hoofd-Toon. Ze staan ook hier in Berichten."
+                                           : "You set the messages about standby use and the monthly report on the main Toon. They are in Messages here too.");
     nn_check(lb != NULL, "a client says where the switch is");
     for (lv_obj_t * o = lb; o; o = lv_obj_get_parent(o)) if (lv_obj_get_scroll_bottom(o) > 0) { nn_check(0, "the window fits on a client"); break; }
     screen_settings_close_modals(); settings.client_mode = 0; settings_save(); pump(20);
@@ -8872,7 +8898,37 @@ static int sim_nighttest(const char * dir) {
     sim_tap(SX(300), lb ? lb->coords.y2 : 0); pump(20); nn_check(screen_inbox_is_open() && lv_scr_act() == home, "another message stays in the list");
     sim_tap(SX(300), SY(76 + 45)); pump(40);
     nn_check(!screen_inbox_is_open() && lv_scr_act() == s && nn_has(12, nl ? "sinds 22 dec" : "since 22 Dec"), "a tap on the message opens the chart");
-    prep_stats(); inbox_count = 0;
+    prep_stats();
+
+    /* "Je maandoverzicht staat klaar" (month_note.c): a tap opens the QR code, in January two; the whole text fits */
+    for (int jan = 0; jan < 2; jan++) {
+        char url[2][80];
+        ui_go_home(); pump(40);
+        month_note_text(2026, jan ? 12 : 11, "192.168.178.123", msg, sizeof msg);
+        nn_check(month_note_urls(msg, url) == 1 + jan, "the addresses in the text");
+        inbox_count = 1;
+        snprintf(inbox_msgs[0].sub_type, sizeof inbox_msgs[0].sub_type, "month_report");
+        snprintf(inbox_msgs[0].text, sizeof inbox_msgs[0].text, "%s", msg);
+        screen_inbox_show(); pump(20);
+        if (jan) nn_shot("month_message");
+        nn_check(ect_find_label(lv_scr_act(), msg) != NULL, "the message");
+        sim_tap(SX(300), SY(76 + 45)); pump(40);
+        nn_shot(jan ? "month_qr_2" : "month_qr_1");
+        nn_check(screen_inbox_is_open() && ect_find_label(lv_scr_act(), url[0] + 7) != NULL, "a tap opens the QR code");
+        nn_check(!jan == !ect_find_label(lv_scr_act(), nl ? "Jaaroverzicht" : "Yearly report"), "the year only in January");
+        char w[160] = "";
+        lb = ect_find_label(lv_scr_act(), url[0] + 7);
+        nn_check(lb && sim_overlaps(lv_obj_get_parent(lb), w, sizeof w) == 0, w);
+        lb = ect_find_label(lv_scr_act(), nl ? "Sluiten" : "Close");
+        if (lb) { lv_area_t a; lv_obj_get_coords(lb, &a); sim_tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2); }
+        pump(40);
+        nn_check(lb && screen_inbox_is_open() && !ect_find_label(lv_scr_act(), url[0] + 7), "Sluiten: back in Berichten");
+    }
+    ui_go_home(); pump(40); inbox_count = 0;
+    settings.month_told = 202612; settings.month_note = 0; settings_save(); settings.month_told = 0; settings.month_note = 1; settings_load();
+    nn_check(settings.month_told == 202612 && !settings.month_note, "the settings file keeps those too");
+    settings.month_note = 1; settings.month_told = 0; settings_save();
+    s = screen_stats_create(); pump(20);
 
     /* the chart repair that cannot make its backup says why; the notice at the bottom stays under the window */
     extern void energy_check_sim_found(int on), energy_check_fix_open(lv_obj_t * p), rrd_repair_sim_backup(void);
@@ -9073,10 +9129,89 @@ static void at_shot(const char * dir, const char * name) {
     char p[400]; snprintf(p, sizeof p, "%s/%s.ppm", dir, name);
     lv_obj_invalidate(lv_scr_act()); pump(5); dump_ppm(p);
 }
+/* The dim screen with one Integratie block that shows `app`, built new and loaded. */
+static lv_obj_t * at_dim(int w, int h, const char * app) {
+    extern void screen_dim_sim_forget(void);
+    for (int i = 0; i < DB_COUNT; i++) g_dim_blocks[i].visible = 0;
+    g_dim_blocks[DB_CLOCK] = (dim_block_t){ 0, 0, 4, 2, 1 };
+    g_dim_blocks[DB_INTEG2] = (dim_block_t){ 4, 0, w, h, 1 };
+    for (int k = 0; k < TILE_SLOT_DIM_N; k++) tile_slots_set(tile_slot_dim_k(k), k == 1 ? app : "");
+    screen_dim_sim_forget();
+    lv_obj_t * d = screen_dim_create();
+    ui_push(d); pump(60);
+    return d;
+}
+static void at_dim_part(const char * dir) {
+    lv_obj_t * home = lv_scr_act();
+    settings.dim_theme = 0;
+    lv_obj_t * d = at_dim(6, 4, "testapp");
+    at_check(tile_app_sim_count() == 1 && at_count("dim_created") == 1 && at_count("dim_cells") == 604, "the dim screen: the app draws its block");
+    at_check((unsigned)at_count("dim_bits") == 0x7fffffffu && at_count("dim_shown") == 1, "with everything in the first update, and it is told that it is on");
+    at_check(at_count("dim_text") == 1 && at_count("dim_back") == 0, "light on black, whatever the theme of the home screen");
+    int a = at_count("dim_ticks"); at_wait(2000); int b = at_count("dim_ticks") - a;
+    at_check(b >= 4 && b <= 11, "at most 5 steps a second");
+    lv_obj_t * hit = NULL;
+    { lv_point_t p = { DISP_HOR / 2, DISP_VER / 4 }; hit = lv_indev_search_obj(d, &p); }
+    at_check(hit == d, "a tap on the block is a tap on the screen: it wakes");
+    at_check(!ect_find_label(d, "--") || !lv_obj_is_visible(ect_find_label(d, "--")), "the texts of an ordinary app are not there");
+    ui_pop(); pump(40);
+    a = at_count("dim_ticks"); at_wait(600);
+    at_check(lv_scr_act() == home && at_count("dim_ticks") == a && at_count("dim_shown") == 0, "the home screen again: no steps");
+    settings.dim_theme = 1; settings.home_light_mode = 0; settings.ui_theme = UI_THEME_BLUE; ui_push(d); pump(60);
+    at_check(at_count("dim_created") == 2 && at_count("dim_destroyed") == 1 && at_count("dim_back") != 0, "another look of the dim screen: made again, with that colour");
+    tile_slots_set(TILE_SLOT_DIM2, ""); at_wait(1300);
+    at_check(tile_app_sim_count() == 0 && at_count("dim_destroyed") == 2, "another choice for the block: the app's own is gone");
+    at_check(ect_find_label(d, tr("kies een app in de dim-indeling", "choose an app in the dim layout")) != NULL, "and the ordinary texts are back");
+    tile_slots_set(TILE_SLOT_DIM2, "weggehaald"); at_wait(1300);
+    at_check(ect_find_label(d, tr("app ontbreekt", "app is missing")) != NULL, "an app that is not installed: says so"); at_shot(dir, "dim_missing");
+    ui_pop(); pump(40);
+    settings.dim_theme = 0;
+    static const struct { int w, h; const char * name, * icon; float mm; int burn, theme; } EX[] = {
+        { 8, 8, "dim_rain", "f", 2, 1, 0 }, { 4, 4, "dim_sun", "a", 0, 0, 0 }, { 3, 3, "dim_snow_theme", "i", 1, 1, 1 } };
+    for (int i = 0; i < 3; i++) {
+        settings.dim_theme = EX[i].theme;
+        sim_rain_set(EX[i].mm > 0 ? "heavy3h" : "dry");
+        snprintf(weather_state.current_icon, sizeof weather_state.current_icon, "%s", EX[i].icon);
+        weather_state.connected = 1; weather_state.current_temp = EX[i].icon[0] == 'i' ? -1.5f : 12.4f; toon_state.burner_on = EX[i].burn;
+        at_dim(EX[i].w, EX[i].h, "voorbeeldweer");
+        at_check(tile_app_sim_count() == 1, EX[i].name);
+        at_wait(900);
+        at_check(tile_app_sim_unpaired() == 0, "every drawing has its start");
+        at_shot(dir, EX[i].name);
+        tile_slots_set(TILE_SLOT_DIM2, ""); at_wait(1100);
+        ui_pop(); pump(40);
+    }
+    settings.dim_theme = 0;
+    /* "+ Tegel" of Tegelindeling, tab Dimscherm: the apps with a block of their own are in the list */
+    dim_layout_reset_default();
+    for (int k = 0; k < TILE_SLOT_DIM_N; k++) { g_dim_blocks[dim_integ_block(k)].visible = 0; tile_slots_set(tile_slot_dim_k(k), ""); }
+    g_dim_blocks[DB_AGENDA].visible = 0;
+    screen_dim_layout_editor_show(); pump(60);
+    lv_obj_t * l = ect_find_label(lv_layer_top(), tr("+ Tegel", "+ Tile"));
+    if (!l) l = ect_find_label(lv_scr_act(), tr("+ Tegel", "+ Tile"));
+    at_check(l != NULL, "the dim editor has + Tegel");
+    if (l) lv_event_send(lv_obj_get_parent(l), LV_EVENT_CLICKED, NULL);
+    pump(40); at_shot(dir, "dim_add");
+    l = ect_find_label(lv_layer_top(), "Voorbeeld: huis met weer"); if (!l) l = ect_find_label(lv_scr_act(), "Voorbeeld: huis met weer");
+    at_check(l != NULL, "the app is in the list of blocks");
+    if (l) lv_event_send(lv_obj_get_parent(l), LV_EVENT_CLICKED, NULL);
+    pump(40); at_shot(dir, "dim_added");
+    at_check(screen_dim_layout_editor_changed(), "and is added");
+    screen_dim_layout_editor_commit();
+    at_check(!strcmp(settings.tile_slot_dim, "voorbeeldweer") && g_dim_blocks[DB_INTEG].visible && g_dim_blocks[DB_INTEG].w >= 3, "Opslaan: the block shows that app");
+    screen_dim_layout_editor_close(); pump(40);
+    while (lv_scr_act() != home) { ui_pop(); pump(20); }
+}
 static int sim_apptiletest(const char * part, const char * dir) {
     extern void logstamp_start(void);
     logstamp_start();
     tile_slots_init(); ui_init(); tile_app_init(); pump(40);
+    if (!strcmp(part, "crash") && dir && !strcmp(dir, "dim")) {
+        setenv("TESTAPP_CRASH", dir, 1);
+        at_dim(6, 4, "testapp");
+        printf("[apptile-test] FAIL it did not crash\n");
+        return 1;
+    }
     if (!strcmp(part, "crash")) {                /* does not come back: the app crashes in its tap (or in what `dir` names) */
         setenv("TESTAPP_CRASH", dir ? dir : "tap", 1);
         at_home("6,4", 0, "testapp");
@@ -9092,6 +9227,20 @@ static int sim_apptiletest(const char * part, const char * dir) {
         sim_tap(DISP_HOR / 4, DISP_VER / 4); pump(60);
         at_check(tile_app_sim_count() == 1, "a tap tries it again");
         at_home("6,4", 0, "");
+        printf("[apptile-test] %d checks, %d failed\n", at_n, at_fail);
+        return at_fail ? 1 : 0;
+    }
+    if (!strcmp(part, "dimoff")) {               /* the start after a crash on the dim screen, and the app installed again */
+        lv_obj_t * d = at_dim(6, 4, "testapp");
+        at_check(tile_app_sim_count() == 0, "after a crash on the dim screen: the block is off");
+        at_check(fo_find_text(d, tr("installeer hem opnieuw", "install it again")), "and says what to do");
+        at_shot(dir, "dim_crashed");
+        char c[300]; const char * r = getenv("TOONUI_INTEG_ROOT");
+        snprintf(c, sizeof c, "mv '%s/testapp' '%s/../away'", r, r);
+        at_check(system(c) == 0, "(the app is removed)"); tile_slots_init(); at_wait(1300);
+        snprintf(c, sizeof c, "mv '%s/../away' '%s/testapp'", r, r);
+        at_check(system(c) == 0, "(and installed again)"); tile_slots_init(); at_wait(1300);
+        at_check(tile_app_sim_count() == 1, "the same version installed again: on");
         printf("[apptile-test] %d checks, %d failed\n", at_n, at_fail);
         return at_fail ? 1 : 0;
     }
@@ -9170,6 +9319,11 @@ static int sim_apptiletest(const char * part, const char * dir) {
     at_check(tile_app_sim_count() == 1, "another theme: made again");
     at_home("6,4", 0, "");
     at_check(tile_app_sim_count() == 0 && at_count("destroyed") == at_count("created"), "no app on the tile any more: all freed");
+    at_home("6,4", 0, "weggehaald");
+    at_check(fo_find_text(lv_scr_act(), tr("App ontbreekt", "App is missing")), "a tile of an app that is not installed: says so");
+    at_shot(dir, "missing");
+    at_home("6,4", 0, "");
+    at_dim_part(dir);
     printf("[apptile-test] %d checks, %d failed\n", at_n, at_fail);
     return at_fail ? 1 : 0;
 }
@@ -11332,6 +11486,7 @@ int main(int argc, char ** argv) {
     msgstore_start();   /* SIM_RETOON=1: the Inbox from $TOONUI_DATA_DIR/freetoon_msgs.json */
     { extern void energy_check_start(void); energy_check_start(); }
     { extern void snight_start(void); snight_start(); }
+    { extern void month_note_start(void); month_note_start(); }
     if (getenv("SIM_EC_FOUND")) { extern void energy_check_sim_found(int on); energy_check_sim_found(1); }
     if (getenv("SIM_SG_ADAPTER")) { extern void settings_meters_sim_adapter(void); settings_meters_sim_adapter(); }
     /* Bluetooth sensors (SIM_RETOON=1, sim only, not sim1): SIM_BLE=<hcidump

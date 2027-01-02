@@ -213,6 +213,7 @@ settings_t settings = {
     .tile_flows          = "auto",
     .rate_elec_kwh       = 0.30f,
     .night_check         = 1,
+    .month_note          = 1,
     .update_banner       = 1,
     .cam_tile_secs       = { 10, 10, 10, 10 },
     .notify_quiet_from   = 23,
@@ -597,6 +598,8 @@ void settings_load(void) {
         else if (strcmp(k, "dev_fps")               == 0) settings.dev_fps = iv ? 1 : 0;
         else if (strcmp(k, "dev_touch")             == 0) settings.dev_touch = iv ? 1 : 0;
         else if (strcmp(k, "dev_enabled")           == 0) settings.dev_enabled = iv ? 1 : 0;
+        else if (strcmp(k, "month_note")            == 0) settings.month_note = iv ? 1 : 0;
+        else if (strcmp(k, "month_told")            == 0) settings.month_told = iv > 0 ? iv : 0;
         else if (strcmp(k, "energy_switch_at")      == 0) settings.energy_switch_at = strtol(v, NULL, 10);
         else if (strcmp(k, "temp_color")            == 0) settings.temp_color = v[0] ? (int)(0x1000000 | (strtol(v, NULL, 16) & 0xffffff)) : 0;
         else if (strcmp(k, "wx_temp_color")         == 0) settings.wx_temp_color = v[0] ? (int)(0x1000000 | (strtol(v, NULL, 16) & 0xffffff)) : 0;
@@ -1471,6 +1474,8 @@ static void settings_write_file(void) {
     fprintf(f, "dev_fps=%d\n", settings.dev_fps);
     fprintf(f, "dev_touch=%d\n", settings.dev_touch);
     fprintf(f, "dev_enabled=%d\n", settings.dev_enabled);
+    fprintf(f, "month_note=%d\n", settings.month_note);
+    fprintf(f, "month_told=%d\n", settings.month_told);
     if (settings.temp_color)    fprintf(f, "temp_color=%06x\n", settings.temp_color & 0xffffff);
     else                        fprintf(f, "temp_color=\n");
     if (settings.wx_temp_color) fprintf(f, "wx_temp_color=%06x\n", settings.wx_temp_color & 0xffffff);

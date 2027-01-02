@@ -11,6 +11,8 @@
 #include "display.h"   /* SF()/SX()/SY() scaling for Toon 1 */
 #include "i18n.h"
 #include "inbox.h"
+#include "month_note.h"
+#include "ui_form.h"
 #include "settings.h"
 #include "theme.h"
 #include "ui_page.h"
@@ -34,10 +36,39 @@ static row_ud_t row_ud[INBOX_MAX];
 
 static void rebuild_list(void);  /* fwd */
 
+/* A tap on "Je maandoverzicht staat klaar" (month_note.c): the web page as a QR code, in January the one of the year next
+ * to it. The addresses come from the text, so the message of a master opens the master's page. */
+static void on_qr_close(lv_event_t * e) { ui_form_popup_close((lv_obj_t *)lv_event_get_user_data(e)); }
+static int report_qr_open(const char * text) {
+    char url[2][80];
+    int n = month_note_urls(text, url);
+    if (!n || !modal) return 0;
+    const int w = n == 2 ? 640 : 560, col = n == 2 ? w / 2 : w;
+    lv_obj_t * p, * bd = ui_form_popup(modal, tr("Open op je telefoon", "Open on your phone"), w, 344, &p);
+    for (int i = 0; i < n; i++) {
+        int d = 0;
+        lv_obj_t * q = ui_form_qr(p, 0, 92, url[i], &d);
+        lv_obj_align(q, LV_ALIGN_TOP_MID, SX(n == 2 ? (i ? col / 2 : -col / 2) : 0), SY(92));
+        for (int k = 0; k < 2; k++) {                       /* above it what it is, under it the address */
+            lv_obj_t * l = lv_label_create(p);
+            lv_obj_set_style_text_font(l, k ? SF(14) : SF(20), 0);
+            lv_obj_set_style_text_color(l, lv_color_hex(k ? THEME_TEXT_DIM : THEME_TEXT_HI), 0);
+            lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+            lv_label_set_text(l, k ? url[i] + 7 : strstr(url[i], "/jaar") ? tr("Jaaroverzicht", "Yearly report") : tr("Maandoverzicht", "Monthly report"));
+            lv_obj_align(l, LV_ALIGN_TOP_MID, SX(n == 2 ? (i ? col / 2 : -col / 2) : 0), SY(k ? 92 + d + 8 : 62));
+        }
+    }
+    lv_obj_t * b = ui_form_button(p, tr("Sluiten", "Close"), 200, UI_FORM_BTN_SEC, on_qr_close, bd);
+    lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, -SX(24), -SY(20));
+    return 1;
+}
+
 static void on_row_tap(lv_event_t * e) {
     row_ud_t * ud = (row_ud_t *)lv_event_get_user_data(e);
     if (!ud || ud->idx < 0 || ud->idx >= inbox_count) return;
     int night = !strcmp(inbox_msgs[ud->idx].sub_type, "night_use");      /* stats_night.c: show it in the chart */
+    char text[INBOX_TEXT_LEN] = "";
+    if (!strcmp(inbox_msgs[ud->idx].sub_type, "month_report")) snprintf(text, sizeof text, "%s", inbox_msgs[ud->idx].text);
     if (!inbox_msgs[ud->idx].read) {
         inbox_mark_read(inbox_msgs[ud->idx].uuid);
         if (!night) rebuild_list();
@@ -46,6 +77,7 @@ static void on_row_tap(lv_event_t * e) {
         inbox_close_hook(NULL);
         screen_stats_open_night();
     }
+    if (text[0]) report_qr_open(text);
 }
 static void on_row_delete(lv_event_t * e) {
     row_ud_t * ud = (row_ud_t *)lv_event_get_user_data(e);

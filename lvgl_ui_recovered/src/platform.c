@@ -1,5 +1,6 @@
 /* Stock Toon software vs. ReToon OS - see platform.h. */
 #include "platform.h"
+#include "quit_now.h"
 #include "minijson.h"
 #include "hist.h"
 #include "hist_shadow.h"
@@ -41,8 +42,7 @@ void platform_exit_to_retoon(void) {
     FILE * f = fopen(PLATFORM_TO_RETOON_MARKER, "w");
     if (f) fclose(f);
     fprintf(stderr, "[platform] back to ReToon's own UI - exiting\n");
-    fflush(NULL);
-    _exit(0);
+    quit_now(0);
 }
 
 /* ---- stock -> ReToon with FreeToon on top (see platform.h) ---- */

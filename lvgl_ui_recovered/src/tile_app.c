@@ -19,6 +19,7 @@
 #include "msgstore.h"
 #include "screens.h"
 #include "platform.h"
+#include "wallpaper.h"
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <math.h>
@@ -31,9 +32,11 @@
 #include <unistd.h>
 
 #define MODS_MAX   16          /* app libraries seen in this run */
-#define TILES_MAX  16          /* app tiles on the home screen */
+#define TILES_MAX  20          /* app tiles on the home screen, and the (at most 4) blocks on the dim screen */
 #define TICK_MS    50          /* at most 20 steps a second */
 #define TICK_SHARE 5           /* a step may take 1/5 of the time: a slow tile gets fewer steps */
+#define DIM_TICK_MS 200        /* the dim screen is on all day and night: 5 steps a second, 1/10 of the time */
+#define DIM_SHARE   10
 #define MIN_FREE_KB 12000      /* less memory than this: no new library */
 
 enum { ST_OFF = 0, ST_OK, ST_OLD_APP, ST_OLD_FT, ST_BAD, ST_CRASHED, ST_MEMORY };
@@ -41,7 +44,7 @@ enum { ST_OFF = 0, ST_OK, ST_OLD_APP, ST_OLD_FT, ST_BAD, ST_CRASHED, ST_MEMORY }
 typedef struct {
     char id[INTEG_ID_MAX];
     long mtime, size; unsigned long ino;    /* of the file that is loaded */
-    const ft_tile_plugin_t * p;
+    const ft_tile_plugin_t * p, * d;        /* its tile, its block for the dim screen; NULL: it has not */
     void * h;
     int state;                              /* ST_... */
     uintptr_t lo, hi;                       /* where its code is */
@@ -53,6 +56,8 @@ static volatile int g_rescan;
 typedef struct {
     lv_obj_t * tile, * root;
     mod_t *    m;
+    const ft_tile_plugin_t * p;
+    int        dim;                         /* a block on the dim screen */
     void *     self;
     ft_tile_ctx_t ctx;
     int        shown;
@@ -189,10 +194,10 @@ void tile_app_init(void) {
     if (!id[0] || !so_path(id, p, sizeof p, &st)) return;
     off_set(id, &st);
     char text[320];
-    snprintf(text, sizeof text, tr("De tegel van de app %s liet FreeToon vastlopen en staat nu uit. Tik op de tegel om het opnieuw te proberen, of "
-                                   "werk de app bij in de Marktplaats.",
-                                   "The tile of the app %s made FreeToon crash and is off now. Tap the tile to try again, or update the app in the "
-                                   "Marketplace."), app_name(id));
+    snprintf(text, sizeof text, tr("De tegel van de app %s liet FreeToon vastlopen en staat nu uit. Tik op de tegel op het hoofdscherm om het "
+                                   "opnieuw te proberen, of werk de app bij in de Marktplaats.",
+                                   "The tile of the app %s made FreeToon crash and is off now. Tap the tile on the home screen to try again, or "
+                                   "update the app in the Marketplace."), app_name(id));
     fprintf(stderr, "[apptile] %s crashed in the last run: switched off\n", id);
     msgstore_create_later("system", "app", text);
 }
@@ -221,38 +226,48 @@ static long free_kb(void) {
     return avail >= 0 ? avail : sum;        /* kernel 2.6.36 has no MemAvailable */
 }
 
+/* NULL: a tile (or a block for the dim screen) that this FreeToon can use; else why not, and the state. */
+static const char * refuse(mod_t * m, const ft_tile_plugin_t * p) {
+    m->state = ST_BAD;
+    if (p->magic != FT_TILE_MAGIC) return "no tile in it";
+    if (p->api_version > FT_TILE_API_VERSION) { m->state = ST_OLD_FT; return "made for a newer FreeToon"; }
+    if (p->lvgl_version != FT_TILE_LVGL_VERSION || p->sz_obj != sizeof(lv_obj_t) || p->sz_style != sizeof(lv_style_t) ||
+        p->sz_color != sizeof(lv_color_t) || p->sz_font != sizeof(lv_font_t)) { m->state = ST_OLD_APP; return "made with another LVGL or lv_conf.h"; }
+    if (p->size < offsetof(ft_tile_plugin_t, destroy) + sizeof p->destroy || !p->id || strcmp(p->id, m->id) || !p->create || !p->destroy)
+        return "incomplete, or another id than its folder";
+    m->state = ST_OK;
+    return NULL;
+}
+
 static void mod_load(mod_t * m, const char * path, const struct stat * st) {
     m->mtime = (long)st->st_mtime; m->size = (long)st->st_size; m->ino = (unsigned long)st->st_ino;
-    m->p = NULL;
+    m->p = m->d = NULL;
     m->lo = m->hi = 0;
     if (off_has(m->id, st) || (!strcmp(g_off.id, m->id) && g_off.mtime == m->mtime && g_off.size == m->size)) { m->state = ST_CRASHED; return; }
     long kb = free_kb();
     if (kb >= 0 && kb < MIN_FREE_KB) { m->state = ST_MEMORY; fprintf(stderr, "[apptile] %s: %ld KB free, not loaded\n", m->id, kb); return; }
     void * h;
     const char * why = NULL;
-    const ft_tile_plugin_t * p = NULL;
     m->state = ST_BAD;
     RUN(m, h = dlopen(path, RTLD_NOW | RTLD_LOCAL));
     if (!h) { fprintf(stderr, "[apptile] %s: %s\n", m->id, dlerror()); return; }
-    p = dlsym(h, FT_TILE_SYMBOL);
-    if (!p || p->magic != FT_TILE_MAGIC) why = "no tile in it";
-    else if (p->api_version > FT_TILE_API_VERSION) { m->state = ST_OLD_FT; why = "made for a newer FreeToon"; }
-    else if (p->lvgl_version != FT_TILE_LVGL_VERSION || p->sz_obj != sizeof(lv_obj_t) || p->sz_style != sizeof(lv_style_t) ||
-             p->sz_color != sizeof(lv_color_t) || p->sz_font != sizeof(lv_font_t)) { m->state = ST_OLD_APP; why = "made with another LVGL or lv_conf.h"; }
-    else if (p->size < offsetof(ft_tile_plugin_t, destroy) + sizeof p->destroy || !p->id || strcmp(p->id, m->id) || !p->create || !p->destroy) why = "incomplete, or another id than its folder";
+    const ft_tile_plugin_t * p = dlsym(h, FT_TILE_SYMBOL), * d = dlsym(h, FT_DIM_SYMBOL);
+    if (!p && !d) why = "no tile in it";
+    if (p) why = refuse(m, p);
+    if (d && !why) why = refuse(m, d);
     if (why) { fprintf(stderr, "[apptile] %s refused: %s\n", m->id, why); dlclose(h); return; }
-    code_range((uintptr_t)p->create, &m->lo, &m->hi);
+    code_range((uintptr_t)(p ? p : d)->create, &m->lo, &m->hi);
     m->p = p;
+    m->d = d;
     m->h = h;
-    m->state = ST_OK;
-    fprintf(stderr, "[apptile] %s loaded (API %u, %ld KB)\n", m->id, (unsigned)p->api_version, m->size / 1024);
+    fprintf(stderr, "[apptile] %s loaded (API %u, %ld KB:%s%s)\n", m->id, (unsigned)(p ? p : d)->api_version, m->size / 1024, p ? " tile" : "", d ? " dim" : "");
 }
 
 /* Its tiles are gone already. Without the dlclose, dlopen() of the same path would give the old library again. */
 static void mod_unload(mod_t * m) {
     if (m->h) dlclose(m->h);
     m->h = NULL;
-    m->p = NULL;
+    m->p = m->d = NULL;
     m->lo = m->hi = 0;
     m->state = ST_OFF;
 }
@@ -274,6 +289,12 @@ int tile_app_has(const char * id) {
     struct stat st;
     return so_path(id, p, sizeof p, &st);
 }
+int tile_app_dim_size(const char * id, int * w, int * h) {
+    mod_t * m = id && id[0] && !strchr(id, ':') ? mod_get(id) : NULL;
+    if (!m || m->state != ST_OK || !m->d) return 0;
+    *w = (int)m->d->min_w; *h = (int)m->d->min_h;
+    return 1;
+}
 
 /* ---- the tiles --------------------------------------------------------------------------------------------- */
 static inst_t * inst_of(const lv_obj_t * tile) {
@@ -285,10 +306,9 @@ static void on_root_gone(lv_event_t * e) {
     for (int i = 0; i < TILES_MAX; i++) {
         inst_t * t = &g_in[i];
         if (t->root != o) continue;
-        void * self = t->self;
-        mod_t * m = t->m;
+        const inst_t was = *t;
         memset(t, 0, sizeof *t);
-        if (self) RUN(m, m->p->destroy(self));
+        if (was.self) RUN(was.m, was.p->destroy(was.self));
     }
 }
 
@@ -339,14 +359,14 @@ static void on_root_draw(lv_event_t * e) {
 #endif
     if (t->drawing) t->draw_us += cpu_us() - t->draw_from;
     t->drawing = 0;
-    corners(t->root, lv_event_get_draw_ctx(e));
+    if (!t->dim) corners(t->root, lv_event_get_draw_ctx(e));
 }
 
 static void say(inst_t * t, const char * text) {       /* why it is not there */
     lv_obj_clean(t->root);
     lv_obj_t * l = lv_label_create(t->root);
     lv_obj_set_style_text_font(l, SF(14), 0);
-    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(t->dim ? 0xc4dcee : THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(l, t->ctx.w - 2 * SX(10));
@@ -354,24 +374,26 @@ static void say(inst_t * t, const char * text) {       /* why it is not there */
     lv_obj_center(l);
 }
 
-/* A plain object is clickable in LVGL: a decoration would then take the taps and the long press of the tile. */
-static void no_clicks(lv_obj_t * o) {
+/* A plain object is clickable in LVGL: a decoration would then take the taps and the long press of the tile. On the dim
+ * screen nothing is (`all`): a tap there wakes the Toon. */
+static void no_clicks(lv_obj_t * o, int all) {
     for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
         lv_obj_t * c = lv_obj_get_child(o, (int32_t)i);
-        if (lv_obj_check_type(c, &lv_obj_class) && !(c->spec_attr && c->spec_attr->event_dsc_cnt)) lv_obj_clear_flag(c, LV_OBJ_FLAG_CLICKABLE);
-        no_clicks(c);
+        if (all || (lv_obj_check_type(c, &lv_obj_class) && !(c->spec_attr && c->spec_attr->event_dsc_cnt))) lv_obj_clear_flag(c, LV_OBJ_FLAG_CLICKABLE);
+        no_clicks(c, all);
     }
 }
 
-static const ft_host_t g_host;
-static void inst_make(lv_obj_t * tile, mod_t * m, int cw, int ch) {
+static const ft_host_t g_host, g_host_dim;
+static void inst_make(lv_obj_t * tile, mod_t * m, int dim, int cw, int ch) {
     inst_t * t = NULL;
     for (int i = 0; i < TILES_MAX && !t; i++) if (!g_in[i].root) t = &g_in[i];
     if (!t) return;
     memset(t, 0, sizeof *t);
     lv_obj_update_layout(tile);
     const int w = lv_obj_get_width(tile), h = lv_obj_get_height(tile);
-    t->tile = tile; t->m = m;
+    t->tile = tile; t->m = m; t->dim = dim;
+    const ft_tile_plugin_t * p = t->p = dim ? m->d : m->p;
     lv_obj_t * r = t->root = lv_obj_create(tile);
     lv_obj_remove_style_all(r);
     lv_obj_add_flag(r, LV_OBJ_FLAG_IGNORE_LAYOUT);
@@ -387,31 +409,46 @@ static void inst_make(lv_obj_t * tile, mod_t * m, int cw, int ch) {
     lv_obj_add_event_cb(r, on_root_draw, LV_EVENT_DRAW_POST_END, NULL);
     t->ctx = (ft_tile_ctx_t){ .size = sizeof t->ctx, .parent = r, .w = w, .h = h,
         .cells_w = (w * 12 + DISP_HOR / 2) / DISP_HOR, .cells_h = (h * 8 + DISP_VER / 2) / DISP_VER,
-        .toon = DISP_HOR < DESIGN_HOR ? 1 : 2, .corner_w = cw, .corner_h = ch, .host = &g_host };
+        .toon = DISP_HOR < DESIGN_HOR ? 1 : 2, .corner_w = cw, .corner_h = ch, .host = dim ? &g_host_dim : &g_host };
     switch (m->state) {
     case ST_OK: break;
-    case ST_CRASHED: say(t, tr("liep vast en staat uit. Tik om het opnieuw te proberen.", "crashed and is off. Tap to try again.")); return;
+    case ST_CRASHED: say(t, dim ? tr("liep vast en staat uit. Werk de app bij, of installeer hem opnieuw.", "crashed and is off. Update the app, or install it again.")
+                                : tr("liep vast en staat uit. Tik om het opnieuw te proberen.", "crashed and is off. Tap to try again.")); return;
     case ST_OLD_APP: say(t, tr("Werk deze app bij in de Marktplaats.", "Update this app in the Marketplace.")); return;
     case ST_OLD_FT:  say(t, tr("heeft een nieuwere FreeToon nodig.", "needs a newer FreeToon.")); return;
     case ST_MEMORY:  say(t, tr("Te weinig geheugen vrij.", "Not enough free memory.")); return;
     default:         say(t, tr("kan niet worden geladen.", "cannot be loaded.")); return;
     }
-    if (t->ctx.cells_w < m->p->min_w || t->ctx.cells_h < m->p->min_h) {
+    if (t->ctx.cells_w < p->min_w || t->ctx.cells_h < p->min_h) {
         char b[80];
-        snprintf(b, sizeof b, tr("Maak deze tegel groter (minstens %d x %d).", "Make this tile bigger (at least %d x %d)."), (int)m->p->min_w, (int)m->p->min_h);
+        snprintf(b, sizeof b, tr("Maak deze tegel groter (minstens %d x %d).", "Make this tile bigger (at least %d x %d)."), (int)p->min_w, (int)p->min_h);
         say(t, b);
         return;
     }
-    RUN(m, t->self = m->p->create(&t->ctx));
+    RUN(m, t->self = p->create(&t->ctx));
     if (!t->self) { say(t, tr("kan niet worden getoond.", "cannot be shown.")); return; }
-    no_clicks(r);
+    no_clicks(r, dim);
     t->todo = FT_DATA_ALL;
-    t->period = TICK_MS;
+    t->period = dim ? DIM_TICK_MS : TICK_MS;
+}
+
+/* An app that is gone is not "off" any more: who installs it again gets a new try. */
+static void off_clean(void) {
+    char p[300], line[160], name[INTEG_ID_MAX + 1], gone[8][INTEG_ID_MAX + 1];
+    int n = 0;
+    struct stat st;
+    FILE * f = fopen(off_path(p, sizeof p), "r");
+    if (!f) return;
+    while (n < 8 && fgets(line, sizeof line, f))
+        if (sscanf(line, "%48s", name) == 1 && !so_path(name, p, sizeof p, &st)) memcpy(gone[n++], name, sizeof name);
+    fclose(f);
+    while (n > 0) off_set(gone[--n], NULL);
 }
 
 /* After an install, update or removal: other files. The tiles are made again at this refresh. */
 static void rescan(void) {
     g_rescan = 0;
+    off_clean();
     for (int i = 0; i < g_nmod; i++) {
         mod_t * m = &g_mod[i];
         char p[300];
@@ -419,6 +456,7 @@ static void rescan(void) {
         int there = so_path(m->id, p, sizeof p, &st);
         if (there && m->state != ST_OFF && m->state != ST_MEMORY && m->mtime == (long)st.st_mtime && m->size == (long)st.st_size && m->ino == (unsigned long)st.st_ino) continue;
         if (!there && m->state == ST_OFF) continue;
+        if (!there && !strcmp(g_off.id, m->id)) g_off.id[0] = 0;
         for (int k = 0; k < TILES_MAX; k++) if (g_in[k].root && g_in[k].m == m) lv_obj_del(g_in[k].root);
         mod_unload(m);
         if (there) mod_load(m, p, &st);
@@ -430,9 +468,30 @@ int tile_app_render(lv_obj_t * tile, const char * id, int corner_w, int corner_h
     if (g_rescan) rescan();
     inst_t * t = inst_of(tile);
     mod_t * m = id && id[0] && !strchr(id, ':') ? mod_get(id) : NULL;
+    if (m && m->state == ST_OK && !m->p) m = NULL;       /* a block for the dim screen only */
     if (t && t->m != m) { lv_obj_del(t->root); t = NULL; }
     if (!m) return 0;
-    if (!t) { inst_make(tile, m, corner_w, corner_h); t = inst_of(tile); }
+    if (!t) { inst_make(tile, m, 0, corner_w, corner_h); t = inst_of(tile); }
+    return t != NULL;
+}
+
+static uint32_t g_dim_bg;                                /* the colour behind a block */
+int tile_app_render_dim(lv_obj_t * box, const char * id, int has_values, uint32_t bg) {
+    if (g_rescan) rescan();
+    /* the dim screen is made once and kept: another theme, photo or language makes the blocks again */
+    static unsigned look;
+    const unsigned now = 1u | (unsigned)(theme_index() & 15) << 1 | (unsigned)(settings.language & 3) << 5 | (wallpaper_img() ? 1u << 7 : 0) | (bg << 8);
+    if (now != look) {
+        look = now;
+        g_dim_bg = bg;
+        for (int i = 0; i < TILES_MAX; i++) if (g_in[i].root && g_in[i].dim) lv_obj_del(g_in[i].root);
+    }
+    inst_t * t = inst_of(box);
+    mod_t * m = id && id[0] && !strchr(id, ':') ? mod_get(id) : NULL;
+    if (m && (m->state == ST_OK ? !m->d : has_values)) m = NULL;     /* its value, as every app */
+    if (t && t->m != m) { lv_obj_del(t->root); t = NULL; }
+    if (!m) return 0;
+    if (!t) { inst_make(box, m, 1, 0, 0); t = inst_of(box); }
     return t != NULL;
 }
 
@@ -449,8 +508,8 @@ int tile_app_tap(lv_obj_t * tile) {
         if (so_path(m->id, p, sizeof p, &st)) mod_load(m, p, &st);
         return 1;                                        /* the caller refreshes: it is made again then */
     }
-    if (!t->self || !m->p->tap) return 0;
-    RUN(m, m->p->tap(t->self));
+    if (!t->self || !t->p->tap) return 0;
+    RUN(m, t->p->tap(t->self));
     return 1;
 }
 
@@ -547,6 +606,10 @@ static uint32_t h_color(int w) {
     return w == FT_COLOR_TILE ? THEME_CARD_BG : w == FT_COLOR_TEXT_DIM ? THEME_TEXT_DIM : w == FT_COLOR_ACCENT ? THEME_ACCENT_BLUE
          : w == FT_COLOR_SCREEN ? THEME_BG : THEME_TEXT_HI;
 }
+static int h_light_dim(void) { return 0; }
+static uint32_t h_color_dim(int w) {                     /* light on dark, whatever the theme */
+    return w == FT_COLOR_TILE || w == FT_COLOR_SCREEN ? g_dim_bg : w == FT_COLOR_TEXT_DIM ? 0xc4dcee : w == FT_COLOR_ACCENT ? 0x66aaff : 0xffffff;
+}
 static const lv_font_t * h_font(int px) { return SF(px); }
 static const char * h_tr(const char * nl, const char * en) { return tr(nl, en); }
 
@@ -635,6 +698,18 @@ static const ft_host_t g_host = {
     .weather = h_weather, .thermostat = h_thermostat, .energy = h_energy, .waste = h_waste,
     .light_mode = h_light, .color = h_color, .font = h_font, .tr = h_tr, .open = h_open, .cfg_get = h_cfg_get, .cfg_set = h_cfg_set,
 };
+static const ft_host_t g_host_dim = {
+    .size = sizeof(ft_host_t), .api_version = FT_TILE_API_VERSION,
+    .weather = h_weather, .thermostat = h_thermostat, .energy = h_energy, .waste = h_waste,
+    .light_mode = h_light_dim, .color = h_color_dim, .font = h_font, .tr = h_tr, .open = h_open, .cfg_get = h_cfg_get, .cfg_set = h_cfg_set,
+};
+int tile_app_cfg_file(const char * id, int remove_it) {
+    char p[300], b[8];
+    struct stat st;
+    if (!cfg_load(id, p, sizeof p, b, sizeof b) || stat(p, &st) != 0) return 0;
+    if (remove_it) unlink(p);
+    return 1;
+}
 
 /* ---- running ------------------------------------------------------------------------------------------------ */
 static int seen(const inst_t * t) { return t->self && lv_obj_get_screen(t->root) == lv_scr_act() && lv_obj_is_visible(t->root); }
@@ -642,29 +717,30 @@ static void show(inst_t * t, int on) {
     if (t->shown == on) return;
     t->shown = on;
     t->last = lv_tick_get();
-    if (t->m->p->show) RUN(t->m, t->m->p->show(t->self, on));
+    if (t->p->show) RUN(t->m, t->p->show(t->self, on));
 }
 
 static void on_tick(lv_timer_t * tm) {
     int any = 0;
     for (int i = 0; i < TILES_MAX; i++) {
         inst_t * t = &g_in[i];
-        if (!t->root || !t->self || !t->m->p->tick) continue;
+        const uint32_t least = t->dim ? DIM_TICK_MS : TICK_MS;
+        if (!t->root || !t->self || !t->p->tick) continue;
         if (!seen(t)) { show(t, 0); continue; }
         any = 1;
         uint32_t ms = lv_tick_elaps(t->last);
         if (!t->shown || ms < t->period) continue;
         t->last = lv_tick_get();
         uint32_t a = cpu_us();
-        RUN(t->m, t->m->p->tick(t->self, ms));
+        RUN(t->m, t->p->tick(t->self, ms));
         uint32_t us = cpu_us() - a + t->draw_us;
         t->draw_us = 0;
         if (us > 2 * t->us + 4000) us = 2 * t->us + 4000;        /* once the whole tile (a page change) is not a slow step */
         t->us = (t->us * 7 + us) / 8;
-        t->period = t->us * TICK_SHARE / 1000;
-        if (t->period < TICK_MS) t->period = TICK_MS;
+        t->period = t->us * (t->dim ? DIM_SHARE : TICK_SHARE) / 1000;
+        if (t->period < least) t->period = least;
         if (t->period > 1000) t->period = 1000;
-        if (t->period < 2 * TICK_MS) { if (t->slow < 20) t->slow = 0; }
+        if (t->period < 2 * least) { if (t->slow < 20) t->slow = 0; }
         else if (++t->slow == 20) {
             fprintf(stderr, "[apptile] %s: a step with its drawing takes %u us, now every %u ms\n", t->m->id, (unsigned)t->us, (unsigned)t->period);
         }
@@ -690,6 +766,7 @@ static uint32_t changes(void) {
 
 void tile_app_frame(void) {
     int any = 0, ticks = 0;
+    uint32_t every = DIM_TICK_MS;
     for (int i = 0; i < TILES_MAX; i++) if (g_in[i].root && seen(&g_in[i])) any = 1;
     uint32_t c = any ? changes() : 0;
     for (int i = 0; i < TILES_MAX; i++) {
@@ -697,13 +774,13 @@ void tile_app_frame(void) {
         if (!t->root || !t->self) continue;
         t->todo |= c;
         int on = seen(t);
-        if (on && t->todo && t->m->p->update) { uint32_t b = t->todo; t->todo = 0; RUN(t->m, t->m->p->update(t->self, b)); }
+        if (on && t->todo && t->p->update) { uint32_t b = t->todo; t->todo = 0; RUN(t->m, t->p->update(t->self, b)); }
         show(t, on);
-        if (on && t->m->p->tick) ticks = 1;
+        if (on && t->p->tick) { ticks = 1; if (!t->dim) every = TICK_MS; }
     }
     if (!ticks) return;
-    if (!g_timer) g_timer = lv_timer_create(on_tick, TICK_MS, NULL);
-    else lv_timer_resume(g_timer);
+    if (!g_timer) g_timer = lv_timer_create(on_tick, every, NULL);
+    else { lv_timer_set_period(g_timer, every); lv_timer_resume(g_timer); }
 }
 
 #ifdef SIM

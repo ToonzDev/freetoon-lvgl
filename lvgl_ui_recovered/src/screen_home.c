@@ -2626,7 +2626,10 @@ static void render_assignable_slot(int slot, lv_obj_t * t, lv_obj_t * mn, lv_obj
         if (mn) {
             ui_obj_set_style_text_font(mn, SF(14), 0);
             ui_obj_set_style_text_color(mn, lv_color_hex(THEME_TEXT_DIM), 0);
-            ui_label_set_text(mn, tr(LV_SYMBOL_PLUS "  Tik om te koppelen", LV_SYMBOL_PLUS "  Tap to assign"));
+            if (lv_obj_get_style_text_align(mn, 0) != LV_TEXT_ALIGN_CENTER) lv_obj_set_style_text_align(mn, LV_TEXT_ALIGN_CENTER, 0);
+            if (!b || !b[0]) ui_label_set_text(mn, tr(LV_SYMBOL_PLUS "  Tik om te koppelen", LV_SYMBOL_PLUS "  Tap to assign"));
+            else if (settings.client_mode && !tile_slots_integration_count()) ui_label_set_text(mn, "...");     /* the master's list is still to come */
+            else ui_label_set_text_fmt(mn, tr("App ontbreekt:\n%s", "App is missing:\n%s"), b);      /* removed, or a layout of another Toon */
             ui_obj_align(mn, LV_ALIGN_CENTER, 0, 0);
         }
         if (sb)   ui_label_set_text(sb, "");

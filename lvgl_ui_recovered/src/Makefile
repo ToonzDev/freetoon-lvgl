@@ -149,7 +149,7 @@ APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen
                  screen_dim_layout_editor.c screen_dim_grid.c flame_anim.c thermo_quick.c thermo_bar.c \
                  screen_crypto_picker.c screen_crypto.c screen_ha_picker.c screen_ha_devices.c ui_page.c ui_state.c ui_form.c ui_thumbs.c hostparse.c layout_move.c \
                  screen_chart_24h.c screen_waste.c plugin_loader.c \
-                 stats.c hist.c hist_eneco.c hist_store.c hist_shadow.c airhist.c degday.c daytemp.c stats_degday.c nightuse.c stats_night.c month_report.c preset_temps.c homewizard.c p1esphome.c energy_rrd.c energy.c meteradapter.c domoticz.c hue.c weather.c buienradar_rain.c otgw.c otgw_api.c http.c bgjob.c fetchcache.c inbox.c rrd_push.c rrd_repair.c energy_check.c templogger.c toonui_good.c \
+                 stats.c hist.c hist_eneco.c hist_store.c hist_shadow.c airhist.c degday.c daytemp.c stats_degday.c nightuse.c stats_night.c month_report.c month_note.c preset_temps.c homewizard.c p1esphome.c energy_rrd.c energy.c meteradapter.c domoticz.c hue.c weather.c buienradar_rain.c otgw.c otgw_api.c http.c bgjob.c fetchcache.c inbox.c rrd_push.c rrd_repair.c energy_check.c templogger.c toonui_good.c \
                  wastecollection.c waste_kinds.c ventilation.c homeassistant.c ha_mqtt.c efanlamp.c monocypher.c sha2.c \
                  notify.c healthcheck.c pwa_server.c stock_api.c canonical_state.c packages.c mqtt_client.c \
                  schedule.c icons.c backlight.c settings.c bootpick.c update_check.c app_updates.c telegram.c \
@@ -544,6 +544,14 @@ test-data-dir:
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -o ../build-test/data_dir_test ../tests/data_dir_test.c
 	../build-test/data_dir_test
 
+# quit_now.h: a restart does not wait for a thread that reads from a silent command (a client Toon without network).
+.PHONY: test-quit-now
+test-quit-now:
+	@mkdir -p ../build-test
+	@! grep -n "fflush(NULL)" *.c || { echo "FAIL fflush(NULL) waits for every open FILE: use quit_now.h"; exit 1; }
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread -o ../build-test/quit_now_test ../tests/quit_now_test.c
+	../build-test/quit_now_test
+
 # setpoint_hold.c: quick taps on + and - while the reports of earlier taps still come in (#151).
 .PHONY: test-setpoint-hold
 test-setpoint-hold:
@@ -760,6 +768,18 @@ test-stats-night-tsan:
 	    -o ../build-test/stats_night_tsan ../tests/stats_night_test.c nightuse.c degday.c -lm -pthread
 	$(shell setarch -R true 2>/dev/null && echo setarch -R) ../build-test/stats_night_tsan
 
+# month_note.c: the message that the monthly report is ready. Made-up history and clock.
+.PHONY: test-month-note test-month-note-tsan
+test-month-note:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer -Dtime=fake_time -I. -Ilvgl \
+	    -o ../build-test/month_note_test ../tests/month_note_test.c -pthread
+	../build-test/month_note_test
+test-month-note-tsan:
+	@mkdir -p ../build-test
+	gcc -O1 -g -fsanitize=thread -Dtime=fake_time -I. -Ilvgl -o ../build-test/month_note_tsan ../tests/month_note_test.c -pthread
+	$(shell setarch -R true 2>/dev/null && echo setarch -R) ../build-test/month_note_tsan
+
 # The server's script that collects the daily temperatures for it, with a made-up KNMI (no network).
 .PHONY: test-daytemp
 test-daytemp:
@@ -812,4 +832,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-quby-otm test-otgw-api test-thermo-sunday test-humidity test-waterpress test-preset-temps test-degday test-nightuse test-month-report test-meter-notify test-stats-night test-stats-night-tsan test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-waste test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-day-avg test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-ha-gone test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-setpoint-hold test-touch-tap test-retoon-start test-data-dir test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-sysinfo test-ble test-radar test-camera test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove
+test: test-quby-otm test-otgw-api test-thermo-sunday test-humidity test-waterpress test-preset-temps test-degday test-nightuse test-month-report test-meter-notify test-stats-night test-stats-night-tsan test-month-note test-month-note-tsan test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-waste test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-day-avg test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-ha-gone test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-setpoint-hold test-touch-tap test-retoon-start test-data-dir test-quit-now test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-sysinfo test-ble test-radar test-camera test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove

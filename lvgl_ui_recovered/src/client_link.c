@@ -1026,9 +1026,13 @@ static void * reader_thread(void * arg) {
             snprintf(url, sizeof url, "http://%s:%d/api/state/stream",
                      settings.master_host, MASTER_PORT);
             /* With the session cookie; when it expires the master redirects,
-               the stream ends, and the probe above signs in again. */
+               the stream ends, and the probe above signs in again.
+               The master sends something every 10 s: 40 s of nothing is a
+               line that died without a word (Wi-Fi away). Without the speed
+               limit curl waited up to ten minutes, with old values on the
+               screen all that time. */
             snprintf(cmd, sizeof cmd,
-                     "curl -s -N --connect-timeout 8 -b %s -A freetoon-client '%s' 2>/dev/null",
+                     "curl -s -N --connect-timeout 8 --speed-limit 1 --speed-time 40 -b %s -A freetoon-client '%s' 2>/dev/null",
                      master_jar(), url);
             FILE * f = popen(cmd, "r");
             if (!f) { toon_state.connected = 0; sleep(5); continue; }
@@ -1066,6 +1070,7 @@ static void * reader_thread(void * arg) {
                 sse_drop = 0;
             }
             pclose(f);
+            fprintf(stderr, "[client_link] the line to the master ended: connecting again\n");
             toon_state.connected = 0;
             sleep(5);
             continue;

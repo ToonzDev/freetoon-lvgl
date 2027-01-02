@@ -33,6 +33,7 @@
 #include "update_view.h"
 #include "fetchcache.h"
 #include "tile_slots.h"
+#include "tile_app.h"
 #include "app_updates.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -96,8 +97,10 @@ typedef struct {
     char min_toonui[24];        /* catalog "min_toonui"; "" = any toonui */
     char category[24];          /* catalog "category" ("" = not given) */
     int  cat;                   /* CAT_*, resolved after the catalog is read */
+    char own_tile[12];          /* catalog "own_tile": the app draws its own tile (tile_app.h): "home", "dim" or "home,dim" */
     lv_obj_t * row;             /* NULL while the app is not in the list (another filter) */
     lv_obj_t * name_lbl;        /* "Name  v<installed>" */
+    lv_obj_t * own_lbl;         /* the pill "Eigen tegel" before desc_lbl */
     lv_obj_t * desc_lbl;        /* one line: the text, or why the app cannot be updated */
     lv_obj_t * badge_lbl;       /* the symbol left of Info...: check (installed), refresh (update) */
     lv_obj_t * btn_action;
@@ -307,6 +310,7 @@ static void parse_catalog(void) {
         find_json_str(obj, "only_toon",   only,           sizeof only);
         app_catalog_only_toon(only, e->min_toonui, sizeof e->min_toonui);
         find_json_str(obj, "category",    e->category,    sizeof e->category);
+        find_json_str(obj, "own_tile",    e->own_tile,    sizeof e->own_tile);
         sanitize_unicode_to_ascii(e->name);
         sanitize_unicode_to_ascii(e->description);
         s_fetched_count++;
@@ -537,6 +541,8 @@ static void * uninstall_thread(void * arg) {
      * integration's inittab rows could not be dropped, and deleting the files
      * anyway leaves init respawning a binary that no longer exists. */
 
+    if (rc == 0 && e->purge) tile_app_cfg_file(e->id, 1);
+
     /* Unbind from any tile slot in settings if currently bound (only when the
      * helper actually removed it — otherwise the integration is still there) */
     for (int s = 0; rc == 0 && s < TILE_SLOT_COUNT; s++) {
@@ -572,6 +578,7 @@ static void start_uninstall(integration_t * ent, int purge) {
 static int has_data_dir(const char * id) {
     char path[160];
     struct stat st;
+    if (tile_app_cfg_file(id, 0)) return 1;                    /* what its own tile keeps */
     snprintf(path, sizeof path, "%s/%s", INTEG_DATA_DIR, id);
     return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
@@ -787,6 +794,47 @@ static void set_desc(integration_t * ent, const char * text, uint32_t color) {
     set_color(ent->desc_lbl, color);
 }
 
+/* The column of choices at the left, the list at the right */
+#define COL_X   16      /* design px */
+#define COL_W   262
+#define COL_TOP 76
+#define COL_H   (DESIGN_VER - COL_TOP - 8)
+#define LIST_X  (COL_X + COL_W + 12)
+#define LIST_W  (DESIGN_HOR - LIST_X - 14)
+#define ROW_H   (UI_FORM_BTN_H + 10)          /* a list row: the standard button + 5 above and below (rule 6 of 9.2) */
+#define BTN_ACT_W  160
+#define BTN_INFO_W 112
+#define ROW_RIGHT  (8 + BTN_ACT_W + 8 + BTN_INFO_W + 8 + 30)      /* what the buttons and the symbol take at the right of a row */
+/* The app draws its own tile: says the catalog, or the installed app itself (one that is not in the catalog). */
+static int own_tile(const integration_t * e) { return e->own_tile[0] || tile_app_has(e->id) ? 1 : 0; }
+static lv_obj_t * pill(lv_obj_t * parent, const char * text) {
+    lv_obj_t * l = lv_label_create(parent);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, SF(14), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_bg_color(l, lv_color_hex(THEME_BTN_BG), 0);
+    lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(l, 14, 0);
+    lv_obj_set_style_pad_hor(l, SX(12), 0);
+    lv_obj_set_style_pad_ver(l, SY(4), 0);
+    return l;
+}
+#define OWN_TILE_TXT tr("Eigen tegel", "Own tile")
+/* The pill at the start of the second line, the text after it: a name can be too long to have it behind it. */
+static void place_own(integration_t * ent) {
+    int own = own_tile(ent), x = 0;
+    if (own == (ent->own_lbl != NULL)) return;
+    if (own) {
+        ent->own_lbl = pill(ent->row, OWN_TILE_TXT);
+        lv_obj_set_style_pad_ver(ent->own_lbl, SY(1), 0);
+        lv_obj_align(ent->own_lbl, LV_ALIGN_TOP_LEFT, SX(12), SY(33));
+        lv_obj_update_layout(ent->own_lbl);
+        x = lv_obj_get_width(ent->own_lbl) + SX(6);
+    } else { lv_obj_del(ent->own_lbl); ent->own_lbl = NULL; }
+    lv_obj_set_width(ent->desc_lbl, SX(LIST_W - 12 - 14 - ROW_RIGHT) - x);
+    lv_obj_align(ent->desc_lbl, LV_ALIGN_TOP_LEFT, SX(14) + x, SY(34));
+}
+
 static void update_row_state(integration_t * ent) {
     if (!ent || !ent->row) return;
 
@@ -820,6 +868,7 @@ static void update_row_state(integration_t * ent) {
         else snprintf(t, sizeof t, "%s", ent->name);
         set_text(ent->name_lbl, t);
     }
+    place_own(ent);
 
     uint32_t dim = THEME_TEXT_DIM;
     if (is_inst && ent->gone) {
@@ -871,15 +920,6 @@ static int entry_has_update(const integration_t * ent) {
 /* ===================================================================== */
 /* The choices at the left, the list at the right                         */
 /* ===================================================================== */
-#define COL_X   16      /* design px */
-#define COL_W   262
-#define COL_TOP 76
-#define COL_H   (DESIGN_VER - COL_TOP - 8)
-#define LIST_X  (COL_X + COL_W + 12)
-#define LIST_W  (DESIGN_HOR - LIST_X - 14)
-#define ROW_H   (UI_FORM_BTN_H + 10)          /* a list row: the standard button + 5 above and below (rule 6 of 9.2) */
-#define BTN_ACT_W  160
-#define BTN_INFO_W 112
 
 static int entry_visible(const integration_t * ent) {
     int inst = entry_installed(ent);
@@ -902,7 +942,7 @@ static void on_info_clicked(lv_event_t * e);
 static void build_rows(int keep_scroll) {
     lv_coord_t sy = (keep_scroll && list_box) ? lv_obj_get_scroll_y(list_box) : 0;
     for (int i = 0; i < MAX_INTEGRATIONS; i++) {          /* the old rows go: no pointer into them stays */
-        entries[i].row = NULL; entries[i].name_lbl = NULL; entries[i].desc_lbl = NULL; entries[i].badge_lbl = NULL;
+        entries[i].row = NULL; entries[i].name_lbl = NULL; entries[i].own_lbl = NULL; entries[i].desc_lbl = NULL; entries[i].badge_lbl = NULL;
         entries[i].btn_action = NULL; entries[i].btn_action_lbl = NULL; entries[i].btn_info = NULL; entries[i].spin = NULL;
     }
     lv_obj_clean(list_box);
@@ -917,7 +957,6 @@ static void build_rows(int keep_scroll) {
         lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_DIM), 0);
         lv_label_set_text(l, tr("Geen apps in deze keuze", "No apps in this choice"));
     }
-    const int right = 8 + BTN_ACT_W + 8 + BTN_INFO_W + 8 + 30;     /* what the buttons and the symbol take at the right */
     for (int k = 0; k < n; k++) {
         integration_t * ent = &entries[order[k]];
         ent->row = lv_obj_create(list_box);
@@ -935,7 +974,8 @@ static void build_rows(int keep_scroll) {
         lv_obj_set_style_text_font(ent->name_lbl, SF(20), 0);
         lv_obj_set_style_text_color(ent->name_lbl, lv_color_hex(THEME_TEXT_HI), 0);
         lv_label_set_long_mode(ent->name_lbl, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(ent->name_lbl, SX(LIST_W - 12 - 14 - right));
+        lv_obj_set_width(ent->name_lbl, SX(LIST_W - 12 - 14 - ROW_RIGHT));
+        ent->own_lbl = NULL;
         lv_obj_set_height(ent->name_lbl, lv_font_get_line_height(SF(20)));   /* one line: "..." only comes with a fixed height */
         lv_label_set_text(ent->name_lbl, ent->name);
         lv_obj_align(ent->name_lbl, LV_ALIGN_TOP_LEFT, SX(14), SY(6));
@@ -944,7 +984,7 @@ static void build_rows(int keep_scroll) {
         lv_obj_set_style_text_font(ent->desc_lbl, SF(14), 0);
         lv_obj_set_style_text_color(ent->desc_lbl, lv_color_hex(THEME_TEXT_DIM), 0);
         lv_label_set_long_mode(ent->desc_lbl, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(ent->desc_lbl, SX(LIST_W - 12 - 14 - right));
+        lv_obj_set_width(ent->desc_lbl, SX(LIST_W - 12 - 14 - ROW_RIGHT));
         lv_obj_set_height(ent->desc_lbl, lv_font_get_line_height(SF(14)));
         lv_obj_add_flag(ent->desc_lbl, UI_CUT_OK_FLAG);           /* cut on purpose: Info... has the whole text */
         lv_label_set_text(ent->desc_lbl, ent->description);
@@ -1111,16 +1151,10 @@ static void info_open(integration_t * ent) {
     lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
 
-    lv_obj_t * chip = lv_label_create(p);                  /* the category, as a small pill */
-    lv_label_set_text(chip, cat_name(ent->cat));
-    lv_obj_set_style_text_font(chip, SF(14), 0);
-    lv_obj_set_style_text_color(chip, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_bg_color(chip, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(chip, 14, 0);
-    lv_obj_set_style_pad_hor(chip, SX(12), 0);
-    lv_obj_set_style_pad_ver(chip, SY(4), 0);
+    lv_obj_t * chip = pill(p, cat_name(ent->cat));
     lv_obj_align(chip, LV_ALIGN_TOP_LEFT, 0, SY(42));
+    int own = own_tile(ent);
+    if (own) lv_obj_align_to(pill(p, OWN_TILE_TXT), chip, LV_ALIGN_OUT_RIGHT_TOP, SX(8), 0);
 
     /* the whole text: it scrolls when it is long (Omvormers) */
     lv_obj_t * box = lv_obj_create(p);
@@ -1135,7 +1169,20 @@ static void info_open(integration_t * ent) {
     lv_obj_t * d = lv_label_create(box);
     lv_obj_set_width(d, SX(640));
     lv_label_set_long_mode(d, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(d, ent->description);
+    if (own) {                                             /* what the label means, and how to get that tile on the screen */
+        int dim = strstr(ent->own_tile, "dim") != NULL, home = !dim || strstr(ent->own_tile, "home") != NULL;
+        lv_label_set_text_fmt(d, "%s\n\n%s", ent->description,
+            home && dim ? tr("Deze app tekent zijn eigen tegel, ook op het dimscherm. Neerzetten: Instellingen > Weergave > Tegelindeling, "
+                             "+ Tegel, tab Apps. Voor het dimscherm: eerst Dimscherm onderaan, dan + Tegel.",
+                             "This app draws its own tile, on the dim screen too. To add it: Settings > Appearance > Tile layout, "
+                             "+ Tile, tab Apps. For the dim screen: first Dim screen at the bottom, then + Tile.")
+            : dim       ? tr("Deze app tekent zijn eigen tegel op het dimscherm. Neerzetten: Instellingen > Weergave > Tegelindeling, "
+                             "Dimscherm onderaan, + Tegel.",
+                             "This app draws its own tile on the dim screen. To add it: Settings > Appearance > Tile layout, "
+                             "Dim screen at the bottom, + Tile.")
+                        : tr("Deze app tekent zijn eigen tegel. Neerzetten: Instellingen > Weergave > Tegelindeling, + Tegel, tab Apps.",
+                             "This app draws its own tile. To add it: Settings > Appearance > Tile layout, + Tile, tab Apps."));
+    } else lv_label_set_text(d, ent->description);
     lv_obj_set_style_text_font(d, SF(18), 0);
     lv_obj_set_style_text_color(d, lv_color_hex(THEME_TEXT_DIM), 0);
 
@@ -1333,7 +1380,7 @@ static void on_scr_deleted(lv_event_t * e) {
     memset(s_sel_btn, 0, sizeof s_sel_btn); memset(s_sel_cnt, 0, sizeof s_sel_cnt);
     memset(s_cat_btn, 0, sizeof s_cat_btn); memset(s_cat_cnt, 0, sizeof s_cat_cnt);
     for (int i = 0; i < MAX_INTEGRATIONS; i++) {         /* no row exists any more */
-        entries[i].row = NULL; entries[i].name_lbl = NULL; entries[i].desc_lbl = NULL; entries[i].badge_lbl = NULL;
+        entries[i].row = NULL; entries[i].name_lbl = NULL; entries[i].own_lbl = NULL; entries[i].desc_lbl = NULL; entries[i].badge_lbl = NULL;
         entries[i].btn_action = NULL; entries[i].btn_action_lbl = NULL; entries[i].btn_info = NULL; entries[i].spin = NULL;
     }
 }
@@ -1408,6 +1455,7 @@ lv_obj_t * screen_marketplace_sim_obj(int what, int i) {
     case 6: return scr_root;
     case 7: return (i >= 0 && i < CAT_COUNT) ? s_cat_cnt[i] : NULL;
     case 8: return s_rm_dlg;
+    case 10: return s_rm_sw;
     case 9: return (i >= 0 && i < 2) ? s_sel_cnt[i] : NULL;
     default: return NULL;
     }
@@ -1433,6 +1481,7 @@ lv_obj_t * screen_marketplace_sim_row(int n, int part) {
     case 2: return e->desc_lbl;
     case 3: return e->btn_action;
     case 4: return e->btn_info;
+    case 6: return e->own_lbl;
     default: return e->badge_lbl;
     }
 }

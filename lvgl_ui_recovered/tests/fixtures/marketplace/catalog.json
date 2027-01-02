@@ -164,7 +164,8 @@
    "name": "3D-printer (BamBuddy)",
    "version": "1.0.0",
    "description": "Printerstatus uit BamBuddy: voortgang, resterende tijd, temperaturen, AMS en een miniatuur.",
-   "url": "https://example.invalid/packages/bambuddy.tgz"
+   "url": "https://example.invalid/packages/bambuddy.tgz",
+   "own_tile": "home"
   },
   {
    "id": "ns",
@@ -179,7 +180,8 @@
    "name": "Zonnescherm Besturing",
    "version": "0.1.0",
    "description": "Een nieuwe app zonder categorie in de catalogus: die staat onder Overige.",
-   "url": "https://example.invalid/packages/zonnescherm.tgz"
+   "url": "https://example.invalid/packages/zonnescherm.tgz",
+   "own_tile": "home,dim"
   }
  ]
 }

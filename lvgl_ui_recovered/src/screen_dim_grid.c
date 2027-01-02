@@ -39,6 +39,7 @@
 #include "tile_ext.h"
 #include "tile_climate.h"    /* cl_air_text() */
 #include "wallpaper.h"
+#include "tile_app.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -834,6 +835,14 @@ typedef struct {
     int        w;                                   /* the value label's full width */
 } dim_integ_t;
 static dim_integ_t dim_in[TILE_SLOT_DIM_N];
+/* The block is drawn by the app itself (tile_app.h): 1. Only while the dim screen is on: it is made when it comes. */
+static int dim_integ_app(int k) {
+    dim_integ_t * d = &dim_in[k];
+    if (!d->box || lv_scr_act() != scr_root) return 0;
+    const char * b = tile_slots_binding(tile_slot_dim_k(k));
+    const integration_meta_t * m = b && b[0] && strncmp(b, "local:", 6) ? tile_slots_meta_for(tile_slot_dim_k(k)) : NULL;
+    return tile_app_render_dim(d->box, m ? m->id : NULL, m && m->value_field[0], dim_theme_on() ? theme_tile_bg(dim_block_accent(dim_integ_block(k))) : 0x000000);
+}
 static void dim_in_set_w(dim_integ_t * d, lv_coord_t w) {   /* only on a change: the refresh runs often */
     if (lv_obj_get_style_width(d->val, LV_PART_MAIN) != w) lv_obj_set_width(d->val, w);
 }
@@ -847,6 +856,7 @@ static void dim_integ_update_k(int k) {
     dim_integ_t * d = &dim_in[k];
     if (!d->val) return;
     int slot = tile_slot_dim_k(k);
+    if (dim_integ_app(k)) { dim_integ_show(d, 0); return; }
     tile_ext_t x;
     if (tile_ext_get(slot, &x)) {                   /* an HA entity / Domoticz / Homey device */
         /* "alleen bij aan": the block stays empty while the device is off (a closed door);
@@ -877,6 +887,19 @@ static void dim_integ_update_k(int k) {
     ui_label_pill(d->val, 0, lv_color_black(), 0, 0);
     ui_obj_set_style_text_color(d->val, lv_color_hex(0xffffff), 0);
     const integration_meta_t * m = tile_slots_meta_for(slot);
+    if (m && !m->value_field[0] && tile_app_has(m->id)) {       /* only a tile for the home screen */
+        ui_label_set_text(d->title, tile_slots_integration_title(m));
+        ui_label_set_text(d->val, "--");
+        ui_label_set_text(d->sub, tr("alleen voor het hoofdscherm", "for the home screen only"));
+        return;
+    }
+    const char * gone = m ? NULL : tile_slots_binding(slot);
+    if (gone && gone[0] && strncmp(gone, "local:", 6)) {        /* removed, or a layout of another Toon */
+        ui_label_set_text(d->title, gone);
+        ui_label_set_text(d->val, "--");
+        ui_label_set_text(d->sub, tr("app ontbreekt", "app is missing"));
+        return;
+    }
     if (!m) {
         ui_label_set_text(d->title, dim_block_name(dim_integ_block(k)));
         ui_label_set_text(d->val, "--");
@@ -1044,6 +1067,7 @@ static void refresh_cb(lv_timer_t * t) {
     dim_climate_update();
     dim_boiler_update();
     dim_integ_update();
+    tile_app_frame();
     dim_dial_update();
     dim_inbox_update();
 
@@ -1493,6 +1517,7 @@ static void on_screen_loaded(lv_event_t * e) {
     dim_theme_apply();          /* the option or the theme may have changed */
     refresh_cb(NULL);
 }
+static void on_screen_unloaded(lv_event_t * e) { (void)e; tile_app_frame(); }     /* the apps' blocks hear that they are off */
 
 /* The dim screen: blocks placed on a grid by the dim layout (layout.c, edited in
  * "Dim indeling"). screen_dim_create() in screen_dim.c opens this. */
@@ -1519,6 +1544,7 @@ lv_obj_t * screen_dim_grid_create(void) {
     ui_obj_add_flag(scr_root, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr_root, on_wake_tap, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(scr_root, on_screen_loaded, LV_EVENT_SCREEN_LOADED, NULL);
+    lv_obj_add_event_cb(scr_root, on_screen_unloaded, LV_EVENT_SCREEN_UNLOADED, NULL);
 
     /* Clock — the big dim font, or a step smaller when it does not fit
      * (clock_font()), inside its customizable dim box (DB_CLOCK) */

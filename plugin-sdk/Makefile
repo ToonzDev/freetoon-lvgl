@@ -1,6 +1,7 @@
 # An app's own tile for FreeToon, for both Toons and for the simulator. See README.md.
 #   make APP=example-weather                 # toon2, toon1, sim and sim1
 #   make APP=example-weather toon2           # only that one
+#   make APP=example-weather package         # the .tgz for the Marktplaats
 #   make APP=example-weather check           # do the two for the Toons load on a Toon?
 # APP is a folder with manifest.json and one or more .c files; <id> comes from the manifest. The result: APP/out/<id>/,
 # which is the folder that goes to /mnt/data/integrations/ on a Toon.
@@ -35,6 +36,11 @@ $(DIR)/$(ID)_tile.sim.so: $(CFILES) $(SRC)/ft_tile_api.h $(DIR)/manifest.json
 $(DIR)/$(ID)_tile.sim1.so: $(CFILES) $(SRC)/ft_tile_api.h $(DIR)/manifest.json
 	gcc -g -DTOON1 $(CFLAGS) $(CFILES) -lm -o $@
 
+# The package for the Marktplaats: the manifest and the libraries for the two Toons, owned by root.
+package: check
+	tar --owner=0 --group=0 --numeric-owner --mode=go-w -czf $(OUT)/$(ID).tgz -C $(DIR) manifest.json $(ID)_tile.toon1.so $(ID)_tile.toon2.so
+	@echo "$(OUT)/$(ID).tgz:"; tar -tzvf $(OUT)/$(ID).tgz
+
 # A Toon has glibc 2.21: a newer function in it, and the library does not load there.
 # With TOONUI=<the toonui for that Toon>: does that have every LVGL function it uses?
 check: check-toon2 check-toon1
@@ -50,4 +56,4 @@ check-toon2 check-toon1: check-%:
 
 clean:
 	rm -rf $(OUT)
-.PHONY: all toon1 toon2 sim sim1 check check-toon1 check-toon2 clean
+.PHONY: package all toon1 toon2 sim sim1 check check-toon1 check-toon2 clean

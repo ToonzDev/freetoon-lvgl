@@ -625,6 +625,8 @@ Rechts staat de lijst. Een app met een update staat bovenaan. Per app zie je de 
 
 Rechtsboven staat of de lijst net is opgehaald ("Ophalen..." of "Bijgewerkt vandaag 13:42"). Is er een update, dan staat daar ook **Alles updaten (2)**. De lijst wordt opgehaald als je het scherm opent; een herlaadknop is er niet. Je ziet meteen de lijst van de vorige keer, die daarna wordt vernieuwd. Lukt het ophalen niet, dan blijft die oude lijst staan en zie je "Ophalen mislukt, oude lijst".
 
+**Eigen tegel:** staat dit label bij een app, dan tekent die app zijn eigen tegel, in plaats van de gewone tegel met een naam en een waarde. Je zet hem neer met **Instellingen → Weergave → Tegelindeling → + Tegel**, tab **Apps**. Kan de app ook op het dimscherm, dan kies je eerst **Dimscherm** onderaan en daarna **+ Tegel**. Onder **Info...** staat wat de app kan. Haal je een app weg waarvan de tegel nog op je scherm staat, dan zegt die tegel **"App ontbreekt"**.
+
 Zijn er updates voor je apps, dan staat dat onder de Marktplaats-tegel ("1 app-update(s) beschikbaar").
 
 ![Marktplaats](handleiding/30-inst-marketplace.png)
@@ -685,7 +687,7 @@ Home Assistant, Homey, Node-RED, een script, MQTT of Telegram kunnen een grote m
 
 **Inbox:** elke melding komt ook in de inbox.
 
-**Aanzetten:** in **Instellingen → Meldingen**, met de schakelaar **Van buiten**. Daar staan ook je **sleutel**, de **stille uren** en de knoppen **Testmelding** en **Soorten melding**. De schakelaar **Als het sluipverbruik stijgt** hoort bij een bericht van de Toon zelf: zie [Sluipverbruik](#sluipverbruik-wat-gebruikt-je-huis-als-iedereen-slaapt).
+**Aanzetten:** in **Instellingen → Meldingen**, met de schakelaar **Van buiten**. Daar staan ook je **sleutel**, de **stille uren** en de knoppen **Testmelding** en **Soorten melding**. De schakelaars **Als het sluipverbruik stijgt** en **Als het maandoverzicht klaar is** horen bij berichten van de Toon zelf: zie [Sluipverbruik](#sluipverbruik-wat-gebruikt-je-huis-als-iedereen-slaapt) en [Maandoverzicht](#maand-maandoverzicht).
 
 ![Meldingen](handleiding/30-inst-meldingen.png)
 
@@ -872,6 +874,11 @@ Eén maand op één A4: wat je huis gebruikte, wat het kostte en wat er opviel. 
 
 Een maand loopt hier net als bij Statistieken van 1 uur in de nacht tot 1 uur in de nacht (in de zomer 2 uur).
 
+**De Toon zegt het als je overzicht klaar is.** Op de 1e van de maand, vanaf 8 uur, staat er een bericht in **Berichten**. Tik erop voor een **QR-code** en scan die met je telefoon: dan opent het maandoverzicht. In januari staat er ook een code voor het jaaroverzicht bij.
+- Het bericht komt één keer per maand, en alleen als er van minstens tien dagen metingen zijn. Stond je Toon op de 1e uit, dan komt het later in de eerste week.
+- Uitzetten kan bij **Instellingen → Meldingen → Als het maandoverzicht klaar is**.
+- Heb je een **tweede Toon als client**, dan zet je het aan of uit op de hoofd-Toon. Het bericht staat op allebei de Toons.
+
 #### `/jaar`: jaaroverzicht
 
 Hetzelfde voor een heel jaar, naast het jaar ervoor. Je opent het met het tandwiel op de webpagina → **Jaaroverzicht**, met de knop **Jaar** boven het maandoverzicht, of via `http://<toon>:10081/jaar`.
@@ -968,7 +975,7 @@ Het tandwiel rechtsboven opent **Instellingen**. Links staan vijf groepen, recht
 | **Ketel** | Thermostaat & energie | Verbinding (keteladapter of OTGW), OpenTherm of Aan/Uit, maximale watertemperatuur, voorverwarmen, temperatuurcorrectie | [5](#ketel) |
 | **Ketel via Toon** | Systeem | De ketel hangt aan een andere Toon | [5](#ketel-via-een-andere-toon) |
 | **Marktplaats** | Apps | Apps installeren en bijwerken | [10](#marktplaats) |
-| **Meldingen** | Apps | Meldingen van buiten, stille uren, sleutel, bericht bij meer sluipverbruik | [11](#11-meldingen-en-telegram) |
+| **Meldingen** | Apps | Meldingen van buiten, stille uren, sleutel, bericht bij meer sluipverbruik en als het maandoverzicht klaar is | [11](#11-meldingen-en-telegram) |
 | **MQTT** | Smart home | Broker, gebruiker, **Topics ontdekken**. Met een broker ingesteld verschijnt de Toon ook vanzelf in Home Assistant (MQTT-discovery): als thermostaat die je kunt bedienen, met ketel- en luchtsensoren. Waarden die de Toon zelf niet meet (CO2, TVOC, luchtvochtigheid, aanvoer- en retourtemperatuur) kun je via MQTT aanleveren, zie [SENSOR-INPUT.md](SENSOR-INPUT.md). | [schermafdruk](handleiding/30-inst-mqtt.png) |
 | **Nieuwslezer** | Apps | Nieuwsticker en RSS-feeds | [12](#nieuws) |
 | **Philips Hue** | Smart home | Bridge koppelen, lampen bekijken | [schermafdruk](handleiding/30-inst-philips-hue.png) |

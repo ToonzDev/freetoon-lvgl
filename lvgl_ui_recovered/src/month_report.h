@@ -20,4 +20,7 @@ char * month_report_html(const char * query);
  * and next to the year before. */
 char * year_report_html(const char * query);
 
+/* Days of that month with a reading of electricity or gas; -1 = the history cannot be read now. Waits for the history. */
+int month_report_days(int year, int month);
+
 #endif

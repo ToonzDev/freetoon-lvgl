@@ -710,6 +710,10 @@ typedef struct {
     /* The switch of the Ontwikkelaar window. 0 (the default): the options are hidden and none of them is in force;
      * switching it off switches them all off. */
     int  dev_enabled;
+    /* A message in Berichten when a month is over and its report is ready (month_note.c): 1 = on (the default).
+     * month_told: the month of the last one (yyyymm), 0 = none yet. Appended at the end (plugin ABI). */
+    int  month_note;
+    int  month_told;
 } settings_t;
 
 #define FORECAST_AUTO   0

@@ -15,6 +15,7 @@
 #include "boxtalk.h"
 #include "setpoint_hold.h"
 #include "calendar.h"
+#include "quit_now.h"
 #include "hist_shadow.h"       /* hist_shadow_stop before a restart */
 #include <stdio.h>
 #include <stdlib.h>
@@ -71,13 +72,12 @@ void ui_request_restart(void) {
     hist_shadow_stop();               /* own history store: everything to flash (#121) */
     FILE * f = fopen(UI_RESTART_MARKER, "w");
     if (f) fclose(f);
-    fflush(NULL);
-    _exit(0);
+    quit_now(0);
 }
 void ui_request_reboot(void) {
     hist_shadow_stop();               /* own history store: everything to flash (#121) */
     fprintf(stderr, "[system] device reboot requested — syncing and rebooting\n");
-    fflush(NULL);
+    flush_log();
     sync();
     system("/sbin/reboot 2>/dev/null || reboot");
     _exit(0);

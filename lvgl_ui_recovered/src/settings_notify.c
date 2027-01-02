@@ -13,6 +13,7 @@
 #include "settings.h"
 #include "energy.h"   /* water_meter_m3 */
 #include "notify_ext.h"
+#include "month_note.h"   /* Maandoverzicht */
 #include "stats_night.h"  /* Sluipverbruik */
 #include "theme.h"
 #include "i18n.h"
@@ -166,6 +167,12 @@ static void on_nx_night(lv_event_t * e) {
     if (!settings.night_check && settings.night_told_w > 0) { snight_message_clear(); settings.night_told_w = 0; }
     settings_save();
 }
+/* And the other one: the report of the month that is over is ready (month_note.c). */
+static void on_nx_month(lv_event_t * e) {
+    settings.month_note = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    if (!settings.month_note) month_note_clear();
+    settings_save();
+}
 static void on_nx_modal_delete(lv_event_t * e) { (void)e; nx_lbl_test = nx_key = nx_quiet_from = nx_quiet_to = NULL; }
 
 /* A block "quiet hours": a switch and the two times as - and +. wide: from and to side by side (a block as wide as the
@@ -197,13 +204,13 @@ void open_notify_modal(lv_event_t * e) {
     ui_form_cols(&f, 2);
     ui_form_t gn = ui_form_group_begin(&f, 1, tr("BERICHT VAN DE TOON ZELF", "MESSAGE FROM THE TOON ITSELF"));
     if (settings.client_mode)                               /* the master checks; its message is in Berichten here too */
-        ui_form_note(&gn, tr("Het bericht over sluipverbruik stel je in op de hoofd-Toon. Het staat ook hier in Berichten.",
-                             "You set the message about standby use on the main Toon. It is in Messages here too."));
+        ui_form_note(&gn, tr("Berichten over sluipverbruik en het maandoverzicht stel je in op de hoofd-Toon. Ze staan ook hier in Berichten.",
+                             "You set the messages about standby use and the monthly report on the main Toon. They are in Messages here too."));
     else {
         ui_form_toggle(&gn, 1, tr("Als het sluipverbruik stijgt", "When the standby use rises"),
                        settings.night_check, on_nx_night, NULL, 0);
-        ui_form_note(&gn, tr("Je huis gebruikt 's nachts meer stroom dan normaal. Zie Statistieken > Elektriciteit.",
-                             "Your house uses more electricity at night than normal. See Statistics > Electricity."));
+        ui_form_toggle(&gn, 1, tr("Als het maandoverzicht klaar is", "When the monthly report is ready"),
+                       settings.month_note, on_nx_month, NULL, 0);
     }
     ui_form_group_end(&gn);
     ui_page_gate_exempt(sw, gn.card);                       /* the header switch is about messages from outside */

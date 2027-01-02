@@ -1,5 +1,6 @@
 /* The example of plugin-sdk/: a house with the weather of now. The sky follows the sun and the weather, the chimney
- * smokes while the boiler burns, rain and snow fall, and the bin shows the next collection.
+ * smokes while the boiler burns, rain and snow fall, and the bin shows the next collection. On the dim screen it is the same
+ * house at night, without the sky and the grass.
  *
  * What to copy from it:
  *   - everything that moves is an object of its own, and small: LVGL then draws only that bit of the screen again;
@@ -19,6 +20,7 @@ typedef struct {
     lv_obj_t * sky, * sun, * cloud[2][3], * house, * window[2], * puff[PUFFS], * drop[DROPS], * temp, * say, * bin, * lid, * bin_text;
     int w, h, ground;                        /* ground: y of the grass */
     int hx, hy, hw, hh;                      /* the walls of the house */
+    int dim;                                 /* the block of the dim screen */
     int burns, falls;                        /* the chimney smokes; 0 dry, 1 rain, 2 snow */
     float smoke, fall, wind;                 /* how far they are */
     int x[DROPS], y[DROPS];
@@ -46,6 +48,7 @@ static void hide(lv_obj_t * o, int yes) { if (yes) lv_obj_add_flag(o, LV_OBJ_FLA
 /* The roof and the chimney: drawn by hand, as an example of that too */
 static void on_house_draw(lv_event_t * e) {
     lv_obj_t * o = lv_event_get_target(e);
+    const scene_t * s = lv_event_get_user_data(e);
     lv_draw_ctx_t * d = lv_event_get_draw_ctx(e);
     lv_area_t a;
     lv_obj_get_coords(o, &a);
@@ -55,25 +58,27 @@ static void on_house_draw(lv_event_t * e) {
     r.bg_color = lv_color_hex(0x7a4a3a);                         /* chimney */
     lv_area_t c = { a.x1 + w * 68 / 100, a.y1, a.x1 + w * 78 / 100, a.y1 + roof };
     lv_draw_rect(d, &r, &c);
-    r.bg_color = lv_color_hex(0xe8dcc8);                         /* walls */
+    r.bg_color = lv_color_hex(s->dim ? 0x8c8474 : 0xe8dcc8);     /* walls; on the dim screen no large light areas */
     lv_area_t b = { a.x1 + w / 10, a.y1 + roof, a.x2 - w / 10, a.y2 };
     lv_draw_rect(d, &r, &b);
     r.bg_color = lv_color_hex(0x6a4030);                         /* door */
     lv_area_t k = { a.x1 + w * 44 / 100, a.y2 - h * 30 / 100, a.x1 + w * 57 / 100, a.y2 };
     lv_draw_rect(d, &r, &k);
-    r.bg_color = lv_color_hex(0xa8483a);                         /* roof */
+    r.bg_color = lv_color_hex(s->dim ? 0x7a382e : 0xa8483a);     /* roof */
     lv_point_t p[3] = { { a.x1, a.y1 + roof }, { a.x1 + w / 2, a.y1 + h / 12 }, { a.x2, a.y1 + roof } };
     lv_draw_triangle(d, &r, p);
 }
 
-static void * create(const ft_tile_ctx_t * c) {
+static void * make(const ft_tile_ctx_t * c, int dim) {
     scene_t * s = calloc(1, sizeof *s);
     if (!s) return NULL;
     s->host = c->host;
+    s->dim = dim;
     s->w = c->w; s->h = c->h;
     s->ground = c->h * 80 / 100;
     s->sky = box(c->parent, 0, 0, c->w, s->ground, 0x4a90d0, 0);
     lv_obj_set_style_bg_grad_dir(s->sky, LV_GRAD_DIR_VER, 0);
+    hide(s->sky, dim);                                          /* dim: the black, the theme or the photo of the user stays */
     int u = c->h < c->w ? c->h : c->w;                          /* everything follows the shortest side */
     s->sun = box(c->parent, c->w * 62 / 100, c->h * 10 / 100, u / 6, u / 6, 0xffdd55, LV_RADIUS_CIRCLE);
     for (int i = 0; i < 2; i++) {
@@ -82,7 +87,8 @@ static void * create(const ft_tile_ctx_t * c) {
         s->cloud[i][1] = box(c->parent, x + k / 3, y, k * 3 / 4, k * 3 / 4, 0xffffff, LV_RADIUS_CIRCLE);
         s->cloud[i][2] = box(c->parent, x + k * 9 / 10, y + k / 8, k * 2 / 3, k * 2 / 3, 0xffffff, LV_RADIUS_CIRCLE);
     }
-    box(c->parent, 0, s->ground, c->w, c->h - s->ground, 0x4c8a4a, 0);
+    if (!dim) box(c->parent, 0, s->ground, c->w, c->h - s->ground, 0x4c8a4a, 0);
+    else      box(c->parent, c->w * 3 / 100, s->ground + c->h * 5 / 100, c->w * 94 / 100, 2, 0x3c6a3a, 0);
     s->hw = u * 46 / 100; s->hh = u * 44 / 100;
     s->hx = c->w * 6 / 100; s->hy = s->ground + c->h * 5 / 100 - s->hh;
     for (int i = 0; i < PUFFS; i++) s->puff[i] = box(c->parent, 0, 0, u / 22 + i * u / 60, u / 22 + i * u / 60, 0xd8d8d8, LV_RADIUS_CIRCLE);
@@ -90,7 +96,7 @@ static void * create(const ft_tile_ctx_t * c) {
     lv_obj_remove_style_all(s->house);
     lv_obj_set_pos(s->house, s->hx, s->hy);
     lv_obj_set_size(s->house, s->hw, s->hh);
-    lv_obj_add_event_cb(s->house, on_house_draw, LV_EVENT_DRAW_MAIN, NULL);
+    lv_obj_add_event_cb(s->house, on_house_draw, LV_EVENT_DRAW_MAIN, s);
     lv_obj_clear_flag(s->house, LV_OBJ_FLAG_CLICKABLE);         /* it has an event, so FreeToon does not do this for it */
     for (int i = 0; i < 2; i++) s->window[i] = box(c->parent, s->hx + s->hw * (i ? 66 : 20) / 100, s->hy + s->hh * 55 / 100, s->hw * 15 / 100, s->hh * 18 / 100, 0x88bbdd, 2);
     int bh = u * 15 / 100;
@@ -107,6 +113,8 @@ static void * create(const ft_tile_ctx_t * c) {
     s->say = text(s, c->parent, 16);
     return s;
 }
+static void * create(const ft_tile_ctx_t * c) { return make(c, 0); }
+static void * dim_create(const ft_tile_ctx_t * c) { return make(c, 1); }
 
 static void weather(scene_t * s) {
     ft_weather_t w;
@@ -121,6 +129,7 @@ static void weather(scene_t * s) {
     lv_obj_set_style_bg_grad_color(s->sky, lv_color_hex(low), 0);
     lv_obj_set_style_bg_color(s->sun, lv_color_hex(w.is_day ? 0xffdd55 : 0xe8ecf4), 0);
     hide(s->sun, grey);
+    if (s->dim) w.is_day = 0;                                    /* the clouds dark, a light behind the windows */
     for (int i = 0; i < 2; i++)
         for (int j = 0; j < 3; j++) {
             hide(s->cloud[i][j], clear);
@@ -200,4 +209,10 @@ FT_TILE_PLUGIN = {
     .id = "voorbeeldweer",
     .min_w = 3, .min_h = 3,
     .create = create, .update = update, .tick = tick, .tap = tap, .destroy = destroy,
+};
+FT_DIM_PLUGIN = {
+    FT_TILE_PLUGIN_HEAD,
+    .id = "voorbeeldweer",
+    .min_w = 3, .min_h = 3,
+    .create = dim_create, .update = update, .tick = tick, .destroy = destroy,
 };

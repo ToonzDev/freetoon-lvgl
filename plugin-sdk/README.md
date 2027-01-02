@@ -5,7 +5,8 @@ anything LVGL can draw, in every size up to a whole page (12 x 8). It is a small
 `manifest.json`. FreeToon loads it, tells it what changed, and lets it move while it is on the screen. An update of
 FreeToon leaves your tile alone.
 
-This needs FreeToon 1.0.55 or newer. An older one shows the normal tile of the app.
+This needs FreeToon 1.0.55 or newer. An older one shows the normal tile of the app. The same library can bring a block for
+the dim screen: that needs 1.0.56, and 1.0.55 ignores it.
 
 ## Try the example
 
@@ -52,6 +53,17 @@ After a change of the size, the theme or the language the tile is made again, so
 What `ctx->host` can give you: the weather, the thermostat, energy, the next waste collection, FreeToon's fonts and the
 colours of the theme, the user's language, opening one of FreeToon's screens, and a place for your own settings.
 
+## A block for the dim screen
+
+Next to `FT_TILE_PLUGIN`, or instead of it, the library can have `FT_DIM_PLUGIN`: the same fields, its own functions. The user
+adds it with Settings, Tegelindeling, Dimscherm, + Tegel. The example has one: the house at night.
+
+- The dim screen is on day and night: `tick` comes at most 5 times a second, and a block gets a tenth of the processor.
+- No background of your own: behind your block is black, a tile of the theme, or the user's photo. Use light colours, no
+  large light areas. `ctx->host->color()` and `light_mode()` answer for the dim screen.
+- A tap wakes the Toon. It never reaches your block, so leave out `tap`.
+- The size is in the same cells of 12 x 8, at least 2 x 2.
+
 ## The rules
 
 1. **Never wait.** No network, no `sleep`, no big files: FreeToon stands still while your code runs. An app that fetches
@@ -94,7 +106,15 @@ The log says why a tile is not there: `grep apptile /var/volatile/tmp/toonui.log
 | kan niet worden geladen | see the log: often a function that FreeToon or the Toon does not have |
 | Maak deze tegel groter | the tile is smaller than your `min_w` x `min_h` |
 
-## Before you share it
+## Share it in the Marktplaats
+
+    make package APP=my-folder        # my-folder/out/<id>.tgz, for both Toons
+
+Then a pull request in [freetoon-integrations](https://github.com/ToonzDev/freetoon-integrations): your source in
+`integrations/<id>/`, the package in `packages/`, and an entry in the catalog with `"own_tile"` and `"min_toonui"`. Its README
+says how.
+
+Check first:
 
 - [ ] `make check` says ok for both Toons.
 - [ ] Looked at in the smallest size you allow and as a whole page, in the dark and the light theme.

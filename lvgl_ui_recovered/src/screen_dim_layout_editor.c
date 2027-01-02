@@ -22,6 +22,7 @@
 #include "i18n.h"
 #include "tile_slots.h"
 #include "tile_content.h"
+#include "tile_app.h"
 #include "ui_page.h"
 #include "ui_style.h"
 #include "layout_edit_ui.h"
@@ -413,14 +414,7 @@ static void on_chooser_close(lv_event_t * e) {
     close_chooser();
 }
 
-static void on_restore_block(lv_event_t * e) {
-    int idx = (int)(intptr_t)lv_event_get_user_data(e);
-    if (idx < 0 || idx >= DB_COUNT) return;
-
-    /* Default newly added blocks to 3x2, which fits more easily */
-    int w = 3;
-    int h = 2;
-    int min_w, min_h; block_min(idx, &min_w, &min_h);
+static void restore_block(int idx, int w, int h, int min_w, int min_h) {
     if (w < min_w) w = min_w;
     if (h < min_h) h = min_h;
 
@@ -443,6 +437,29 @@ static void on_restore_block(lv_event_t * e) {
     build_canvas_rects();
     select_block(idx);
     if (dim_integ_index(idx) >= 0 && !g_ct[dim_integ_index(idx)].bind[0]) set_mode(LE_MODE_CONTENT);   /* the next thing to choose */
+}
+
+static void on_restore_block(lv_event_t * e) {
+    int idx = (int)(intptr_t)lv_event_get_user_data(e);
+    if (idx < 0 || idx >= DB_COUNT) return;
+    int min_w, min_h; block_min(idx, &min_w, &min_h);
+    restore_block(idx, 3, 2, min_w, min_h);                  /* 3x2 fits more easily */
+}
+
+/* An app that draws its own block (tile_app.h): the first Integratie block that is not placed, with this app. */
+static int free_integ(void) {
+    for (int k = 0; k < TILE_SLOT_DIM_N; k++) if (!edit_dim[dim_integ_block(k)].visible) return k;
+    return -1;
+}
+static void on_add_app(lv_event_t * e) {
+    const integration_meta_t * m = tile_slots_integration_at((int)(intptr_t)lv_event_get_user_data(e));
+    int k = free_integ(), w = DIM_MIN_W, h = DIM_MIN_H;
+    if (!m || k < 0 || !tile_app_dim_size(m->id, &w, &h)) { close_chooser(); return; }
+    if (w < DIM_MIN_W) w = DIM_MIN_W;
+    if (h < DIM_MIN_H) h = DIM_MIN_H;
+    tc_clear(&g_ct[k]);
+    snprintf(g_ct[k].bind, sizeof g_ct[k].bind, "%s", m->id);
+    restore_block(dim_integ_block(k), w < 4 ? 4 : w, h < 3 ? 3 : h, w, h);
 }
 
 static void open_add_modal(lv_event_t * e) {
@@ -535,6 +552,33 @@ static void open_add_modal(lv_event_t * e) {
         lv_obj_set_style_text_align(bl, LV_TEXT_ALIGN_CENTER, 0);
         lv_label_set_long_mode(bl, LV_LABEL_LONG_WRAP);        /* "Thermostat (round)" on a Toon 1: two lines */
         lv_obj_set_width(bl, SX(152));
+        lv_obj_center(bl);
+    }
+
+    /* the apps with a block of their own, in the colour of the apps */
+    int order[MAX_INSTALLED_INTEGRATIONS], ni = free_integ() < 0 ? 0 : tile_slots_integration_sorted(order, MAX_INSTALLED_INTEGRATIONS);
+    for (int s = 0, w, h; s < ni; s++) {
+        const integration_meta_t * m = tile_slots_integration_at(order[s]);
+        if (!m || !tile_app_has(m->id) || !tile_app_dim_size(m->id, &w, &h)) continue;
+        int there = 0;
+        for (int k = 0; k < TILE_SLOT_DIM_N; k++) there |= edit_dim[dim_integ_block(k)].visible && !strcmp(g_ct[k].bind, m->id);
+        if (there) continue;
+        hidden_count++;
+        lv_obj_t * btn = lv_btn_create(grid);
+        lv_obj_set_size(btn, SX(160), SY(52));
+        lv_obj_set_style_bg_color(btn, lv_color_hex(THEME_BTN_BG), 0);
+        lv_obj_set_style_radius(btn, 10, 0);
+        lv_obj_add_event_cb(btn, on_add_app, LV_EVENT_CLICKED, (void *)(intptr_t)order[s]);
+        lv_obj_t * bl = lv_label_create(btn);
+        lv_label_set_text(bl, tile_slots_integration_name(m));
+        lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_font(bl, SF(15), 0);
+        lv_obj_set_style_text_align(bl, LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_long_mode(bl, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(bl, SX(152));
+        lv_obj_update_layout(bl);
+        lv_coord_t two = 2 * lv_font_get_line_height(SF(15));       /* a long name: two lines, then "..." */
+        if (lv_obj_get_height(bl) > two) lv_obj_set_height(bl, two);
         lv_obj_center(bl);
     }
 

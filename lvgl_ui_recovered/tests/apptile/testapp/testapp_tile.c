@@ -43,5 +43,25 @@ static void tick(void * self, uint32_t ms) { self_t * s = self; (void)ms; lv_obj
 static void show(void * self, int on) { put(((self_t *)self)->host, "shown", on); }
 static void tap(void * self) { crash("tap"); more(((self_t *)self)->host, "taps"); ((self_t *)self)->host->open("testapp", FT_OPEN_THERMOSTAT); }
 static void destroy(void * self) { more(((self_t *)self)->host, "destroyed"); free(self); }
+/* the block for the dim screen: counts as the tile does, with "dim_" before it */
+typedef struct { const ft_host_t * host; lv_obj_t * box; int ticks; } dim_t;
+static void * dim_create(const ft_tile_ctx_t * c) {
+    dim_t * s = calloc(1, sizeof *s);
+    s->host = c->host;
+    s->box = lv_btn_create(c->parent);                   /* a button: on the dim screen it may not take the tap */
+    lv_obj_set_size(s->box, c->w - 4, c->h - 4);
+    lv_obj_center(s->box);
+    put(s->host, "dim_w", c->w); put(s->host, "dim_cells", c->cells_w * 100 + c->cells_h);
+    put(s->host, "dim_text", s->host->color(FT_COLOR_TEXT) == 0xffffff && !s->host->light_mode()); put(s->host, "dim_back", (int)s->host->color(FT_COLOR_SCREEN));
+    more(s->host, "dim_created");
+    crash("dim");
+    return s;
+}
+static void dim_update(void * self, uint32_t bits) { put(((dim_t *)self)->host, "dim_bits", (int)(bits & 0x7fffffff)); }
+static void dim_tick(void * self, uint32_t ms) { dim_t * s = self; (void)ms; lv_obj_set_x(s->box, ++s->ticks % 3); more(s->host, "dim_ticks"); }
+static void dim_show(void * self, int on) { put(((dim_t *)self)->host, "dim_shown", on); }
+static void dim_destroy(void * self) { more(((dim_t *)self)->host, "dim_destroyed"); free(self); }
+FT_DIM_PLUGIN = { FT_TILE_PLUGIN_HEAD, .id = "testapp", .min_w = 2, .min_h = 2,
+    .create = dim_create, .update = dim_update, .tick = dim_tick, .show = dim_show, .destroy = dim_destroy };
 FT_TILE_PLUGIN = { FT_TILE_PLUGIN_HEAD, .id = "testapp", .min_w = 2, .min_h = 2,
     .create = create, .update = update, .tick = tick, .show = show, .tap = tap, .destroy = destroy };

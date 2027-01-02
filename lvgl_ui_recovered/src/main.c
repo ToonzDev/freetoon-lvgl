@@ -266,6 +266,7 @@ int main(int argc, char** argv) {
     msgstore_start();               /* ReToon: the Inbox from FreeToon's own file (msgstore.h) */
     tile_app_init();                /* an app tile that crashed the last run is switched off (#187) */
     { extern void energy_check_start(void); energy_check_start(); }   /* charts after a meter change: the night check */
+    { extern void month_note_start(void); month_note_start(); }       /* the monthly report is ready: a message (month_note.c) */
     { extern void snight_start(void); snight_start(); }               /* more electricity at night: a message (stats_night.c) */
     toonui_good_start();            /* report a rollback by the crash guard; mark this version good after 150 s (#130) */
     /* Network, cloud & local smart home integrations — started only when configured and enabled */

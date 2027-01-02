@@ -8,6 +8,7 @@
 #include "shell_util.h"
 #include "boiler_remote.h"
 #include "platform.h"
+#include "quit_now.h"
 #include "ui_lazy.h"
 #include "display.h"
 #include "settings.h"
@@ -383,8 +384,7 @@ void on_uimode_confirm_yes(lv_event_t * e) {
     /* Give the LVGL frame a beat to flush the dismissal animation, then
      * bail. Init respawns us via the launcher within ~1 s. */
     fprintf(stderr, "[uimode] switching to qt-gui (quby_bridge disabled in inittab) — exiting\n");
-    fflush(NULL);
-    _exit(0);
+    quit_now(0);
 }
 
 /* "Bijwerken en starten": the newest ReToon, as the first time. */

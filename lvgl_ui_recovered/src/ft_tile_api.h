@@ -1,5 +1,6 @@
 /*
- * ft_tile_api.h - an app's own tile on the home screen of FreeToon (#187, docs/TILE-PLUGIN-PLAN.md).
+ * ft_tile_api.h - an app's own tile on the home screen of FreeToon, and its own block on the dim screen (#187,
+ * docs/TILE-PLUGIN-PLAN.md).
  *
  * An app from the Marktplaats can bring a small library that draws its tile: <id>_tile.toon2.so and <id>_tile.toon1.so
  * next to its manifest.json. FreeToon loads it when the app stands on an Integratie tile. How to make one:
@@ -127,5 +128,16 @@ typedef struct {
 
 /* Once, in one .c file:  FT_TILE_PLUGIN = { FT_TILE_PLUGIN_HEAD, .id = "myapp", .create = ..., }; */
 #define FT_TILE_PLUGIN __attribute__((visibility("default"), used)) const ft_tile_plugin_t freetoon_tile_plugin
+
+/* The same for a block on the dim screen (FreeToon 1.0.56; an older one ignores it), next to the tile or instead of it:
+ *     FT_DIM_PLUGIN = { FT_TILE_PLUGIN_HEAD, .id = "myapp", .create = dim_create, ... };
+ * What is different there:
+ *   - there is nothing behind your objects: black, or the user's photo or theme. So light things on dark, and no
+ *     background of your own; ctx->host->color() and light_mode() answer for the dim screen;
+ *   - tick() comes at most 5 times a second. The dim screen is on day and night: move little, or leave tick out;
+ *   - tap is not used: a tap wakes the Toon;
+ *   - while the screen is off, and while the home screen is on it, you are not called. */
+#define FT_DIM_SYMBOL "freetoon_dim_plugin"
+#define FT_DIM_PLUGIN __attribute__((visibility("default"), used)) const ft_tile_plugin_t freetoon_dim_plugin
 
 #endif

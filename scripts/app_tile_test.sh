@@ -19,10 +19,10 @@ run() {   # <data folder> <part> [argument]
 bad=0
 show() { echo "$OUT" | grep -E '^\[apptile-test|ERROR: AddressSanitizer|^    #[0-9] ' | head -60; }
 mkdir -p "$D/a"; run a normal "$PICS"; show; [ $rc -eq 0 ] || { bad=1; echo "$OUT" | grep apptile | tail -20; }
-for where in create tap tick draw timer; do
+for where in create tap tick draw timer dim; do
     mkdir -p "$D/$where"; run "$where" crash "$where"
     if [ $rc -ne 0 ] && echo "$OUT" | grep -q 'fatal signal'; then echo "[apptile-test] ok   a crash in $where"; else echo "[apptile-test] FAIL no crash in $where"; bad=1; show; fi
-    part=after; [ $where = tick ] && part=off
+    part=after; [ $where = tick ] && part=off; [ $where = dim ] && part=dimoff
     [ $where = create ] && mkdir "$D/$where/toonui_apptiles_off.cfg.new"      # as a full flash: the list cannot be written
     run "$where" $part; show; [ $rc -eq 0 ] || { bad=1; echo "$OUT" | grep apptile | tail; }
     echo "$OUT" | grep -q 'testapp crashed in the last run' || { echo "[apptile-test] FAIL the guard did not say so ($where)"; bad=1; }
