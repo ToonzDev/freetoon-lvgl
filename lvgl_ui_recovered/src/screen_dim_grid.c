@@ -561,12 +561,14 @@ static void en_set_mark(en_bar_t * b, float ratio, int show, int vert) {
     else                             ui_obj_add_flag(b->vmark, LV_OBJ_FLAG_HIDDEN);
 }
 /* A bar for a day total: `full` is the full scale that was chosen, 0 = twice a normal day (as the original Toon; `other`
- * while that is not known). A normal day above the chosen scale makes the scale longer, or the line would be off the bar. */
+ * while that is not known). With the line (settings.dim_avg_mark) a normal day above the chosen scale makes the scale
+ * longer, or the line would be off the bar; without it the scale is what was chosen. */
 static float en_day_ratio(float v, int what, float full, float other, float * mark) {
     float avg = day_avg_get(what);
     if (full <= 0) full = avg > 0 ? avg * 2 : other;
-    if (avg > full * 0.95f) full = avg * 1.25f;
-    *mark = avg > 0 && v >= 0 ? avg / full : -1;
+    int line = settings.dim_avg_mark;
+    if (line && avg > full * 0.95f) full = avg * 1.25f;
+    *mark = line && avg > 0 && v >= 0 ? avg / full : -1;
     return v > 0 ? v / full : 0;
 }
 /* "3.45" with fewer decimals as the number grows, so it fits the block */

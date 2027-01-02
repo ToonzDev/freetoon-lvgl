@@ -2655,7 +2655,8 @@ static int sim_dimbars_test(const char * dir) {
     static const int BL[6] = { DB_ENERGY, DB_GAS, DB_SOLAR, DB_EDAY, DB_SDAY, DB_WATER };
     setenv("SIM_DAYTOT", "8.4,5.1,4.4,1.1", 1);
     setenv("SIM_DAYAVG", "9,7.5,3.1,0.24", 1);              /* a new variable before the thread of the water starts: it reads TZ */
-    settings.show_dim_bars = 1;
+    { int vert = 0; DBT(settings.dim_avg_mark == 0, "the line for a normal day is off at first"); }
+    settings.show_dim_bars = 1; settings.dim_avg_mark = 1;
     settings.dim_gas_max_m3 = 5; settings.dim_elec_max_kwh = 15;
     settings.energy_source = 0;
     hw_state.connected_p1 = 0;
@@ -2688,6 +2689,15 @@ static int sim_dimbars_test(const char * dir) {
             lv_obj_get_coords(o, &m); lv_obj_get_coords(lv_obj_get_parent(o), &p);
             DBT(lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) || (m.x1 >= p.x1 && m.x2 <= p.x2 && m.y1 >= p.y1 && m.y2 <= p.y2), "bar %d: the line is inside the block", i);
         }
+        settings.dim_avg_mark = 0; pump(70);                /* the line switched off (#198) */
+        DBT(dbt_mark(EDAY, vert) < 0 && dbt_mark(GAS, vert) < 0 && dbt_mark(SDAY, vert) < 0 && dbt_mark(WATER, vert) < 0, "the line is off: none");
+        if (!vert) {
+            DBT(dbt_near(lv_obj_get_width(screen_dim_sim_bar(GAS, 1)) * 1000 / lv_obj_get_width(screen_dim_sim_bar(GAS, 0)), 600), "the line is off: 3 m3 on the bar of 5 that was chosen");
+            DBT(dbt_near(lv_obj_get_width(screen_dim_sim_bar(SDAY, 1)) * 1000 / lv_obj_get_width(screen_dim_sim_bar(SDAY, 0)), 822), "the line is off: a full bar of the panels is still twice a normal day");
+        }
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/dimbars_%d_off.ppm", dir, vert); dump_ppm(p); }
+        settings.dim_avg_mark = 1; pump(70);
+        DBT(dbt_mark(EDAY, vert) > 0 && dbt_mark(GAS, vert) > 0, "the line is on again");
         meter_state.power_w = -30; pump(70);
         DBT(dbt_says(PWR, vert, "-30", "W"), "delivering back 30 W");
         meter_state.power_w = 850; pump(70);
@@ -7375,9 +7385,20 @@ static int sim_formstest(const char * dir) {
     fo_check(settings.show_dim_bars == 0 && fo_off(settings_display_sim_obj(8)) && fo_off(settings_display_sim_obj(9)),
              "usage bars off: vertical and the scale are greyed", "display");
     fo_check(fo_off(settings_display_sim_obj(12)), "usage bars off: the gas scale is greyed too", "display");
+    fo_check(fo_off(settings_display_sim_obj(15)), "usage bars off: the line for the average is greyed too", "display");
     settings_display_sim_click(7);
     pump(5);
     fo_check(settings.show_dim_bars == 1 && !fo_off(settings_display_sim_obj(9)), "usage bars on: the scale is usable", "display");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_display_usage.ppm", dir); pump(40); dump_ppm(p); }
+    {   int was = settings.dim_avg_mark;
+        for (int k = 1; k <= 2; k++) {
+            settings_display_sim_click(15); pump(5);
+            int now = settings.dim_avg_mark;
+            fo_check(now == (k == 1 ? !was : was), "the line for the average: a tap switches it", "display");
+            settings.dim_avg_mark = !now; settings_load();
+            fo_check(settings.dim_avg_mark == now, "the line for the average: kept in the settings file", "display");
+        }
+    }
     settings_display_sim_tab(4); pump(5);          /* Schalen */
     settings_display_sim_choice(9, 7);             /* 100 kWh */
     fo_check(settings.dim_elec_max_kwh == 100, "scale button 100 kWh: 100 stored", "display");

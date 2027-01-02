@@ -290,7 +290,8 @@ Het venster heeft vijf tabbladen.
 - **Verbruiksbalken op dimscherm:** drie balken voor stroom nu, gas en stroom vandaag. Met **Balken verticaal** staan ze rechtop, zoals bij de originele Toon.
   - **Lever je terug**, dan is stroom nu groen en staat er een min voor.
   - **Zon vandaag** en **Water vandaag** voeg je toe met **+ Tegel** in de indeling van het dimscherm.
-  - **Het streepje** op de balken van vandaag is een normale dag: het gemiddelde van de laatste twee weken. Het komt er na drie dagen met meterstanden. Bij zon en water staat het altijd in het midden van de balk. Is een normale dag meer dan de volle balk die je bij Schalen koos, dan past er meer op de balk.
+  - **Streepje voor het gemiddelde:** zet een wit streepje op de balken van vandaag, bij wat je per dag gemiddeld verbruikte in de laatste twee weken. Het staat uit tot je het aanzet, en het komt er na drie dagen met meterstanden. Is het gemiddelde meer dan de volle balk die je bij Schalen koos, dan past er meer op de balk.
+  - Een volle balk van zon en water is twee keer het gemiddelde per dag; het streepje staat daar dus altijd in het midden.
 - **Uurbalken in de Energie-tegel**, **Totaal vandaag: huis en zon** en **Aan/uit-sprongen in het verbruik** horen bij de Energie-tegel op het [hoofdscherm](#2-het-hoofdscherm). Met de sprongen laat de tegel even zien hoeveel het verbruik verandert als er iets aan of uit gaat, bijvoorbeeld "~120 W AAN".
 
 ![Scherm, tabblad Verbruik](handleiding/30-inst-scherm-verbruik.png)

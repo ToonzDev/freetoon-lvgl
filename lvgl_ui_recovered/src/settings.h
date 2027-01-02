@@ -717,6 +717,9 @@ typedef struct {
     /* One change of the temperature by hand (-, + and the ring), in tenths of a degree: 1, 5 (the default) or 10.
      * Read it with thermostat_step(). Appended at the end (plugin ABI). */
     int  setpoint_step;
+    /* The line for a normal day on the day bars of the dim screen (day_avg.h): 1 = show it, 0 = off (the default).
+     * Appended at the end (plugin ABI). */
+    int  dim_avg_mark;
 } settings_t;
 
 #define FORECAST_AUTO   0
