@@ -86,7 +86,7 @@ static void report_rollback(void) {
                  BUILD_VERSION);
     }
     fprintf(stderr, "[good] rolled back from %s to %s\n", failed[0] ? failed : "a new version", BUILD_VERSION);
-    msgstore_create("system", "update", text);
+    msgstore_create_later("system", "update", text);
 }
 
 void toonui_good_start(void) {

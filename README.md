@@ -146,7 +146,7 @@ Examples: Sonos, Home Assistant, Domoticz, Itho ventilation, solar inverters (En
 <img src="docs/screenshots/marketplace.png" alt="Marketplace" width="640">
 
 Want to build one?
-See **[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)**: manifest format, the BoxTalk publish protocol, a minimal C daemon, cross-compiling and how to publish to the catalog.
+See **[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)**: manifest format, the BoxTalk publish protocol, a minimal C daemon, cross-compiling and how to publish to the catalog. An app can also draw its own tile on the home screen: **[plugin-sdk/README.md](plugin-sdk/README.md)**, with an example.
 
 ### Toon 1
 

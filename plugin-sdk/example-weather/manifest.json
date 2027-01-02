@@ -1,0 +1,8 @@
+{
+  "id": "voorbeeldweer",
+  "name": "Voorbeeld: huis met weer",
+  "version": "1.0.0",
+  "tile": { "type": "tile_plugin", "title": "Huis met weer" },
+  "description": "Het voorbeeld van de plugin-sdk van FreeToon: een huis met het weer van nu.",
+  "license": "MIT"
+}

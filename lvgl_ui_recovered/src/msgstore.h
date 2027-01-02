@@ -16,6 +16,9 @@
 
 /* Raise or refresh a message; type + subType are its key. 0 = sent. */
 int msgstore_create(const char * type, const char * sub_type, const char * text);
+/* The same for a message made while toonui starts: on the original software the inbox is reached over BoxTalk, which is not
+ * connected yet then. Tried again for five minutes, in a thread of its own. */
+void msgstore_create_later(const char * type, const char * sub_type, const char * text);
 /* Remove a message by its key; uuid (may be NULL) names one message. */
 int msgstore_delete(const char * type, const char * sub_type, const char * uuid);
 /* At start-up (main.c, sim.c): the local store loads its file and hands the

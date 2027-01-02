@@ -1,6 +1,20 @@
 # Tile plugins: your own tiles and dim-screen blocks for FreeToon
 
-Status: design, nothing built yet (26 Dec 2026). For FreeToon developers and for anyone who wants to make
+Status: steps 1 and 2 built (2 Jan 2027, for 1.0.55), steps 3 to 5 not yet. How to make a tile:
+`plugin-sdk/README.md`; the contract as built: `lvgl_ui_recovered/src/ft_tile_api.h`. What became different from the
+design below:
+
+- No new tile type: an Integratie tile whose app brings `<id>_tile.<toon1|toon2>.so` is drawn by the app. So saved
+  layouts stay valid, and an older FreeToon shows the normal tile of the app.
+- No `where`, `max_w` / `max_h` or `style`: the dim block gets its own descriptor in step 3, and a tile is made again
+  after a change of the theme.
+- `tap` is new. The library declares no `settings_t` ABI: it is checked on the LVGL version and the sizes of LVGL's
+  structs instead.
+- The guard keeps its marker in RAM, not in a file on the flash, and only believes it when FreeToon's crash handler ran
+  (a kill or an update says nothing about the app). An app that crashed stays off until it is updated or tapped.
+- Settings are per app, not per tile (`cfg_get` / `cfg_set`).
+
+For FreeToon developers and for anyone who wants to make
 their own tile or a whole "scene" home page, as people now do by changing FreeToon's source.
 
 ## Why

@@ -1662,7 +1662,7 @@
 - **Fixed**, for 1.0.55: the simulator asks GitHub only with `SIM_UPDATE_NET` set. When GitHub refuses because of the limit, the screen says "GitHub-limiet, probeer het over een uur".
 
 ### 187. App tiles and dim blocks, with Klok Studio as the first app
-- **Status**: planned (2027-01-01, user: on the backlog for after 1.0.55). Nothing built.
+- **Status**: step 1 (app tiles on the home screen) and the SDK with an example built on 2027-01-02, for 1.0.55; the rest planned. Measured with the example as a whole page, rain and smoke all the time: 21 % CPU on a Toon 2 (10 to 20 steps a second), 26 % on a Toon 1 (7 to 9), memory about the same as without. To do: let Hein-Jan and the maker of the "house with weather" try it before the contract is fixed.
 - **What**: an app from the Marktplaats can bring its own tile and dim block. Klok Studio moves out of FreeToon and becomes the first one. Design of the tiles: `docs/TILE-PLUGIN-PLAN.md`.
 - **Why**: new clock faces without waiting for a FreeToon release, and Hein-Jan could maintain it himself; others can make their own tiles (the "house with weather" of the Tweakers forum). Not for the space: Klok Studio is 25 to 35 KB of a 4.3 to 4.5 MB `toonui`.
 - **There already** (PR #167): two files (`clock_studio.c` the faces, `clock_studio_ui.c` the window) and `cs_installed()`, which decides whether the tile under Apps is offered (always 1 now). The Marktplaats installs `.so` screens for both Toons, with the check of `plugin_abi.h`.

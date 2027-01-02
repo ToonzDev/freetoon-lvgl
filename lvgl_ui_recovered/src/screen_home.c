@@ -33,6 +33,7 @@
 #include "calendar.h"
 #include "packages.h"
 #include "tile_slots.h"
+#include "tile_app.h"
 #include "tile_ext.h"
 #include "tile_wifiqr.h"
 #include "tile_water.h"
@@ -232,7 +233,7 @@ static lv_obj_t * gear_btn         = NULL; /* top right, on every page */
 /* The Integratie tiles of all pages. What one shows is bound to its slot (tile_slots.h), which follows from its page
  * and its place in the layout (layout_tile_slot()); unbound it says "tap to assign". */
 #define HOME_SLOTS_MAX (TILE_SLOT_HOME_N + TILE_SLOT_P1_N + TILE_SLOT_P3_N + TILE_SLOT_P4_N + TILE_SLOT_P5_N)
-static struct { int slot, page; lv_obj_t * tile, * title, * main, * sub; } g_hs[HOME_SLOTS_MAX];
+static struct { int slot, page, app; lv_obj_t * tile, * title, * main, * sub; } g_hs[HOME_SLOTS_MAX];
 static int g_hs_count;
 
 /* Small banner at the top of the home screen — shown when the update
@@ -2632,7 +2633,13 @@ static void render_assignable_slot(int slot, lv_obj_t * t, lv_obj_t * mn, lv_obj
     }
 }
 
-static void on_home_screen_change(lv_event_t * e) { (void)e; nw_ticker_anim_sync(scr_root); }
+static int slot_app_tile(int i);
+static void on_home_screen_change(lv_event_t * e) {
+    nw_ticker_anim_sync(scr_root);
+    if (lv_event_get_code(e) == LV_EVENT_SCREEN_LOADED)      /* app tiles at once, not at the next refresh */
+        for (int i = 0; i < g_hs_count; i++) slot_app_tile(i);
+    tile_app_frame();
+}
 
 /* The home screen deleted by someone else than screen_home_destroy() (which clears scr_root
  * first), e.g. the simulator's rain-test: stop the refresh, or it could run on a new screen that
@@ -2824,6 +2831,35 @@ static void thermo_tile_refresh(void) {
     th_status_update();
 }
 
+/* The gear is on every page, over the top right corner: a tile that lies there keeps its buttons out of it. */
+#define GEAR_SZ 54
+#define GEAR_X  6
+#define GEAR_Y  4
+#define GEAR_BOTTOM (GEAR_Y + GEAR_SZ + 3)
+
+/* An Integratie tile whose app draws it itself (tile_app.h): 1. Then the three labels are hidden. */
+static int slot_app_tile(int i) {
+    lv_obj_t * tile = g_hs[i].tile, * lb[3] = { g_hs[i].title, g_hs[i].main, g_hs[i].sub };
+    const char * b = tile_slots_binding(g_hs[i].slot);
+    int fan = g_hs[i].slot == TILE_SLOT_P1_0 && settings.efanlamp_host[0];      /* that one is the efanlamp tile */
+    const integration_meta_t * m = !fan && b && b[0] && strncmp(b, "local:", 6) ? tile_slots_meta_for(g_hs[i].slot) : NULL;
+    int x = lv_obj_get_style_x(tile, 0), y = lv_obj_get_style_y(tile, 0), w = lv_obj_get_style_width(tile, 0), h = lv_obj_get_style_height(tile, 0);
+    int cw = x + w - (DISP_HOR - GEAR_X - GEAR_SZ), ch = GEAR_BOTTOM - y;
+    if (cw <= 0 || ch <= 0) cw = ch = 0;
+    int own = tile_app_render(tile, m ? m->id : NULL, cw, ch);
+    if (own == g_hs[i].app) return own;
+    g_hs[i].app = own;
+    if (own) {
+        wq_slot_clear(lb[1]);
+        ui_obj_set_style_border_width(tile, 0, 0);
+    }
+    for (int k = 0; k < 3; k++) {
+        if (own || (k == 2 && h < 110)) ui_obj_add_flag(lb[k], LV_OBJ_FLAG_HIDDEN);   /* (a low tile has no third line) */
+        else                            ui_obj_clear_flag(lb[k], LV_OBJ_FLAG_HIDDEN);
+    }
+    return own;
+}
+
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
     nw_ticker_anim_sync(scr_root);
@@ -2887,8 +2923,10 @@ static void refresh_cb(lv_timer_t * t) {
                 ui_label_set_text(g_hs[i].sub, "");
             continue;
         }
+        if (slot_app_tile(i)) continue;
         render_assignable_slot(g_hs[i].slot, g_hs[i].title, g_hs[i].main, g_hs[i].sub);
     }
+    tile_app_frame();
     wq_tile_update();   /* WiFi QR tile: the network may have changed */
 
     nw_ticker_update(kind_page[LT_NEWS_TICKER] == home_tile_page);   /* ticker text + visibility (tile_news.c) */
@@ -3141,8 +3179,12 @@ static void home_show_page(int n) {
         refresh_cb(NULL);
     }
     nw_ticker_update(kind_page[LT_NEWS_TICKER] == n);
+    tile_app_frame();                              /* the app tiles of this page start, those of the other stop */
     home_set_dot(n);
 }
+#ifdef SIM
+void home_sim_show_page(int n) { home_show_page(n); }
+#endif
 /* LVGL sends CLICKED on release even after LONG_PRESSED: a long press on a
  * slot tile opened "Tegel toewijzen" AND then acted as a tap (opened the app
  * or the WiFi QR over the dialog, or toggled an HA switch). */
@@ -3244,6 +3286,7 @@ static void on_slot_tap(lv_event_t * e) {
         if (tapped != g_hs[i].tile) continue;
         int slot = g_hs[i].slot;
         const char * b = tile_slots_binding(slot);
+        if (tile_app_tap(tapped)) { refresh_cb(NULL); return; }
         if (check_slot_integration_open(slot)) return;
         /* the first of page 2: the efanlamp tile when configured and unassigned */
         if (slot == TILE_SLOT_P1_0 && settings.efanlamp_host[0] && (!b || !b[0])) {
@@ -3262,7 +3305,7 @@ static void make_slot_tile(int page, int x, int y, int w, int h, uint32_t col, i
     int i = g_hs_count++;
     tile_t s;
     make_tile(home_pg[page], x, y, w, h, LT_NONE, "", col, on_slot_tap, &s);
-    g_hs[i].slot = slot; g_hs[i].page = page; g_hs[i].tile = s.tile; g_hs[i].title = s.title;   /* make_tile's title label, reused */
+    g_hs[i].slot = slot; g_hs[i].page = page; g_hs[i].app = 0; g_hs[i].tile = s.tile; g_hs[i].title = s.title;   /* make_tile's title label, reused */
     lv_obj_t ** title = &g_hs[i].title, ** main = &g_hs[i].main, ** sub = &g_hs[i].sub;
     /* Short, wide block → lay title + value horizontally on one row (like
      * the curtains strip); taller block → stacked with a value font that
@@ -3818,11 +3861,6 @@ static void tile_place_px(const layout_tile_t * L, int * x, int * y, int * w, in
     *x += 4; *y += 4; *w -= 8; *h -= 8;     /* inter-tile margin */
 }
 
-/* The gear is on every page, over the top right corner: a tile that lies there keeps its buttons out of it. */
-#define GEAR_SZ 54
-#define GEAR_X  6
-#define GEAR_Y  4
-#define GEAR_BOTTOM (GEAR_Y + GEAR_SZ + 3)
 static int under_gear(const layout_tile_t * L) { return L && L->row == 0 && L->col + L->w >= LAYOUT_COLS; }
 
 /* The thermostat (LT_THERMOSTAT): the temperature with the flame next to it, the setpoint, - and +. A tap opens the

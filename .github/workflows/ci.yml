@@ -151,6 +151,7 @@ jobs:
             'SIM_LANG=nl $B night-test' \
             'SIM_LANG=nl sh $GITHUB_WORKSPACE/scripts/camera_tile_test.sh $B' \
             'SIM_LANG=nl sh $GITHUB_WORKSPACE/scripts/dim_photo_test.sh $B' \
+            'SIM_LANG=nl sh $GITHUB_WORKSPACE/scripts/app_tile_test.sh $B' \
             'SIM_LANG=nl $B update-notice-test' \
             '$B clocktheme-test' \
             '$B clockstudio-test' \
@@ -234,6 +235,7 @@ jobs:
             'SIM_LANG=nl $S1 navtest' \
             'SIM_LANG=nl $S1 dagtest' \
             'SIM_LANG=en $S1 dial-tile-test' \
+            'SIM_LANG=en sh $GITHUB_WORKSPACE/scripts/app_tile_test.sh $S1' \
             'SIM_LANG=en $S1 night-test' \
             'SIM_LANG=en sh $GITHUB_WORKSPACE/scripts/camera_tile_test.sh $S1' \
             'SIM_LANG=en sh $GITHUB_WORKSPACE/scripts/dim_photo_test.sh $S1' \
@@ -408,6 +410,11 @@ jobs:
       - name: ABI check
         working-directory: lvgl_ui_recovered/src
         run: make TARGET=${{ matrix.target }} abi-check TC_ROOT="$TC_ROOT"
+      # The example app tile: builds for this Toon, needs nothing newer than the Toon has, and no LVGL function that toonui lacks.
+      - name: App tile of plugin-sdk
+        run: |
+          t=build/toonui; [ "${{ matrix.target }}" = toon1 ] && t=build-toon1/toonui-toon1
+          make -C plugin-sdk check-${{ matrix.target }} TC_ROOT="$TC_ROOT" TOONUI="$PWD/lvgl_ui_recovered/$t"
       - name: Upload test binaries
         uses: actions/upload-artifact@v4
         with:

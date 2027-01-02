@@ -17,7 +17,9 @@
  *     default action runs, so the last lines before a crash are kept.
  *   - FT_NO_LOGSTAMP=1 in the environment switches it off.
  */
+#define _GNU_SOURCE
 #include "logstamp.h"
+#include "tile_app.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -27,6 +29,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <time.h>
+#include <ucontext.h>
 #include <unistd.h>
 
 static int g_out = -1;      /* the original log (fd 2 before) */
@@ -84,7 +87,17 @@ static void * reader(void * arg) {
 }
 
 /* Crash: copy what is still queued, unstamped (only async-signal-safe calls). */
-static void on_fatal(int sig) {
+static void on_fatal(int sig, siginfo_t * si, void * uc) {
+    (void)si;
+    const ucontext_t * c = uc;
+#if defined(__arm__)
+    tile_app_crashed_at((void *)c->uc_mcontext.arm_pc, (void *)c->uc_mcontext.arm_lr);
+#elif defined(__x86_64__)
+    tile_app_crashed_at((void *)c->uc_mcontext.gregs[REG_RIP], NULL);
+#else
+    (void)c;
+    tile_app_crashed_at(NULL, NULL);
+#endif
     if (g_rd >= 0 && g_out >= 0) {
         int fl = fcntl(g_rd, F_GETFL);
         if (fl >= 0) fcntl(g_rd, F_SETFL, fl | O_NONBLOCK);
@@ -147,8 +160,8 @@ void logstamp_start(void) {
     for (size_t i = 0; i < sizeof sigs / sizeof sigs[0]; i++) {
         struct sigaction sa;
         memset(&sa, 0, sizeof sa);
-        sa.sa_handler = on_fatal;
-        sa.sa_flags = SA_RESETHAND;
+        sa.sa_sigaction = on_fatal;
+        sa.sa_flags = SA_RESETHAND | SA_SIGINFO;
         sigaction(sigs[i], &sa, NULL);
     }
 }

@@ -8,6 +8,7 @@
  * (settings.tile_slot_*).
  */
 #include "tile_slots.h"
+#include "tile_app.h"
 #include "settings.h"
 #include "tile_rot.h"
 #include "boxtalk.h"
@@ -697,6 +698,7 @@ int tile_slots_init(void) {
     g_integ_gen++;
     g_local_integ = n;
     pthread_mutex_unlock(&g_integ_mu);
+    tile_app_rescan();                       /* their own tiles too (tile_app.h) */
     fprintf(stderr, "[tiles] %d integrations registered\n", n);
     return 0;
 }

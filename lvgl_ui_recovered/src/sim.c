@@ -8879,6 +8879,142 @@ static void dt_run(const char * size, int stands, const char * dir) {
     dt_tap(thermo_ring_sim_obj(DT_RING, 2)); dt_check(dt_big(DT_RING, "20.0") && dt_sp(200), "and takes a tap");
 }
 
+/* ---- app tiles (#187): scripts/app_tile_test.sh gives a folder with apps (TOONUI_INTEG_ROOT) ----
+ * The test app (tests/apptile/testapp_tile.c) counts its calls in a struct that it exports through its cfg. */
+#include "tile_app.h"
+static int at_n, at_fail;
+static void at_check(int ok, const char * what) { at_n++; if (!ok) at_fail++; printf("[apptile-test] %s %s\n", ok ? "ok  " : "FAIL", what); }
+static int at_count(const char * key) {          /* what the test app counted, from its own file */
+    const char * dd = getenv("TOONUI_DATA_DIR");
+    char p[300], l[120];
+    int v = -1; size_t k = strlen(key);
+    snprintf(p, sizeof p, "%s/toonui_app_testapp.cfg", dd && dd[0] ? dd : ".");
+    FILE * f = fopen(p, "r");
+    if (!f) return 0;
+    while (fgets(l, sizeof l, f)) if (!strncmp(l, key, k) && l[k] == '=') v = atoi(l + k + 1);
+    fclose(f);
+    return v < 0 ? 0 : v;
+}
+static void at_home(const char * size, int page, const char * app) {
+    const char * dd = getenv("TOONUI_DATA_DIR");
+    char p[300]; snprintf(p, sizeof p, "%s/toonui_layout.cfg", dd && dd[0] ? dd : ".");
+    FILE * f = fopen(p, "w");
+    if (f) {
+        if (page) fprintf(f, "tile=%d,0,0,0,6,4,1,-1\n", LT_CLOCK);
+        fprintf(f, "tile=%d,%d,0,0,%s,1,-1\n", LT_SLOT, page, size);
+        fclose(f);
+    }
+    layout_load_named("");
+    for (int s = 0; s < TILE_SLOT_COUNT; s++) tile_slots_set(s, "");        /* page 2 without tiles shows four slots of its own */
+    for (int i = 0; i < g_layout.count; i++) { int s = layout_tile_slot(&g_layout, i); if (s >= 0) tile_slots_set(s, app); }
+    ui_refresh_home(); pump(60);
+}
+static void at_wait(int ms) { for (uint32_t t = lv_tick_get(); lv_tick_elaps(t) < (uint32_t)ms; ) { pump(1); usleep(2000); } }
+static void at_shot(const char * dir, const char * name) {
+    if (!dir) return;
+    char p[400]; snprintf(p, sizeof p, "%s/%s.ppm", dir, name);
+    lv_obj_invalidate(lv_scr_act()); pump(5); dump_ppm(p);
+}
+static int sim_apptiletest(const char * part, const char * dir) {
+    extern void logstamp_start(void);
+    logstamp_start();
+    tile_slots_init(); ui_init(); tile_app_init(); pump(40);
+    if (!strcmp(part, "crash")) {                /* does not come back: the app crashes in its tap (or in what `dir` names) */
+        setenv("TESTAPP_CRASH", dir ? dir : "tap", 1);
+        at_home("6,4", 0, "testapp");
+        sim_tap(DISP_HOR / 4, DISP_VER / 4);
+        at_wait(500);
+        printf("[apptile-test] FAIL it did not crash\n");
+        return 1;
+    }
+    if (!strcmp(part, "after")) {                /* the start after that crash */
+        at_home("6,4", 0, "testapp");
+        at_check(tile_app_sim_count() == 0, "after a crash: the tile is off");
+        at_shot(dir, "crashed");
+        sim_tap(DISP_HOR / 4, DISP_VER / 4); pump(60);
+        at_check(tile_app_sim_count() == 1, "a tap tries it again");
+        at_home("6,4", 0, "");
+        printf("[apptile-test] %d checks, %d failed\n", at_n, at_fail);
+        return at_fail ? 1 : 0;
+    }
+    if (!strcmp(part, "off")) {                  /* crashed, and not tapped: still off, until the app is updated */
+        at_home("6,4", 0, "testapp");
+        at_check(tile_app_sim_count() == 0, "the next start: still off");
+        char c[500]; snprintf(c, sizeof c, "cp '%s/testapp/testapp_tile.%s.so' '%s/n' && touch -d '2026-01-01' '%s/n' && mv '%s/n' '%s/testapp/testapp_tile.%s.so'",
+            getenv("TOONUI_INTEG_ROOT"), DISP_HOR < 1000 ? "sim1" : "sim", getenv("TOONUI_INTEG_ROOT"), getenv("TOONUI_INTEG_ROOT"), getenv("TOONUI_INTEG_ROOT"),
+            getenv("TOONUI_INTEG_ROOT"), DISP_HOR < 1000 ? "sim1" : "sim");
+        at_check(system(c) == 0, "(the app is updated)");
+        tile_slots_init(); pump(200); at_wait(1200);
+        at_check(tile_app_sim_count() == 1, "an update of the app switches it on again");
+        printf("[apptile-test] %d checks, %d failed\n", at_n, at_fail);
+        return at_fail ? 1 : 0;
+    }
+    /* the normal life of a tile */
+    at_home("6,4", 0, "testapp");
+    lv_obj_t * home = lv_scr_act();
+    at_check(tile_app_sim_count() == 1, "an installed app draws its own tile");
+    at_check(at_count("w") > DISP_HOR / 3 && at_count("cells_w") == 6 && at_count("cells_h") == 4, "it gets its size, in pixels and in cells");
+    at_check(at_count("corner") == 0, "not under the settings button");
+    at_check((unsigned)at_count("bits") == 0x7fffffffu, "the first update has every bit");
+    at_check(at_count("shown") == 1, "it is told that it is on the screen");
+    at_wait(700);
+    int a = at_count("ticks");
+    at_check(a >= 5 && a <= 20, "it gets its steps, at most 20 a second");
+    int u = at_count("updates");
+    at_wait(1500);
+    at_check(at_count("updates") <= u + 1, "nothing changed: no update (but for a new minute)");
+    toon_state.setpoint += 1; at_wait(1500);
+    at_check(at_count("bits") == 4 || at_count("bits") == 5, "the setpoint changed: the bit of the thermostat only");
+    at_check(at_count("setpoint10") == (int)lroundf(toon_state.setpoint * 10), "and it reads the new setpoint");
+    sim_tap(DISP_HOR / 4, DISP_VER / 4);
+    at_check(at_count("taps") == 1, "a tap goes to the app");
+    at_check(lv_scr_act() != home, "which opens the thermostat");
+    pump(20); a = at_count("ticks"); at_wait(600);
+    at_check(at_count("ticks") == a && at_count("shown") == 0, "another screen over it: no steps");
+    while (lv_scr_act() != home) { ui_pop(); pump(40); }
+    at_wait(400);
+    at_check(at_count("ticks") > a && at_count("shown") == 1, "back on the home screen: it goes on");
+    at_home("12,8", 0, "testapp");
+    at_check(at_count("cells_w") == 12 && at_count("cells_h") == 8 && tile_app_sim_count() == 1, "a whole page");
+    at_check(at_count("corner") > 0, "with the settings button over its corner");
+    at_check(at_count("destroyed") == at_count("created") - 1, "the tile that went freed its data");
+    at_home("6,4", 1, "testapp");
+    a = at_count("ticks"); at_wait(600);
+    at_check(at_count("ticks") == a && at_count("shown") == 0, "on page 2, with page 1 on the screen: no steps");
+    extern void home_sim_show_page(int n);
+    home_sim_show_page(1); at_wait(600);
+    at_check(at_count("ticks") > a && at_count("shown") == 1, "page 2 on the screen: it goes on");
+    home_sim_show_page(0);
+    at_home("6,4", 0, "oldapp");
+    at_check(tile_app_sim_count() == 0, "made with another LVGL: refused");
+    at_shot(dir, "refused");
+    at_home("6,4", 0, "newapp");
+    at_check(tile_app_sim_count() == 0, "made for a newer FreeToon: refused");
+    at_home("2,2", 0, "voorbeeldweer");
+    at_check(tile_app_sim_count() == 0, "smaller than the app can be: says so");
+    at_shot(dir, "small");
+    static const struct { const char * size, * name; const char * icon; float mm; int burn; } EX[] = {
+        { "12,8", "ex_page_rain", "f", 2, 1 }, { "6,4", "ex_6x4_sun", "a", 0, 0 }, { "4,4", "ex_4x4_snow", "i", 1, 1 }, { "3,3", "ex_3x3", "b", 0, 0 } };
+    for (int i = 0; i < 4; i++) {
+        extern void buienradar_rain_sim_set(const buienradar_rain_snapshot_t * in);
+        sim_rain_set(EX[i].mm > 0 ? "heavy3h" : "dry");
+        snprintf(weather_state.current_icon, sizeof weather_state.current_icon, "%s", EX[i].icon);
+        weather_state.connected = 1; weather_state.current_temp = EX[i].icon[0] == 'i' ? -1.5f : 12.4f;
+        toon_state.burner_on = EX[i].burn;
+        at_home(EX[i].size, 0, "voorbeeldweer");
+        at_check(tile_app_sim_count() == 1, EX[i].name);
+        at_wait(900);
+        at_check(tile_app_sim_unpaired() == 0, "every drawing has its start: the guard and the time of a step");
+        at_shot(dir, EX[i].name);
+    }
+    settings.home_light_mode = !settings.home_light_mode; ui_refresh_home(); pump(60);
+    at_check(tile_app_sim_count() == 1, "another theme: made again");
+    at_home("6,4", 0, "");
+    at_check(tile_app_sim_count() == 0 && at_count("destroyed") == at_count("created"), "no app on the tile any more: all freed");
+    printf("[apptile-test] %d checks, %d failed\n", at_n, at_fail);
+    return at_fail ? 1 : 0;
+}
+
 static int sim_dialtest(const char * dir) {
     settings.boost_until = 0;
     ui_init(); pump(40);
@@ -12046,6 +12182,7 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "navtest")) return sim_navtest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "dagtest")) return sim_dagtest();
     if (!strcmp(mode, "night-test")) return sim_nighttest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "apptile-test")) return sim_apptiletest(argc > 2 ? argv[2] : "normal", argc > 3 ? argv[3] : NULL);
     if (!strcmp(mode, "dial-tile-test")) return sim_dialtest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "dim-photo-test")) return sim_dimphototest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "camera-tile-test")) return sim_cameratest(argc > 2 ? argv[2] : NULL);

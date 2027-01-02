@@ -8,6 +8,7 @@
 #include "retoon_bridge.h"
 #include "msgstore.h"
 #include "toonui_good.h"
+#include "tile_app.h"
 #include "lvgl/lvgl.h"
 #include "fbdev.h"   /* vendored copy: Toon 1 RGB565 mode, video cutout, pan reset (not the submodule's) */
 #include "lv_drivers/indev/evdev.h"
@@ -260,6 +261,7 @@ int main(int argc, char** argv) {
         if (retoon_bridge_start() != 0) fprintf(stderr, "[main] retoon_bridge_start failed\n");
     }
     msgstore_start();               /* ReToon: the Inbox from FreeToon's own file (msgstore.h) */
+    tile_app_init();                /* an app tile that crashed the last run is switched off (#187) */
     { extern void energy_check_start(void); energy_check_start(); }   /* charts after a meter change: the night check */
     { extern void snight_start(void); snight_start(); }               /* more electricity at night: a message (stats_night.c) */
     toonui_good_start();            /* report a rollback by the crash guard; mark this version good after 150 s (#130) */

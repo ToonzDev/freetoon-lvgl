@@ -5,6 +5,7 @@
 #include "ui_style.h"
 #include "tile_preview.h"
 #include "tile_slots.h"
+#include "tile_app.h"
 #include "layout.h"
 #include "display.h"
 #include "theme.h"
@@ -16,7 +17,7 @@
 
 #define MAX_SPOTS 6
 #define MAX_ITEMS 64
-#define MAX_SIZES 12
+#define MAX_SIZES 13
 #define TABS      5
 
 typedef struct { int col, row, w, h; } spot_t;
@@ -132,6 +133,7 @@ static void sizes_for(item_t * x) {
     else for (int k = 0; k < 3; k++) hl[nh++] = ch[IH[k]];
     for (int j = 0; j < nh; j++)
         for (int i = 0; i < nw && x->nsz < MAX_SIZES; i++) { x->w[x->nsz] = wl[i]; x->h[x->nsz] = hl[j]; x->nsz++; }
+    if (x->app[0] && x->nsz < MAX_SIZES && tile_app_has(x->app)) { x->w[x->nsz] = LAYOUT_COLS; x->h[x->nsz] = LAYOUT_ROWS; x->nsz++; }   /* it can fill a page */
     for (int i = 1; i < x->nsz; i++) {                     /* smallest area first (an insertion sort: at most 12) */
         int w = x->w[i], h = x->h[i], k = i - 1;
         while (k >= 0 && x->w[k] * x->h[k] > w * h) { x->w[k + 1] = x->w[k]; x->h[k + 1] = x->h[k]; k--; }
