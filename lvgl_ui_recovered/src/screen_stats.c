@@ -2707,6 +2707,7 @@ static void found_refresh(void) {
     char line[128];
     if (energy_check_found(line, sizeof line) && !settings.client_mode) {
         lv_label_set_text(g_found_lbl, line);
+        if (!lv_obj_has_flag(g_found_box, LV_OBJ_FLAG_HIDDEN)) return;      /* not again over a window that is open */
         lv_obj_clear_flag(g_found_box, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(g_found_box);
     } else lv_obj_add_flag(g_found_box, LV_OBJ_FLAG_HIDDEN);

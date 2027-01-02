@@ -8747,6 +8747,29 @@ static int sim_nighttest(const char * dir) {
     sim_tap(SX(300), SY(76 + 45)); pump(40);
     nn_check(!screen_inbox_is_open() && lv_scr_act() == s && nn_has(12, nl ? "sinds 22 dec" : "since 22 Dec"), "a tap on the message opens the chart");
     prep_stats(); inbox_count = 0;
+
+    /* the chart repair that cannot make its backup says why; the notice at the bottom stays under the window */
+    extern void energy_check_sim_found(int on), energy_check_fix_open(lv_obj_t * p), rrd_repair_sim_backup(void);
+    extern int rrd_repair_status(char * t, int n, int * have);
+    char why2[600];
+    energy_check_sim_found(1); s = screen_stats_create(); pump(40);
+    energy_check_fix_open(s);
+    for (int i = 0; i < 200 && rrd_repair_status(NULL, 0, NULL) == 1; i++) { usleep(10000); pump(1); }
+    setenv("SIM_FREE_KB", "230", 1); rrd_repair_sim_backup(); pump(80);
+    rrd_repair_status(why2, sizeof why2, NULL);
+    nn_check(strstr(why2, nl ? "0,2 MB vrij, 1 MB nodig" : "0.2 MB free, 1 MB needed") != NULL, "a full disk: how much room there is");
+    nn_check(ect_find_label(s, why2) && ect_find_label(s, nl ? "Herstellen is niet gelukt" : "The repair did not work"), "it is in the window");
+    screen_stats_create(); pump(20);
+    lb = ect_find_label(s, why2); t0 = ect_find_label(s, nl ? "De gasgrafiek springt op 22 dec." : "The gas chart jumps on 22 Dec.");
+    while (lb && lv_obj_get_parent(lb) != s) lb = lv_obj_get_parent(lb);
+    while (t0 && lv_obj_get_parent(t0) != s) t0 = lv_obj_get_parent(t0);
+    nn_check(lb && t0 && lv_obj_get_index(t0) < lv_obj_get_index(lb), "the notice is under the window");
+    nn_shot("nobackup");
+    setenv("SIM_FREE_KB", "9000", 1); rrd_repair_sim_backup(); pump(80);
+    rrd_repair_status(why2, sizeof why2, NULL);
+    nn_check(strstr(why2, nl ? "Stroom normaal is mislukt (8,7 MB vrij)" : "Electricity normal failed (8.7 MB free)") != NULL, "another reason: where to look");
+    nn_shot("nobackup2");
+    unsetenv("SIM_FREE_KB"); energy_check_sim_found(0);
     printf("[night-test] %d checks, %d failed\n", nn_n, nn_fail);
     return nn_fail ? 1 : 0;
 }

@@ -152,6 +152,7 @@ static void pc_tick(lv_timer_t * t) {
     const char * title = g_pc_mode == PM_SHIFT ? (st == RRD_REPAIR_DONE ? tr("Grafiek aangesloten", "Chart joined")
                                                                         : tr("Grafiek aansluiten", "Joining the chart"))
                        : g_pc_mode == PM_FIX ? (st == RRD_REPAIR_DONE ? tr("Grafiek hersteld", "Chart repaired")
+                                              : st == RRD_REPAIR_FAILED ? tr("Herstellen is niet gelukt", "The repair did not work")
                                                                       : tr("Grafiek herstellen?", "Repair the chart?"))
                        : tr("Grafieken nakijken", "Check the charts");
     set_text(g_pc_title, title);

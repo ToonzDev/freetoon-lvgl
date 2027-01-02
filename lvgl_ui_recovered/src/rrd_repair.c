@@ -144,7 +144,9 @@ void rrd_shift_compute(const rrd_pt_t * p, int n, long upto, double off, double 
 #include "rrd_push.h"
 #include "settings.h"
 #include <pthread.h>
+#include <sys/statvfs.h>
 #include <time.h>
+#include <unistd.h>
 
 #define RRD_VAR_DIR    "/mnt/data/qmf/var/hcb_rrd"
 #define RRD_BACKUP_DIR "/mnt/data/freetoon_rrd_backup"
@@ -252,6 +254,62 @@ static int backup_logger(const char * logger, const char * dir) {
     return system(cmd) == 0 ? 0 : -1;
 }
 
+/* Free room where the backup goes, in KB; -1 = unknown. */
+static long free_kb(void) {
+#ifdef SIM
+    const char * e = getenv("SIM_FREE_KB");
+    if (e) return atol(e);
+#endif
+    struct statvfs v;
+    if (statvfs("/mnt/data", &v) != 0) return -1;
+    return (long)((unsigned long long)v.f_bavail * v.f_frsize / 1024);
+}
+static void mb_txt(char * b, size_t n, long kb) {       /* one decimal, rounded down: never more than there is */
+    snprintf(b, n, "%ld%c%ld MB", kb / 1024, settings.language == LANG_EN ? '.' : ',', kb % 1024 * 10 / 1024);
+}
+
+/* The files of these loggers to a folder of their own (`dir` gets its name). 0 = all there; else the state is FAILED,
+ * with the reason, and no half copy stays behind (on a full disk every try would take more room). */
+#define BACKUP_KB 1024                                  /* three loggers are about 600 KB */
+static int backup_all(const int * want, char * dir, size_t n) {
+    time_t now = time(NULL);
+    struct tm tm; localtime_r(&now, &tm);
+    snprintf(dir, n, RRD_BACKUP_DIR "/%04d%02d%02d-%02d%02d",
+             tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
+    char t[400], mb[24];
+    long kb = free_kb();
+    if (kb >= 0) mb_txt(mb, sizeof mb, kb); else snprintf(mb, sizeof mb, "? MB");
+    if (kb >= 0 && kb < BACKUP_KB) {
+        fprintf(stderr, "[rrdfix] no backup: %ld KB free, %d KB needed\n", kb, BACKUP_KB);
+        snprintf(t, sizeof t, tr("Er is te weinig ruimte voor de reservekopie: %s vrij, 1 MB nodig.\nEr is niets gewijzigd.\n\n"
+                                 "Verwijder in de Marktplaats een app die je niet gebruikt en probeer het opnieuw.",
+                                 "There is not enough room for the backup: %s free, 1 MB needed.\nNothing was changed.\n\n"
+                                 "Remove an app you do not use in the Marketplace and try again."), mb);
+        set_state(RRD_REPAIR_FAILED, t);
+        return -1;
+    }
+    int there = access(dir, F_OK) == 0;                 /* a backup of this same minute: not ours to remove */
+    for (int l = 0; l < N_LOGGERS; l++) {
+        if (!want[l] || backup_logger(g_loggers[l].logger, dir) == 0) continue;
+        fprintf(stderr, "[rrdfix] backup of %s to %s failed, %ld KB free\n", g_loggers[l].logger, dir, kb);
+        if (!there) {
+            char cmd[200];
+            snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+            if (system(cmd) != 0) fprintf(stderr, "[rrdfix] %s: not removed\n", dir);
+        }
+        snprintf(t, sizeof t, tr("De reservekopie van %s is mislukt (%s vrij).\nEr is niets gewijzigd.\n\n"
+                                 "De reden staat in het logboek: toonui.log op de pagina /logs.",
+                                 "The backup of %s failed (%s free).\nNothing was changed.\n\n"
+                                 "The reason is in the log: toonui.log on the page /logs."), tr(g_loggers[l].nl, g_loggers[l].en), mb);
+        set_state(RRD_REPAIR_FAILED, t);
+        return -1;
+    }
+    return 0;
+}
+#ifdef SIM
+void rrd_repair_sim_backup(void) { int want[N_LOGGERS] = { 0, 1, 1 }; char dir[128]; backup_all(want, dir, sizeof dir); }
+#endif
+
 static void * scan_thread(void * arg) {
     (void)arg;
     free_data();
@@ -316,20 +374,10 @@ static void * apply_thread(void * arg) {
     (void)arg;
     /* the adapter must not overwrite the repair again: P1 source -> loggers off */
     rrd_meter_loggers_sync();
-    time_t now = time(NULL);
-    struct tm tm; localtime_r(&now, &tm);
     char dir[128];
-    snprintf(dir, sizeof dir, RRD_BACKUP_DIR "/%04d%02d%02d-%02d%02d",
-             tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
-    for (int l = 0; l < N_LOGGERS; l++) {
-        repair_data_t * D = &g_data[l];
-        if (!D->ok || (!D->fix.step && !D->fix.n_rebuild_h)) continue;
-        if (backup_logger(g_loggers[l].logger, dir) != 0) {
-            set_state(RRD_REPAIR_FAILED, tr("Reservekopie mislukt - niets gewijzigd.",
-                                            "Backup failed - nothing changed."));
-            return NULL;
-        }
-    }
+    int want[N_LOGGERS];
+    for (int l = 0; l < N_LOGGERS; l++) want[l] = g_data[l].ok && (g_data[l].fix.step || g_data[l].fix.n_rebuild_h);
+    if (backup_all(want, dir, sizeof dir) != 0) return NULL;
     char txt[512]; int o = 0, failed = 0;
     for (int l = 0; l < N_LOGGERS; l++) {
         repair_data_t * D = &g_data[l];
@@ -415,21 +463,15 @@ static long g_shift_upto;
 static void * shift_thread(void * arg) {
     (void)arg;
     rrd_meter_loggers_sync();                 /* the new source's loggers first: the adapter must not write over it */
-    time_t now = time(NULL);
-    struct tm tm; localtime_r(&now, &tm);
     char dir[128];
-    snprintf(dir, sizeof dir, RRD_BACKUP_DIR "/%04d%02d%02d-%02d%02d",
-             tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
-    int todo = 0, done = 0, failed = 0;
+    int todo = 0, done = 0, failed = 0, want[N_LOGGERS] = { 0 };
     for (int l = 0; l < N_LOGGERS; l++) if (g_shift.off[l] != 0) todo += 2;
     for (int l = 0; l < N_LOGGERS; l++) {
         if (g_shift.off[l] == 0) continue;
         if (!rrd_logger_exists(g_loggers[l].logger)) { done += 2; continue; }
-        if (backup_logger(g_loggers[l].logger, dir) != 0) {
-            set_state(RRD_REPAIR_FAILED, tr("Reservekopie mislukt - niets gewijzigd.", "Backup failed - nothing changed."));
-            return NULL;
-        }
+        want[l] = 1;
     }
+    if (backup_all(want, dir, sizeof dir) != 0) return NULL;
     for (int l = 0; l < N_LOGGERS && !failed; l++) {
         const repair_logger_t * L = &g_loggers[l];
         if (g_shift.off[l] == 0 || !rrd_logger_exists(L->logger)) continue;
