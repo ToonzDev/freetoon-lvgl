@@ -77,7 +77,7 @@ static void panel_update(void);
 
 /* Smallest size of a block. */
 static void block_min(int idx, int * mw, int * mh) {
-    int energy = (idx == DB_ENERGY || idx == DB_GAS || idx == DB_SOLAR || idx == DB_EDAY);
+    int energy = (idx == DB_ENERGY || idx == DB_GAS || idx == DB_SOLAR || idx == DB_EDAY || idx == DB_SDAY || idx == DB_WATER);
     *mh = (idx == DB_DATE || energy) ? 1 : DIM_MIN_H;
     *mw = (energy && settings.dim_bars_vertical) ? 1 : DIM_MIN_W;
 }

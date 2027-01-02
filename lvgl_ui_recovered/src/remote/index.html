@@ -335,6 +335,7 @@ var T = {
   mAgenda:["Agenda","Calendar"], mAgendaS:["Agenda's koppelen (iCal / webcal)","Link calendars (iCal / webcal)"],
   mAfval:["Afval","Waste"], mAfvalS:["Afvalverwerker en meldingen ophaaldag","Waste collector and pickup alerts"],
   mMaand:["Maandoverzicht","Monthly report"], mMaandS:["Verbruik en kosten van een maand, ook om af te drukken","Use and costs of a month, to print too"],
+  mJaar:["Jaaroverzicht","Yearly report"], mJaarS:["Een heel jaar per maand, naast het jaar ervoor","A whole year by month, next to the year before"],
   mSchema:["Schakelschema","Switch schedule"], mSchemaS:["Lampen en stekkers op vaste tijden","Lights and plugs at set times"],
   mSolar:["Zonnepanelen","Solar panels"], mSolarS:["Omvormers en bronnen voor zon","Inverters and solar sources"],
   mHomey:["Homey","Homey"], mHomeyS:["Koppeling met Homey","Homey link"],
@@ -533,6 +534,7 @@ $("btn-logout").onclick = function () { location.href = "/logout"; };
 /* Gear menu: every settings / support page the Toon serves, in its language. */
 var MENU = [
   ["/maand", "mMaand", "mMaandS"],
+  ["/jaar", "mJaar", "mJaarS"],
   ["mSettings"],
   ["/agenda", "mAgenda", "mAgendaS"], ["/afval", "mAfval", "mAfvalS"], ["/schema", "mSchema", "mSchemaS"],
   ["/solar", "mSolar", "mSolarS"], ["/homey", "mHomey", "mHomeyS"],

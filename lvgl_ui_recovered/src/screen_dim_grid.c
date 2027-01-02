@@ -19,6 +19,8 @@
 #include "boxtalk.h"
 #include "settings.h"
 #include "homewizard.h"
+#include "day_avg.h"
+#include "day_totals.h"
 #include "energy.h"
 #include "homeassistant.h"
 #include "packages.h"
@@ -111,7 +113,8 @@ static uint32_t dim_block_accent(int id) {
     case DB_VENT:                   return 0x66bbdd;
     case DB_ENERGY: case DB_EDAY:   return 0xaa77ff;
     case DB_GAS:                    return 0xff9f43;
-    case DB_SOLAR:                  return 0xffc53d;
+    case DB_SOLAR: case DB_SDAY:    return 0xffc53d;
+    case DB_WATER:                  return 0x44aaff;
     case DB_CLOCK: case DB_DATE: case DB_CLOCKSTUDIO: return 0x5b6cff;
     case DB_AGENDA:                 return 0x4477cc;
     case DB_CLIMATE:                return 0x4fb3a9;
@@ -222,20 +225,15 @@ static void thermo_place_temp(void) {
  * forecast strip at the bottom). Now it's a normal dim block (DB_ENERGY) with
  * two labelled horizontal mini-bars; gated by the existing show_dim_bars toggle.
  * When settings.dim_bars_vertical is on, renders classic Toon segmented vertical bars. */
-static lv_obj_t * en_pwr_track, * en_pwr_fill, * en_pwr_lbl;
-static lv_obj_t * en_gas_track, * en_gas_fill, * en_gas_lbl;
-static lv_obj_t * en_sol_track, * en_sol_fill, * en_sol_lbl;
-static lv_obj_t * en_eday_track, * en_eday_fill, * en_eday_lbl;
-static int   en_pwr_w = 0, en_gas_w = 0, en_sol_w = 0, en_eday_w = 0;   /* mini-bar track widths (px, set at create) */
 #define DIM_GRID_NSEG 12
-static lv_obj_t * en_pwr_segs[DIM_GRID_NSEG];
-static lv_obj_t * en_pwr_vlbl, * en_pwr_vunit;
-static lv_obj_t * en_gas_segs[DIM_GRID_NSEG];
-static lv_obj_t * en_gas_vlbl, * en_gas_vunit;
-static lv_obj_t * en_sol_segs[DIM_GRID_NSEG];
-static lv_obj_t * en_sol_vlbl, * en_sol_vunit;
-static lv_obj_t * en_eday_segs[DIM_GRID_NSEG];
-static lv_obj_t * en_eday_vlbl, * en_eday_vunit;
+enum { EN_PWR, EN_GAS, EN_SOL, EN_EDAY, EN_SDAY, EN_WATER, EN_N };
+typedef struct {
+    lv_obj_t * track, * fill, * mark, * lbl;            /* lying: the bar, its line for a normal day, the text */
+    int        w;                                       /* width of the track, px */
+    lv_obj_t * segs[DIM_GRID_NSEG], * vmark, * vlbl, * vunit;   /* standing */
+    int        vy, vh;                                  /* top and height of the segments */
+} en_bar_t;
+static en_bar_t en_bars[EN_N];
 #define DIM_G_FULL_M3H  2.0f        /* gas (m³/h) at a full bar (fixed scale) */
 
 /* The block: a small fan with the mode word big next to it and the speed small under the word,
@@ -298,8 +296,22 @@ static void dim_vent_apply_anim(int rpm) {
 
 /* One labelled horizontal mini-bar inside the energy block: a dark track with a
  * coloured fill that grows left→right, and a value label beneath it. */
-static void en_make_bar(lv_obj_t * parent, int w, int y, uint32_t color,
-                        lv_obj_t ** track, lv_obj_t ** fill, lv_obj_t ** lbl) {
+static lv_obj_t * en_make_mark(lv_obj_t * parent, int w, int h, lv_border_side_t sides) {
+    lv_obj_t * o = lv_obj_create(parent);               /* white with a dark edge: shows on the track and on a white bar */
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o, w, h);
+    ui_obj_set_style_bg_color(o, lv_color_hex(0xffffff), 0);
+    ui_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(o, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_border_width(o, 1, 0);
+    lv_obj_set_style_border_side(o, sides, 0);
+    ui_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    ui_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    return o;
+}
+static void en_make_bar(lv_obj_t * parent, int w, int y, uint32_t color, en_bar_t * b) {
+    lv_obj_t ** track = &b->track, ** fill = &b->fill, ** lbl = &b->lbl;
+    b->w = w;
     *track = lv_obj_create(parent);
     lv_obj_remove_style_all(*track);
     lv_obj_set_size(*track, w, 10);
@@ -324,12 +336,14 @@ static void en_make_bar(lv_obj_t * parent, int w, int y, uint32_t color,
     lv_label_set_recolor(*lbl, true);        /* grey bar name before the value */
     ui_label_set_text(*lbl, "");
     ui_obj_align(*lbl, LV_ALIGN_TOP_LEFT, 4, y + 13);
+    b->mark = en_make_mark(parent, 4, 16, LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_RIGHT);
+    lv_obj_set_pos(b->mark, 4, y - 3);
 }
 /* Value with the bar's name in grey in front: "Stroom vandaag  4.5 kWh",
  * or the short name ("vandaag") when the long one does not fit the bar. */
-static void en_set_bar(lv_obj_t * fill, lv_obj_t * lbl,
-                       int tw, float ratio, const char * txt,
-                       const char * name, const char * short_name) {
+static void en_set_bar(en_bar_t * bar, float ratio, const char * txt, const char * name, const char * short_name) {
+    lv_obj_t * fill = bar->fill, * lbl = bar->lbl;
+    int tw = bar->w;
     if (ratio < 0) ratio = 0;
     if (ratio > 1) ratio = 1;
     int w = (int)(ratio * tw + 0.5f);
@@ -427,9 +441,9 @@ static int en_vbar_top_pad(void) {
     return EN_VBAR_TOP_PAD;
 }
 
-static void en_make_vbar(lv_obj_t * parent, int bw, int bh,
-                         lv_obj_t * segs[DIM_GRID_NSEG], lv_obj_t ** lbl, lv_obj_t ** unit_lbl) {
+static void en_make_vbar(lv_obj_t * parent, int bw, int bh, en_bar_t * b) {
     if (!parent) return;
+    lv_obj_t ** segs = b->segs, ** lbl = &b->vlbl, ** unit_lbl = &b->vunit;
     int is_1col = (DISP_HOR < 1000) ? (bw < 70) : (bw < 90);
     int base_sw = (DISP_HOR < 1000) ? (is_1col ? 22 : 26) : (is_1col ? 28 : 34);
 
@@ -467,6 +481,12 @@ static void en_make_vbar(lv_obj_t * parent, int bw, int bh,
         ui_obj_clear_flag(segs[i], LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     }
 
+    b->vy = y0;
+    b->vh = th;
+    int mx = x0 > 4 ? 4 : x0;                            /* a little wider than the bar */
+    b->vmark = en_make_mark(parent, sw + 2 * mx, 4, LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_BOTTOM);
+    lv_obj_set_pos(b->vmark, x0 - mx, y0);
+
     *lbl = lv_label_create(parent);
     ui_obj_set_style_text_color(*lbl, lv_color_hex(0xffffff), 0);
     ui_obj_set_style_text_font(*lbl, vfont, 0);
@@ -477,7 +497,7 @@ static void en_make_vbar(lv_obj_t * parent, int bw, int bh,
     ui_label_set_text(*lbl, "");
     lv_obj_set_pos(*lbl, 0, y0 + th + lbl_gap);
 
-    if (unit_lbl) {
+    {
         if (is_1col) {
             *unit_lbl = lv_label_create(parent);
             ui_obj_set_style_text_color(*unit_lbl, lv_color_hex(0xbbbbbb), 0);
@@ -492,9 +512,9 @@ static void en_make_vbar(lv_obj_t * parent, int bw, int bh,
     }
 }
 
-static void en_set_vbar_color(lv_obj_t * segs[DIM_GRID_NSEG], lv_obj_t * lbl, lv_obj_t * unit_lbl,
-                              float ratio, const char * val, const char * unit, const char * name,
-                              uint32_t col_low, uint32_t col_high) {
+static void en_set_vbar(en_bar_t * bar, float ratio, const char * val, const char * unit, const char * name,
+                        uint32_t col_low, uint32_t col_high) {
+    lv_obj_t ** segs = bar->segs, * lbl = bar->vlbl, * unit_lbl = bar->vunit;
     if (ratio < 0) ratio = 0;
     if (ratio > 1) ratio = 1;
     int lit = (int)(ratio * DIM_GRID_NSEG + 0.5f);
@@ -523,17 +543,53 @@ static void en_set_vbar_color(lv_obj_t * segs[DIM_GRID_NSEG], lv_obj_t * lbl, lv
     }
 }
 
-static void en_set_vbar(lv_obj_t * segs[DIM_GRID_NSEG], lv_obj_t * lbl, lv_obj_t * unit_lbl,
-                        float ratio, const char * val, const char * unit, const char * name) {
-    en_set_vbar_color(segs, lbl, unit_lbl, ratio, val, unit, name, 0x689F38, 0xCCCC33);
+#define EN_GREEN  0x689F38
+#define EN_LIME   0xCCCC33
+#define EN_EXPORT 0x3ccf7a                  /* delivering back: the green of Statistieken */
+
+/* The line for a normal day at `ratio` of the bar; < 0 = none. */
+static void en_set_mark(en_bar_t * b, float ratio, int show, int vert) {
+    if (ratio > 1) ratio = 1;
+    if (ratio >= 0) {
+        lv_obj_set_x(b->mark, 4 + (int)(ratio * b->w + 0.5f) - 2);
+        lv_obj_set_y(b->vmark, b->vy + b->vh - (int)(ratio * b->vh + 0.5f) - 2);
+    }
+    if (ratio >= 0 && show && !vert) ui_obj_clear_flag(b->mark, LV_OBJ_FLAG_HIDDEN);
+    else                             ui_obj_add_flag(b->mark, LV_OBJ_FLAG_HIDDEN);
+    if (ratio >= 0 && show && vert)  ui_obj_clear_flag(b->vmark, LV_OBJ_FLAG_HIDDEN);
+    else                             ui_obj_add_flag(b->vmark, LV_OBJ_FLAG_HIDDEN);
+}
+/* A bar for a day total: `full` is the full scale that was chosen, 0 = twice a normal day (as the original Toon; `other`
+ * while that is not known). A normal day above the chosen scale makes the scale longer, or the line would be off the bar. */
+static float en_day_ratio(float v, int what, float full, float other, float * mark) {
+    float avg = day_avg_get(what);
+    if (full <= 0) full = avg > 0 ? avg * 2 : other;
+    if (avg > full * 0.95f) full = avg * 1.25f;
+    *mark = avg > 0 && v >= 0 ? avg / full : -1;
+    return v > 0 ? v / full : 0;
+}
+/* "3.45" with fewer decimals as the number grows, so it fits the block */
+static void en_fmt(char * out, size_t n, float v) {
+    float a = v < 0 ? -v : v;
+    snprintf(out, n, a < 9.995f ? "%.2f" : a < 99.95f ? "%.1f" : "%.0f", v);
+}
+static void en_fmt_w(char * val, char * unit, size_t n, int known, float w) {
+    if (!known)                        { snprintf(val, n, "--"); snprintf(unit, n, "W"); }
+    else if (w >= 1000 || w <= -1000)  { en_fmt(val, n, w / 1000.0f); snprintf(unit, n, "kW"); }
+    else                               { snprintf(val, n, "%d", (int)(w < 0 ? w - 0.5f : w + 0.5f)); snprintf(unit, n, "W"); }
 }
 
-/* "Stroom nu": the colour follows the real power against the connection: white (green when vertical) while
+/* "Stroom nu": green while delivering back; else the colour follows the real power against the connection: white (green when vertical) while
  * calm, orange from 60 % of the full scale, red from 85 %. Zon nu keeps its yellow: yield is no warning. */
 static uint32_t en_zone_col(int zone, uint32_t normal) {
     return zone == 0 ? normal : (zone == 1 ? EBAR_ORANGE : EBAR_RED);
 }
-static void en_power_colors(lv_obj_t * fill, lv_obj_t * segs[DIM_GRID_NSEG], float w) {
+static void en_power_colors(en_bar_t * b, float w) {
+    lv_obj_t * fill = b->fill, ** segs = b->segs;
+    if (w < 0) {
+        if (fill) ui_obj_set_style_bg_color(fill, lv_color_hex(EN_EXPORT), 0);
+        return;                                            /* the segments are green already */
+    }
     if (fill) ui_obj_set_style_bg_color(fill, lv_color_hex(en_zone_col(energy_bar_zone(w), 0xffffff)), 0);
     int lit = energy_bar_lit(w, DIM_GRID_NSEG);
     for (int i = 0; i < DIM_GRID_NSEG; i++) {
@@ -544,6 +600,15 @@ static void en_power_colors(lv_obj_t * fill, lv_obj_t * segs[DIM_GRID_NSEG], flo
         ui_obj_set_style_bg_color(segs[i], lv_color_hex(fb < lit ? en_zone_col(zone, 0x689F38) : 0x2A3540), 0);
     }
 }
+
+#ifdef SIM
+/* dim-bars-test: bar i (EN_*): 0 track, 1 fill, 2 line, 3 text; standing: 4 the lowest segment, 5 line, 6 value, 7 unit, 8 the top segment */
+lv_obj_t * screen_dim_sim_bar(int i, int what) {
+    en_bar_t * b = &en_bars[i];
+    lv_obj_t * const o[9] = { b->track, b->fill, b->mark, b->lbl, b->segs[DIM_GRID_NSEG - 1], b->vmark, b->vlbl, b->vunit, b->segs[0] };
+    return o[what];
+}
+#endif
 
 static void on_wake_tap(lv_event_t * e) {
     (void)e;
@@ -1274,161 +1339,81 @@ static void refresh_cb(lv_timer_t * t) {
      * fixed-full-scale mini-bar. Energy follows settings.energy_source (Toon vs
      * HWE); solar follows energy_solar_w().
      * The whole block can be toggled off via the existing show_dim_bars setting. */
-    if (en_pwr_lbl || en_gas_lbl || en_sol_lbl || en_eday_lbl) {
+    if (en_bars[0].lbl) {
+        float e = energy_power_w();                /* below 0: delivering back */
         int   e_conn = energy_connected();
-        float e = energy_power_w();
-        if (e < 0) e = 0;                          /* export → empty */
+        if (!e_conn) e = 0;
 
         float g_today = energy_gas_today_m3();
-        float gh = (g_today >= 0) ? g_today : energy_gas_hour_m3();
-        int   g_conn = (gh >= 0);
-        float g = gh; if (g < 0) g = 0;
+        float g = g_today >= 0 ? g_today : energy_gas_hour_m3();
 
         int   s_conn = energy_have_solar();
         float s = energy_solar_w();
         if (s < 0) s = 0;
 
         float ed = energy_elec_today_kwh();
-        int   ed_conn = (ed >= 0);
+        day_totals_t dt;
+        day_totals_get(&dt);
+        float wt = energy_water_today_m3();
 
-        char epwr_val[16], epwr_unit[16];
-        char gas_val[16],  gas_unit[16];
-        char sol_val[16],  sol_unit[16];
-        char eday_val[16], eday_unit[16];
+        char val[EN_N][16], unit[EN_N][16];
+        float ratio[EN_N], mark[EN_N] = { -1, -1, -1, -1, -1, -1 };
+        for (int i = 0; i < EN_N; i++) { snprintf(val[i], 16, "--"); snprintf(unit[i], 16, "kWh"); }
 
-        if (e_conn) {
-            if (e >= 1000) {                       /* kW: 3.45 / 34.5 / 345 */
-                float kw = e / 1000.0f;
-                snprintf(epwr_val, sizeof epwr_val,
-                         kw < 10.0f ? "%.2f" : (kw < 100.0f ? "%.1f" : "%.0f"), kw);
-                snprintf(epwr_unit, sizeof epwr_unit, "kW");
-            } else {
-                snprintf(epwr_val, sizeof epwr_val, "%.0f", e);
-                snprintf(epwr_unit, sizeof epwr_unit, "W");
+        /* Stroom nu / Zon nu: the scale is "Volle balk stroom nu", else the connection (Scherm > Schalen), square-root so
+         * 100 W shows. Delivering back: the same scale. */
+        en_fmt_w(val[EN_PWR], unit[EN_PWR], 16, e_conn, e);
+        ratio[EN_PWR] = energy_bar_ratio(e < 0 ? -e : e);
+        en_fmt_w(val[EN_SOL], unit[EN_SOL], 16, s_conn, s);
+        ratio[EN_SOL] = energy_bar_ratio(s);
+
+        /* the gas of today, or 2 m³/h per hour when there is no day total */
+        snprintf(unit[EN_GAS], 16, g >= 0 && g_today < 0 ? "m³/h" : "m³");
+        if (g >= 0) en_fmt(val[EN_GAS], 16, g);
+        ratio[EN_GAS] = g_today >= 0 || g < 0
+            ? en_day_ratio(g, DAVG_GAS, settings.dim_gas_max_m3 > 0 ? (float)settings.dim_gas_max_m3 : 5.0f, 0, &mark[EN_GAS])
+            : g / DIM_G_FULL_M3H;
+
+        if (ed >= 0) en_fmt(val[EN_EDAY], 16, ed);
+        ratio[EN_EDAY] = en_day_ratio(ed, DAVG_ELEC, settings.dim_elec_max_kwh > 0 ? (float)settings.dim_elec_max_kwh : 15.0f, 0, &mark[EN_EDAY]);
+        if (dt.sun_kwh >= 0) en_fmt(val[EN_SDAY], 16, dt.sun_kwh);
+        ratio[EN_SDAY] = en_day_ratio(dt.sun_kwh, DAVG_SUN, 0, 15.0f, &mark[EN_SDAY]);
+        snprintf(unit[EN_WATER], 16, "L");
+        if (wt >= 0) snprintf(val[EN_WATER], 16, "%d", (int)(wt * 1000.0f + 0.5f));
+        ratio[EN_WATER] = en_day_ratio(wt, DAVG_WATER, 0, 0.3f, &mark[EN_WATER]);
+
+        const char * const name[EN_N] = {
+            tr("Stroom nu", "Power now"), g_today >= 0 ? tr("Gas vandaag", "Gas today") : tr("Gas per uur", "Gas per hour"),
+            tr("Zon nu", "Solar now"), tr("Stroom vandaag", "Power today"), tr("Zon vandaag", "Solar today"),
+            tr("Water vandaag", "Water today") };
+        const char * const brief[EN_N] = { tr("nu", "now"), "gas", tr("zon", "solar"), tr("vandaag", "today"), tr("zon", "solar"), "water" };
+        static const uint32_t col[EN_N][2] = { { EN_GREEN, EN_LIME }, { EN_GREEN, EN_LIME }, { 0xE5A93B, 0xFFD54F },
+                                               { EN_GREEN, EN_LIME }, { 0xE5A93B, 0xFFD54F }, { 0x3A8FD9, 0x6FC3FF } };
+
+        /* show_dim_bars off: the blocks are empty. dim_bars_vertical: lying mini-bars or standing bars in segments. */
+        int show = settings.show_dim_bars, vert = settings.dim_bars_vertical;
+        for (int i = 0; i < EN_N; i++) {
+            en_bar_t * b = &en_bars[i];
+            char both[34];
+            snprintf(both, sizeof both, "%s %s", val[i], unit[i]);
+            en_set_bar(b, ratio[i], both, name[i], brief[i]);
+            int exp = i == EN_PWR && e < 0;
+            en_set_vbar(b, ratio[i], val[i], unit[i], brief[i], exp ? EN_EXPORT : col[i][0], exp ? EN_EXPORT : col[i][1]);
+            en_set_mark(b, mark[i], show, vert);
+            lv_obj_t * const lying[] = { b->track, b->lbl }, * const standing[] = { b->vlbl, b->vunit };
+            for (int k = 0; k < 2; k++) {
+                if (show && !vert) ui_obj_clear_flag(lying[k], LV_OBJ_FLAG_HIDDEN);
+                else               ui_obj_add_flag(lying[k], LV_OBJ_FLAG_HIDDEN);
+                if (!standing[k]) continue;
+                if (show && vert) ui_obj_clear_flag(standing[k], LV_OBJ_FLAG_HIDDEN);
+                else              ui_obj_add_flag(standing[k], LV_OBJ_FLAG_HIDDEN);
             }
-        } else {
-            snprintf(epwr_val, sizeof epwr_val, "--");
-            snprintf(epwr_unit, sizeof epwr_unit, "W");
-        }
-
-        if (g_conn) {
-            /* fewer decimals as the number grows, so it fits the block */
-            snprintf(gas_val, sizeof gas_val, g < 10.0f ? "%.2f" : (g < 100.0f ? "%.1f" : "%.0f"), g);
-            snprintf(gas_unit, sizeof gas_unit, (g_today >= 0) ? "m³" : "m³/h");
-        } else {
-            snprintf(gas_val, sizeof gas_val, "--");
-            snprintf(gas_unit, sizeof gas_unit, "m³");
-        }
-
-        if (s_conn) {
-            if (s >= 1000) {                       /* kW: 3.45 / 34.5 / 345, like Stroom */
-                float skw = s / 1000.0f;
-                snprintf(sol_val, sizeof sol_val,
-                         skw < 10.0f ? "%.2f" : (skw < 100.0f ? "%.1f" : "%.0f"), skw);
-                snprintf(sol_unit, sizeof sol_unit, "kW");
-            } else {
-                snprintf(sol_val, sizeof sol_val, "%.0f", s);
-                snprintf(sol_unit, sizeof sol_unit, "W");
-            }
-        } else {
-            snprintf(sol_val, sizeof sol_val, "--");
-            snprintf(sol_unit, sizeof sol_unit, "W");
-        }
-
-        if (ed_conn) {
-            if (ed < 10.0f)       snprintf(eday_val, sizeof eday_val, "%.2f", ed);
-            else if (ed < 100.0f) snprintf(eday_val, sizeof eday_val, "%.1f", ed);
-            else                  snprintf(eday_val, sizeof eday_val, "%.0f", ed);
-            snprintf(eday_unit, sizeof eday_unit, "kWh");
-        } else {
-            snprintf(eday_val, sizeof eday_val, "--");
-            snprintf(eday_unit, sizeof eday_unit, "kWh");
-        }
-
-        /* Stroom nu / Zon nu: the scale is "Volle balk stroom nu", else the connection (Scherm > Schalen), square-root so 100 W shows */
-        float er = energy_bar_ratio(e);
-        /* full bar: the gas day total of Scherm > Schalen (default 5 m³), or 2 m³/h per hour */
-        float gmax = settings.dim_gas_max_m3 > 0 ? (float)settings.dim_gas_max_m3 : 5.0f;
-        float gr = (g_today >= 0) ? (g / gmax) : (g / DIM_G_FULL_M3H);
-        if (gr > 1.0f) gr = 1.0f;
-        float sr = energy_bar_ratio(s);
-        float max_kwh = (settings.dim_elec_max_kwh > 0) ? (float)settings.dim_elec_max_kwh : 15.0f;
-        float edr = (ed > 0) ? (ed / max_kwh) : 0.0f;
-        if (edr > 1.0f) edr = 1.0f;
-
-        char edisp[32], gdisp[32], sdisp[32], eddisp[32];
-        snprintf(edisp, sizeof edisp, "%s %s", epwr_val, epwr_unit);
-        snprintf(gdisp, sizeof gdisp, "%s %s", gas_val,  gas_unit);
-        snprintf(sdisp, sizeof sdisp, "%s %s", sol_val,  sol_unit);
-        snprintf(eddisp, sizeof eddisp, "%s %s", eday_val, eday_unit);
-
-        en_set_bar(en_pwr_fill, en_pwr_lbl, en_pwr_w, er, edisp, tr("Stroom nu", "Power now"), tr("nu", "now"));
-        en_set_bar(en_gas_fill, en_gas_lbl, en_gas_w, gr, gdisp,
-                   g_today >= 0 ? tr("Gas vandaag", "Gas today") : tr("Gas per uur", "Gas per hour"), tr("gas", "gas"));
-        en_set_bar(en_sol_fill, en_sol_lbl, en_sol_w, sr, sdisp, tr("Zon nu", "Solar now"), tr("zon", "solar"));
-        en_set_bar(en_eday_fill, en_eday_lbl, en_eday_w, edr, eddisp,
-                   tr("Stroom vandaag", "Power today"), tr("vandaag", "today"));
-
-        en_set_vbar(en_pwr_segs, en_pwr_vlbl, en_pwr_vunit, er, epwr_val, epwr_unit, tr("nu", "now"));
-        en_power_colors(en_pwr_fill, en_pwr_segs, e);
-        en_set_vbar(en_gas_segs, en_gas_vlbl, en_gas_vunit, gr, gas_val,  gas_unit, tr("gas", "gas"));
-        en_set_vbar_color(en_sol_segs, en_sol_vlbl, en_sol_vunit, sr, sol_val, sol_unit, tr("zon", "solar"),
-                          0xE5A93B, 0xFFD54F);
-        en_set_vbar(en_eday_segs, en_eday_vlbl, en_eday_vunit, edr, eday_val, eday_unit, tr("vandaag", "today"));
-
-        /* show_dim_bars off → hide blocks' contents.
-         * dim_bars_vertical chooses horizontal mini-bars vs classic vertical segmented bars. */
-        int show = settings.show_dim_bars;
-        int vert = settings.dim_bars_vertical;
-
-        lv_obj_t * en_parts[] = { en_pwr_track, en_gas_track, en_sol_track, en_eday_track,
-                                  en_pwr_lbl,   en_gas_lbl,   en_sol_lbl,   en_eday_lbl };
-        for (unsigned i = 0; i < sizeof en_parts / sizeof en_parts[0]; i++)
-            if (en_parts[i]) {
-                if (show && !vert) ui_obj_clear_flag(en_parts[i], LV_OBJ_FLAG_HIDDEN);
-                else               ui_obj_add_flag(en_parts[i], LV_OBJ_FLAG_HIDDEN);
-            }
-        for (int i = 0; i < DIM_GRID_NSEG; i++) {
-            if (en_pwr_segs[i]) {
-                if (show && vert) ui_obj_clear_flag(en_pwr_segs[i], LV_OBJ_FLAG_HIDDEN);
-                else              ui_obj_add_flag(en_pwr_segs[i], LV_OBJ_FLAG_HIDDEN);
-            }
-            if (en_gas_segs[i]) {
-                if (show && vert) ui_obj_clear_flag(en_gas_segs[i], LV_OBJ_FLAG_HIDDEN);
-                else              ui_obj_add_flag(en_gas_segs[i], LV_OBJ_FLAG_HIDDEN);
-            }
-            if (en_sol_segs[i]) {
-                if (show && vert) ui_obj_clear_flag(en_sol_segs[i], LV_OBJ_FLAG_HIDDEN);
-                else              ui_obj_add_flag(en_sol_segs[i], LV_OBJ_FLAG_HIDDEN);
-            }
-            if (en_eday_segs[i]) {
-                if (show && vert) ui_obj_clear_flag(en_eday_segs[i], LV_OBJ_FLAG_HIDDEN);
-                else              ui_obj_add_flag(en_eday_segs[i], LV_OBJ_FLAG_HIDDEN);
+            for (int k = 0; k < DIM_GRID_NSEG; k++) {
+                if (show && vert) ui_obj_clear_flag(b->segs[k], LV_OBJ_FLAG_HIDDEN);
+                else              ui_obj_add_flag(b->segs[k], LV_OBJ_FLAG_HIDDEN);
             }
         }
-        if (en_pwr_vlbl) {
-            if (show && vert) ui_obj_clear_flag(en_pwr_vlbl, LV_OBJ_FLAG_HIDDEN);
-            else              ui_obj_add_flag(en_pwr_vlbl, LV_OBJ_FLAG_HIDDEN);
-        }
-        if (en_gas_vlbl) {
-            if (show && vert) ui_obj_clear_flag(en_gas_vlbl, LV_OBJ_FLAG_HIDDEN);
-            else              ui_obj_add_flag(en_gas_vlbl, LV_OBJ_FLAG_HIDDEN);
-        }
-        if (en_sol_vlbl) {
-            if (show && vert) ui_obj_clear_flag(en_sol_vlbl, LV_OBJ_FLAG_HIDDEN);
-            else              ui_obj_add_flag(en_sol_vlbl, LV_OBJ_FLAG_HIDDEN);
-        }
-        if (en_eday_vlbl) {
-            if (show && vert) ui_obj_clear_flag(en_eday_vlbl, LV_OBJ_FLAG_HIDDEN);
-            else              ui_obj_add_flag(en_eday_vlbl, LV_OBJ_FLAG_HIDDEN);
-        }
-        lv_obj_t * en_vunits[] = { en_pwr_vunit, en_gas_vunit, en_sol_vunit, en_eday_vunit };
-        for (unsigned i = 0; i < sizeof en_vunits / sizeof en_vunits[0]; i++) {
-            if (en_vunits[i]) {
-                if (show && vert) ui_obj_clear_flag(en_vunits[i], LV_OBJ_FLAG_HIDDEN);
-                else              ui_obj_add_flag(en_vunits[i], LV_OBJ_FLAG_HIDDEN);
-            }
-        }
+        en_power_colors(&en_bars[EN_PWR], e);
     }
 
     /* Agenda / Calendar block: grouped by day, as the agenda tile on home */
@@ -1498,6 +1483,7 @@ static void apply_big_font(void) {
 
 #ifdef SIM
 lv_obj_t * screen_dim_sim_wall(void) { return dim_wall; }
+void screen_dim_sim_forget(void) { scr_root = NULL; }          /* dim-bars-test: the next create() builds a new one */
 #endif
 static void dim_wall_changed(void) { dim_wall_update(); dim_theme_apply(); }
 
@@ -1782,27 +1768,17 @@ lv_obj_t * screen_dim_grid_create(void) {
     for (int i = 0; i < WEATHER_FORECAST_DAYS; i++)
         dim_fc_blk[i] = dim_fc_build(bx_c, i * col_w, 0, col_w, fch);
 
-    /* ---- STROOM (power) + GAS + ZON + STROOM DAG: separate single-metric blocks, each a value +
-     * mini-bar. Independent so they can be placed/sized on their own. ---- */
-    int ebw = 0, ebh = 0; lv_obj_t * bx_e = dim_box(DB_ENERGY, &ebw, &ebh);
-    en_pwr_w = ebw - 8;
-    en_make_bar(bx_e, en_pwr_w, 6, 0xffffff, &en_pwr_track, &en_pwr_fill, &en_pwr_lbl);
-    en_make_vbar(bx_e, ebw, ebh, en_pwr_segs, &en_pwr_vlbl, &en_pwr_vunit);
-
-    int gbw = 0, gbh = 0; lv_obj_t * bx_g = dim_box(DB_GAS, &gbw, &gbh);
-    en_gas_w = gbw - 8;
-    en_make_bar(bx_g, en_gas_w, 6, 0xffffff, &en_gas_track, &en_gas_fill, &en_gas_lbl);
-    en_make_vbar(bx_g, gbw, gbh, en_gas_segs, &en_gas_vlbl, &en_gas_vunit);
-
-    int sbw_sol = 0, sbh_sol = 0; lv_obj_t * bx_sol = dim_box(DB_SOLAR, &sbw_sol, &sbh_sol);
-    en_sol_w = sbw_sol - 8;
-    en_make_bar(bx_sol, en_sol_w, 6, 0xffcc00, &en_sol_track, &en_sol_fill, &en_sol_lbl);
-    en_make_vbar(bx_sol, sbw_sol, sbh_sol, en_sol_segs, &en_sol_vlbl, &en_sol_vunit);
-
-    int edbw = 0, edbh = 0; lv_obj_t * bx_ed = dim_box(DB_EDAY, &edbw, &edbh);
-    en_eday_w = edbw - 8;
-    en_make_bar(bx_ed, en_eday_w, 6, 0xffffff, &en_eday_track, &en_eday_fill, &en_eday_lbl);
-    en_make_vbar(bx_ed, edbw, edbh, en_eday_segs, &en_eday_vlbl, &en_eday_vunit);
+    /* ---- STROOM, GAS, ZON, STROOM / ZON / WATER VANDAAG: separate blocks with one value and its bar each, so they can
+     * be placed and sized on their own. ---- */
+    static const struct { int block; uint32_t col; } EN[EN_N] = {
+        [EN_PWR]  = { DB_ENERGY, 0xffffff }, [EN_GAS]  = { DB_GAS,  0xffffff }, [EN_SOL]   = { DB_SOLAR, 0xffcc00 },
+        [EN_EDAY] = { DB_EDAY,   0xffffff }, [EN_SDAY] = { DB_SDAY, 0xffcc00 }, [EN_WATER] = { DB_WATER, 0x6fc3ff } };
+    for (int i = 0; i < EN_N; i++) {
+        int bw = 0, bh = 0;
+        lv_obj_t * bx = dim_box(EN[i].block, &bw, &bh);
+        en_make_bar(bx, bw - 8, 6, EN[i].col, &en_bars[i]);
+        en_make_vbar(bx, bw, bh, &en_bars[i]);
+    }
 
     /* ---- Klok Studio clock face (DB_CLOCKSTUDIO, #55) ---- */
     if (g_dim_blocks[DB_CLOCKSTUDIO].visible) {

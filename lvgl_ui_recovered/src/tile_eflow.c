@@ -28,7 +28,7 @@ typedef struct {
     float bat_soc;                   /* charge level in %, < 0 = not known */
     float gas_today_m3;
     int   gas_burning;               /* the boiler fires now: gas flows */
-    float sun_today_kwh, house_today_kwh;   /* day_totals.h, < 0 = not known */
+    float sun_today_kwh, house_today_kwh, in_today_kwh, out_today_kwh;   /* day_totals.h, < 0 = not known */
     float home_w;                    /* what the rest of the house uses */
     float share_sun, share_bat;      /* 0..1 of the house's power from the sun / the battery */
     char  ev_name[64];
@@ -76,6 +76,8 @@ static void ef_read(ef_data_t * d) {
         d->gas_burning = b;
         d->sun_today_kwh = s > 0 ? 2.6f : -1;
         d->house_today_kwh = s > 0 && isnan(bw) ? 8.4f : -1;
+        d->in_today_kwh = s > 0 ? 7.1f : 4.5f;
+        d->out_today_kwh = s > 0 ? 1.3f : -1;
         snprintf(d->ev_name, sizeof d->ev_name, "%s", tr("EV laden", "EV charging"));
         goto derive;
     }
@@ -92,6 +94,8 @@ static void ef_read(ef_data_t * d) {
     day_totals_get(&t);
     d->sun_today_kwh = t.sun_kwh;
     d->house_today_kwh = t.house_kwh;
+    d->in_today_kwh = t.in_kwh >= 0 ? t.in_kwh : energy_elec_today_kwh();   /* without panels: what the tiles show */
+    d->out_today_kwh = t.out_kwh;
     tile_ext_t x;
     if (tile_ext_get(TILE_EXT_EFLOW, &x)) {
         d->have[N_EV] = 1;
@@ -331,9 +335,12 @@ static void ef_draw(lv_event_t * e) {
                           : i == N_GAS ? "Gas" : i == N_BAT ? tr("Thuisbatterij", "Home battery") : d->ev_name;
         b2[0] = 0;
         if (i == N_SUN && d->sun_today_kwh >= 0) { fmt_num1(b1, sizeof b1, d->sun_today_kwh, "kWh"); snprintf(b2, sizeof b2, "%s %s", tr("Vandaag:", "Today:"), b1); }
-        if (i == N_GRID) {
-            fmt_w(b1, sizeof b1, d->grid_w);
-            snprintf(b2, sizeof b2, "%s %s", d->grid_w < 0 ? tr("Teruglevering", "Export") : tr("Afname", "Import"), b1);
+        char b3[80] = "";
+        if (i == N_GRID) {                                  /* the power is in the circle; which way it goes is in the name */
+            if (d->grid_w > 5)  name = tr("Net: afname", "Grid: import");
+            if (d->grid_w < -5) name = tr("Net: terug", "Grid: export");
+            if (d->in_today_kwh >= 0) { fmt_num1(b1, sizeof b1, d->in_today_kwh, "kWh"); snprintf(b2, sizeof b2, "%s %s", tr("Vandaag:", "Today:"), b1); }
+            if (d->out_today_kwh >= 0) { fmt_num1(b1, sizeof b1, d->out_today_kwh, "kWh"); snprintf(b3, sizeof b3, "%s %s", tr("Terug:", "Export:"), b1); }
         }
         if (i == N_GAS) snprintf(b2, sizeof b2, "%s", d->gas_burning ? tr("Ketel brandt", "Boiler on") : tr("Vandaag", "Today"));
         if (i == N_BAT) {
@@ -349,6 +356,11 @@ static void ef_draw(lv_event_t * e) {
             na.y1 += lh; na.y2 += lh;
             ld.color = lv_color_hex(THEME_TEXT_DIM);
             lv_draw_label(dc, &ld, &na, b2, NULL);
+        }
+        if (b3[0]) {
+            na.y1 += lh; na.y2 += lh;
+            ld.color = lv_color_hex(THEME_TEXT_DIM);
+            lv_draw_label(dc, &ld, &na, b3, NULL);
         }
     }
 

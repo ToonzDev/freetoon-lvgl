@@ -223,6 +223,9 @@ int main(int argc, char** argv) {
     if (boxtalk_start() != 0)
         fprintf(stderr, "[main] boxtalk_start failed\n");
 
+    extern int day_avg_start(void);     /* a normal day, for the bars of the dim screen (#189); also on a client */
+    if (day_avg_start() != 0) fprintf(stderr, "[main] day_avg_start failed\n");
+
     if (settings.client_mode) {
         /* Slave: mirror a master Toon over its PWA API or stock HTTP API; start NO local
          * meter/boiler hardware integrations so we connect only to the master. */

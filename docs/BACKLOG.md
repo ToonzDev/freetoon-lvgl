@@ -1661,6 +1661,17 @@
 - **Seen** (2027-01-02): the Update screen of the Toons said "GitHub antwoordt niet". GitHub answers a house 60 times an hour, and one full local test run asked over 24 times.
 - **Fixed**, for 1.0.55: the simulator asks GitHub only with `SIM_UPDATE_NET` set. When GitHub refuses because of the limit, the screen says "GitHub-limiet, probeer het over een uur".
 
+### 189. What happened today, on the dim screen and in Energiestroom, and a yearly report
+- **Request** (a user with solar panels on the forum, 2027-01-02): the dim screen shows 0 while delivering back; no water and no panels of today; the original Toon had a line on the bar for what is normal; Net in Energiestroom shows the same power twice; a year like the monthly report.
+- **Built**, for 1.0.55:
+  - "Stroom nu" on the dim screen goes below 0, in the green of Statistieken, on the same scale.
+  - Two dim blocks, hidden until added: Zon vandaag (`DB_SDAY`) and Water vandaag (`DB_WATER`). A full bar is twice a normal day, as on the original Toon. The six bars share one piece of code in `screen_dim_grid.c`.
+  - The line for a normal day (`day_avg.c`): the average of the last 14 days in the history, from 3 days on; a new meter or an impossible jump does not count. Read every three hours, a client reads its master's. When it is more than the full bar of Schalen, the bar gets longer.
+  - Energiestroom, Net: what was bought and delivered today (`day_totals.h`; state frame `day_in`, `day_out`). Without panels: what was bought.
+  - `/jaar` (`year_report_html()` in `month_report.c`): a year per month next to the year before, with own solar use. Twelve months from the same readings as `/maand`, so the months add up to the year.
+- Tests: `dim-bars-test` in the simulator, `make test-day-avg`, `test-day-balance`, `test-month-report` (`MONTH_HTML=<folder>` keeps the pages).
+- **Not in it**: export of a house whose panels the Toon does not measure.
+
 ### 187. App tiles and dim blocks, with Klok Studio as the first app
 - **Status**: step 1 (app tiles on the home screen) and the SDK with an example built on 2027-01-02, for 1.0.55; the rest planned. Measured with the example as a whole page, rain and smoke all the time: 21 % CPU on a Toon 2 (10 to 20 steps a second), 26 % on a Toon 1 (7 to 9), memory about the same as without. To do: a tile that calls itself without end is not caught by the guard (the crash handler has no stack of its own; `sigaltstack` is not in the ABI baseline); let Hein-Jan and the maker of the "house with weather" try it before the contract is fixed.
 - **What**: an app from the Marktplaats can bring its own tile and dim block. Klok Studio moves out of FreeToon and becomes the first one. Design of the tiles: `docs/TILE-PLUGIN-PLAN.md`.

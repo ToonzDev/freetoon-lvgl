@@ -105,6 +105,8 @@ typedef enum {
     DB_INTEG2,       /* Integratie blocks 2..4: as DB_INTEG, each with its own device (TILE_SLOT_DIM2..) */
     DB_INTEG3,
     DB_INTEG4,
+    DB_SDAY,         /* solar production, day total (BACKLOG #189) */
+    DB_WATER,        /* water, day total */
     DB_COUNT
 } dim_block_id_t;
 /* Integratie block k (0..3) as a block id, and the k of a block id (-1: not an Integratie block). */

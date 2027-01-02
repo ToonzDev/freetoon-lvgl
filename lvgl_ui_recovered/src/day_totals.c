@@ -27,7 +27,7 @@ static day_hold_t g_hold = { NAN, NAN };
 static double     g_adapter_sun = NAN; /* only the meter adapter's solar meter: its counter from the history */
 static double     g_hist_sun = -1;     /* made today according to the history, Wh; -1 = not known */
 static int        g_hist_day = -1;
-static float      g_m_sun = -1, g_m_house = -1;   /* the master's (client Toon) */
+static day_totals_t g_m = { -1, -1, -1, -1 };     /* the master's (client Toon) */
 static time_t     g_m_at;
 static int        g_m_batt;
 
@@ -194,10 +194,9 @@ int day_totals_start(void) {
 }
 
 /* ---- the answer ----------------------------------------------------------------- */
-void day_totals_master(double sun_kwh, double house_kwh, int battery) {
+void day_totals_master(const day_totals_t * t, int battery) {
     pthread_mutex_lock(&g_mu);
-    g_m_sun = sun_kwh >= 0 ? (float)sun_kwh : -1;
-    g_m_house = house_kwh >= 0 ? (float)house_kwh : -1;
+    g_m = *t;
     g_m_batt = battery;
     g_m_at = time(NULL);
     pthread_mutex_unlock(&g_mu);
@@ -212,16 +211,16 @@ int day_totals_battery(void) {
 }
 
 void day_totals_get(day_totals_t * out) {
-    out->sun_kwh = out->house_kwh = -1;
+    out->sun_kwh = out->house_kwh = out->in_kwh = out->out_kwh = -1;
     time_t now = time(NULL);
 #ifdef SIM
-    /* SIM_DAYTOT="<house>,<sun>" in kWh, -1 = not known */
+    /* SIM_DAYTOT="<house>,<sun>[,<bought>,<delivered>]" in kWh, -1 = not known */
     const char * sim = getenv("SIM_DAYTOT");
-    if (sim) { sscanf(sim, "%f,%f", &out->house_kwh, &out->sun_kwh); return; }
+    if (sim) { sscanf(sim, "%f,%f,%f,%f", &out->house_kwh, &out->sun_kwh, &out->in_kwh, &out->out_kwh); return; }
 #endif
     if (settings.client_mode) {
         pthread_mutex_lock(&g_mu);
-        if (g_m_at && now - g_m_at < 300) { out->sun_kwh = g_m_sun; out->house_kwh = g_m_house; }
+        if (g_m_at && now - g_m_at < 300) *out = g_m;
         pthread_mutex_unlock(&g_mu);
         return;
     }
@@ -230,13 +229,19 @@ void day_totals_get(day_totals_t * out) {
     const char * src;
     regs_now(&r, &src);
     pthread_mutex_lock(&g_mu);
-    double sun = NAN, house = NAN;
+    double sun = NAN, house = NAN, in = NAN, back = NAN;
     if (g_have && g_day == day) {
         if (!isnan(g_at0.sun)) sun = day_rise(r.sun, g_at0.sun);
-        if (!strcmp(src, g_src)) house = day_house_hold(&g_hold, &r, &g_at0);    /* another meter since 00:00: not known */
+        if (!strcmp(src, g_src)) {                          /* another meter since 00:00: not known */
+            house = day_house_hold(&g_hold, &r, &g_at0);
+            in = day_rise2(r.in_nt, r.in_lt, g_at0.in_nt, g_at0.in_lt);
+            back = day_rise2(r.out_nt, r.out_lt, g_at0.out_nt, g_at0.out_lt);
+        }
     }
     if (isnan(sun) && g_hist_day == day && g_hist_sun >= 0) sun = g_hist_sun;
     pthread_mutex_unlock(&g_mu);
     if (!isnan(sun)) out->sun_kwh = (float)(sun / 1000.0);
+    if (!isnan(in)) out->in_kwh = (float)(in / 1000.0);
+    if (!isnan(back)) out->out_kwh = (float)(back / 1000.0);
     if (!isnan(house) && !day_totals_battery()) out->house_kwh = (float)(house / 1000.0);
 }

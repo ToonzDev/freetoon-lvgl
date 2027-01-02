@@ -16,5 +16,8 @@
 /* The page for `query` ("m=2026-11"; NULL or anything else = the last whole month) as a malloc'd HTML text; NULL when
  * there is no memory. */
 char * month_report_html(const char * query);
+/* The web page /jaar (docs/BACKLOG.md 189): the same for a year ("j=2026"; anything else = the last whole year), per month
+ * and next to the year before. */
+char * year_report_html(const char * query);
 
 #endif

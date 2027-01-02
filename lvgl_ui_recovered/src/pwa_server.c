@@ -256,8 +256,8 @@ static int render_state_json(char * body, size_t sz) {
     {
         day_totals_t dt;
         day_totals_get(&dt);
-        if (p < end) p += snprintf(p, end-p, "\"day_solar\":%.3f,\"day_house\":%.3f,\"home_batt\":%d,",
-                                   (double)dt.sun_kwh, (double)dt.house_kwh, day_totals_battery());
+        if (p < end) p += snprintf(p, end-p, "\"day_solar\":%.3f,\"day_house\":%.3f,\"day_in\":%.3f,\"day_out\":%.3f,\"home_batt\":%d,",
+                                   (double)dt.sun_kwh, (double)dt.house_kwh, (double)dt.in_kwh, (double)dt.out_kwh, day_totals_battery());
     }
 
     /* ---- water from energy.h's one source (HomeWizard, the meter adapter,
@@ -4999,11 +4999,12 @@ static int handle_daytemp_get(int fd) {
     return rc;
 }
 
-/* GET /maand[?m=2026-11]: one month on one A4 (month_report.h). One at a time: it reads years of meter readings. */
-static int handle_month_get(int fd, const char * query) {
+/* GET /maand[?m=2026-11]: one month on one A4, and GET /jaar[?j=2026]: a year (month_report.h). One at a time: it reads
+ * years of meter readings. */
+static int handle_report_get(int fd, const char * query, char * (*html_of)(const char * query)) {
     static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
     pthread_mutex_lock(&mu);
-    char * html = month_report_html(query);
+    char * html = html_of(query);
     pthread_mutex_unlock(&mu);
     if (!html) return send_status(fd, 503, "Busy", "{\"err\":\"oom\"}");
     int rc = send_typed(fd, 200, "text/html; charset=utf-8", html);
@@ -5136,8 +5137,10 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/solar"))       return handle_solar_get(fd, req, NULL);
         if (!strncmp(path, "/solar/callback", 15)) return handle_solar_callback(fd, req);
         if (!strcmp(path, "/solar?linked")) return handle_solar_get(fd, req, "Toestemming ontvangen. De app koppelt nu; dit duurt hooguit een halve minuut.");
-        if (!strcmp(path, "/maand"))       return handle_month_get(fd, NULL);
-        if (!strncmp(path, "/maand?", 7))  return handle_month_get(fd, path + 7);
+        if (!strcmp(path, "/maand"))       return handle_report_get(fd, NULL, month_report_html);
+        if (!strncmp(path, "/maand?", 7))  return handle_report_get(fd, path + 7, month_report_html);
+        if (!strcmp(path, "/jaar"))        return handle_report_get(fd, NULL, year_report_html);
+        if (!strncmp(path, "/jaar?", 6))   return handle_report_get(fd, path + 6, year_report_html);
         if (!strcmp(path, "/schema"))      return handle_schema_get(fd, NULL, NULL);
         if (!strncmp(path, "/schema?", 8)) return handle_schema_get(fd, path + 8, NULL);
         if (!strcmp(path, "/solar?saved")) return handle_solar_get(fd, req, "Opgeslagen. De app leest de omvormer binnen enkele seconden opnieuw uit.");

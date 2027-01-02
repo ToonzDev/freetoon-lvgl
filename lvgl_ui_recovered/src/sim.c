@@ -996,6 +996,12 @@ static void mock_state(void) {
     /* SIM_WATER_ENECO="<L/h>,<litres today>[,<meter litres>]": Eneco's own
      * water reader, as happ_pwrusage's waterUsage dataset, through the real
      * BoxTalk dispatcher (boxtalk.c) */
+    /* SIM_DAYUSE="<electricity kWh>,<gas m3>": used today according to the meter adapter */
+    if (getenv("SIM_DAYUSE")) {
+        sscanf(getenv("SIM_DAYUSE"), "%f,%f", &meter_state.elec_today_kwh, &meter_state.gas_today_m3);
+        settings.energy_source = 0;
+        hw_state.connected_p1 = 0;
+    }
     if (getenv("SIM_WATER_ENECO")) {
         double lph = 0, day = 0, rd = -1;
         sscanf(getenv("SIM_WATER_ENECO"), "%lf,%lf,%lf", &lph, &day, &rd);
@@ -2579,6 +2585,90 @@ static int sim_daytot_test(const char * dir) {
 #undef T1T2
     printf("[day-totals] %d checks, %d failed\n", dtt_n, dtt_fail);
     return dtt_fail ? 1 : 0;
+}
+/* "dim-bars-test [dir]": the usage bars of the dim screen, lying and standing (#189): delivering back, the day totals of
+ * the panels and the water, and the line for a normal day. 0 = pass. */
+extern lv_obj_t * screen_dim_sim_bar(int i, int what);
+extern void screen_dim_sim_forget(void);
+static int dbt_n, dbt_fail;
+#define DBT(c, ...) do { dbt_n++; if (!(c)) { dbt_fail++; printf("[dim-bars] FAIL %s: ", vert ? "standing" : "lying"); printf(__VA_ARGS__); printf("\n"); } } while (0)
+/* where the line stands on the bar, in thousandths; -1 = not shown */
+static int dbt_mark(int i, int vert) {
+    lv_obj_t * m = screen_dim_sim_bar(i, vert ? 5 : 2);
+    if (lv_obj_has_flag(m, LV_OBJ_FLAG_HIDDEN)) return -1;
+    lv_area_t a, b, t;
+    lv_obj_get_coords(m, &a);
+    lv_obj_get_coords(screen_dim_sim_bar(i, vert ? 4 : 0), &b);
+    lv_obj_get_coords(screen_dim_sim_bar(i, vert ? 8 : 0), &t);
+    if (vert) return (b.y2 + 1 - (a.y1 + 2)) * 1000 / (b.y2 + 1 - t.y1);
+    return (a.x1 + 2 - b.x1) * 1000 / lv_area_get_width(&b);
+}
+static int dbt_near(int a, int b) { return a >= b - 12 && a <= b + 12; }
+static int dbt_says(int i, int vert, const char * val, const char * unit) {
+    char both[40];
+    const char * t = lv_label_get_text(screen_dim_sim_bar(i, vert ? 6 : 3)), * u = vert && screen_dim_sim_bar(i, 7) ? lv_label_get_text(screen_dim_sim_bar(i, 7)) : NULL;
+    snprintf(both, sizeof both, "%s %s", val, unit);
+    int ok = u ? !strcmp(t, val) && !strncmp(u, unit, strlen(unit)) : strstr(t, both) != NULL;
+    if (!ok) printf("[dim-bars]   \"%s\" \"%s\" is not %s %s\n", t, u ? u : "", val, unit);
+    return ok;
+}
+static uint32_t dbt_col(int i, int vert) { return lv_color_to32(lv_obj_get_style_bg_color(screen_dim_sim_bar(i, vert ? 4 : 1), 0)) & 0xffffff; }
+static int sim_dimbars_test(const char * dir) {
+    enum { PWR, GAS, SOL, EDAY, SDAY, WATER };
+    static const int BL[6] = { DB_ENERGY, DB_GAS, DB_SOLAR, DB_EDAY, DB_SDAY, DB_WATER };
+    setenv("SIM_DAYTOT", "8.4,5.1,4.4,1.1", 1);
+    settings.show_dim_bars = 1;
+    settings.dim_gas_max_m3 = 5; settings.dim_elec_max_kwh = 15;
+    settings.energy_source = 0;
+    hw_state.connected_p1 = 0;
+    meter_state.connected = 1;
+    settings.water_src = 1; settings.enable_p1_water = 1; hw_state.connected_water = 1; hw_state.water_total_m3 = 100;
+    (void)energy_water_today_m3();                          /* the counter at 00:00 */
+    for (int vert = 0; vert < 2; vert++) {
+        settings.dim_bars_vertical = vert;
+        for (int i = 0; i < DB_COUNT; i++) g_dim_blocks[i].visible = 0;
+        for (int i = 0; i < 6; i++) g_dim_blocks[BL[i]] = vert ? (dim_block_t){ i * 2, 2, i == 5 ? 2 : 1, 4, 1 } : (dim_block_t){ (i % 3) * 4, 3 + i / 3 * 2, 3, 1, 1 };
+        setenv("SIM_DAYAVG", "9,7.5,3.1,0.24", 1);
+        meter_state.power_w = -1850; meter_state.elec_today_kwh = 4.5f; meter_state.gas_today_m3 = 3.0f;
+        screen_dim_sim_forget();
+        lv_scr_load(screen_dim_create()); pump(70);
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/dimbars_%d.ppm", dir, vert); dump_ppm(p); }
+        DBT(dbt_says(PWR, vert, "-1.85", "kW"), "delivering back 1850 W");
+        DBT(dbt_col(PWR, vert) == (lv_color_to32(lv_color_hex(0x3ccf7a)) & 0xffffff), "delivering back: green, not %06x", (unsigned)dbt_col(PWR, vert));
+        if (!vert) DBT(lv_obj_get_width(screen_dim_sim_bar(PWR, 1)) > 20, "delivering back: a bar");
+        DBT(dbt_says(EDAY, vert, "4.50", "kWh") && dbt_says(GAS, vert, "3.00", "m\u00b3") && dbt_says(SDAY, vert, "5.10", "kWh"), "the day totals");
+        DBT(dbt_mark(PWR, vert) < 0 && dbt_mark(SOL, vert) < 0, "no line on the power of now");
+        DBT(dbt_near(dbt_mark(EDAY, vert), 600), "normal 9 of 15 kWh: %d", dbt_mark(EDAY, vert));
+        DBT(dbt_near(dbt_mark(GAS, vert), 800), "normal 7.5 m3, more than the bar of 5: the bar is longer: %d", dbt_mark(GAS, vert));
+        if (!vert) DBT(dbt_near(lv_obj_get_width(screen_dim_sim_bar(GAS, 1)) * 1000 / lv_obj_get_width(screen_dim_sim_bar(GAS, 0)), 320), "3 m3 on that bar");
+        DBT(dbt_near(dbt_mark(SDAY, vert), 500) && dbt_near(dbt_mark(WATER, vert), 500), "panels and water: normal is halfway: %d %d", dbt_mark(SDAY, vert), dbt_mark(WATER, vert));
+        int l = (int)(energy_water_today_m3() * 1000 + 0.5f); char lt[16]; snprintf(lt, sizeof lt, "%d", l);
+        DBT(l >= 0 && dbt_says(WATER, vert, lt, "L"), "water of today");
+        for (int i = 0; i < 6; i++) {                       /* nothing sticks out of its block */
+            lv_area_t m, p;
+            lv_obj_t * o = screen_dim_sim_bar(i, vert ? 5 : 2);
+            lv_obj_get_coords(o, &m); lv_obj_get_coords(lv_obj_get_parent(o), &p);
+            DBT(lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) || (m.x1 >= p.x1 && m.x2 <= p.x2 && m.y1 >= p.y1 && m.y2 <= p.y2), "bar %d: the line is inside the block", i);
+        }
+        meter_state.power_w = -30; pump(70);
+        DBT(dbt_says(PWR, vert, "-30", "W"), "delivering back 30 W");
+        meter_state.power_w = 850; pump(70);
+        DBT(dbt_says(PWR, vert, "850", "W") && dbt_col(PWR, vert) == (lv_color_to32(lv_color_hex(vert ? 0x689F38 : 0xffffff)) & 0xffffff), "using 850 W: as before");
+        setenv("SIM_DAYAVG", "-1,-1,-1,-1", 1); setenv("SIM_DAYTOT", "-1,-1", 1); pump(70);
+        DBT(dbt_mark(EDAY, vert) < 0 && dbt_mark(GAS, vert) < 0 && dbt_mark(SDAY, vert) < 0 && dbt_mark(WATER, vert) < 0, "a normal day is not known: no lines");
+        DBT(dbt_says(SDAY, vert, "--", "kWh"), "the panels are not known");
+        setenv("SIM_DAYAVG", "9,7.5,3.1,0.24", 1); pump(70);
+        DBT(dbt_mark(SDAY, vert) < 0 && dbt_mark(EDAY, vert) > 0, "no value: no line either");
+        setenv("SIM_DAYTOT", "8.4,5.1,4.4,1.1", 1);
+        settings.show_dim_bars = 0; pump(70);
+        for (int i = 0; i < 6; i++) for (int k = 0; k < 9; k++) {
+            lv_obj_t * o = screen_dim_sim_bar(i, k);
+            if (k != 1 && o) DBT(lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN), "bars off: %d %d is hidden", i, k);
+        }
+        settings.show_dim_bars = 1;
+    }
+    printf("[dim-bars] %d checks, %d failed\n", dbt_n, dbt_fail);
+    return dbt_fail ? 1 : 0;
 }
 /* Two fake Homey devices for the Integratie tiles' colour by state (SIM_EXT_COLOR, ext-color-test):
  * "gd" Garagedeur, a contact sensor (open = 1), and "lamp" Lamp keuken (on). Homey is not polled. */
@@ -11729,6 +11819,7 @@ int main(int argc, char ** argv) {
      * their place number), says so when the tile is full or not there; the separate Hue tile's room is chosen in
      * the layout editor (Inhoud), which a long press on that tile opens. `toonui-sim hue-tile-test [dir]`: 0 = pass. */
     if (!strcmp(mode, "stats-sun-test")) return sim_stats_sun_test(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "dim-bars-test")) return sim_dimbars_test(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "day-totals-test")) return sim_daytot_test(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "hue-tile-test")) {
         const char * dir = (argc > 2) ? argv[2] : NULL;

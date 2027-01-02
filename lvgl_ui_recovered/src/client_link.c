@@ -373,10 +373,12 @@ void client_link_apply_state(const char * j) {
         if (jnum(j, "day_kwh", &d) && d >= 0) dk = d;
         if (jnum(j, "day_gas", &d) && d >= 0) dg = d;
         energy_master_today(dk, dg);
-        double ds = -1, dh = -1;                /* made by the panels / used by the house (1.0.50 and later) */
-        if (jnum(j, "day_solar", &d)) ds = d;
-        if (jnum(j, "day_house", &d)) dh = d;
-        day_totals_master(ds, dh, jnum(j, "home_batt", &d) && d > 0);
+        day_totals_t t = { -1, -1, -1, -1 };    /* made by the panels / used by the house (1.0.50 and later) */
+        if (jnum(j, "day_solar", &d) && d >= 0) t.sun_kwh = (float)d;
+        if (jnum(j, "day_house", &d) && d >= 0) t.house_kwh = (float)d;
+        if (jnum(j, "day_in", &d) && d >= 0)    t.in_kwh = (float)d;      /* bought / delivered (1.0.55 and later) */
+        if (jnum(j, "day_out", &d) && d >= 0)   t.out_kwh = (float)d;
+        day_totals_master(&t, jnum(j, "home_batt", &d) && d > 0);
     }
 
     /* ---- the master's water (pwa_server.c: energy.h's one source there;

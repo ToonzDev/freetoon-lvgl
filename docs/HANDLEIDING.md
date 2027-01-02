@@ -95,7 +95,7 @@ De tegels **Energie** en **Water** tonen onderaan een klein staafdiagram van van
 
 **Wat het huis vandaag verbruikte, en de zon.** Met zonnepanelen is het getal op de Energie-tegel wat er van of naar het net gaat, niet wat je huis gebruikt. Zet **Instellingen → Scherm → Verbruik → Totaal vandaag: huis en zon** aan voor een extra regel, bijvoorbeeld "Vandaag: huis 8,4 kWh, zon 5,1 kWh" (op een smalle tegel korter). *Huis* is alles wat je huis sinds middernacht verbruikte: de stroom van het net plus de opwek, min wat je teruglevert. Een laadpaal telt daarin mee.
 - De regel staat er alleen als hij past. Zie je hem niet, maak de tegel dan een rij hoger. Op een lage tegel verdwijnen de staafjes om er plaats voor te maken.
-- Dezelfde totalen staan op het grote scherm van **Energiestroom** (tik op die tegel), ook als deze schakelaar uit staat.
+- Dezelfde totalen staan op het grote scherm van **Energiestroom** (tik op die tegel), ook als deze schakelaar uit staat. Bij **Net** zie je daar ook wat je vandaag van het net kreeg en, met zonnepanelen, wat je teruggaf (**Terug**).
 - Het totaal van het huis kan de eerste dag ontbreken: de Toon bewaart de meterstanden van middernacht en heeft die pas na de eerste nacht. Dat geldt ook als de Toon rond middernacht uit stond. Zolang staat er alleen "Zon vandaag".
 - Heb je bij Energiestroom een thuisbatterij gekozen, dan is er geen totaal van het huis: wat de batterij in ging zou dan als verbruik meetellen.
 
@@ -230,7 +230,7 @@ Met **Instellingen → Weergave → Tegelindeling → Dimscherm** (onderaan) ste
 - Thermostaat, Thermostaat (rond), Ketel
 - Weer nu, Weer strip, Neerslag, Radar
 - Afval, Familie, Ventilatie, Agenda
-- Stroom, Gas, Stroom dag, Zon
+- Stroom, Gas, Stroom dag, Zon, Zon vandaag, Water vandaag
 - Binnenklimaat, en tot vier keer Integratie (een app of apparaat naar keuze)
 
 ![Dim indeling](handleiding/14-dim-indeling.png)
@@ -288,6 +288,9 @@ Het venster heeft vijf tabbladen.
 
 **Verbruik**
 - **Verbruiksbalken op dimscherm:** drie balken voor stroom nu, gas en stroom vandaag. Met **Balken verticaal** staan ze rechtop, zoals bij de originele Toon.
+  - **Lever je terug**, dan is stroom nu groen en staat er een min voor.
+  - **Zon vandaag** en **Water vandaag** voeg je toe met **+ Tegel** in de indeling van het dimscherm.
+  - **Het streepje** op de balken van vandaag is een normale dag: het gemiddelde van de laatste twee weken. Het komt er na drie dagen met meterstanden. Bij zon en water staat het altijd in het midden van de balk. Is een normale dag meer dan de volle balk die je bij Schalen koos, dan past er meer op de balk.
 - **Uurbalken in de Energie-tegel**, **Totaal vandaag: huis en zon** en **Aan/uit-sprongen in het verbruik** horen bij de Energie-tegel op het [hoofdscherm](#2-het-hoofdscherm). Met de sprongen laat de tegel even zien hoeveel het verbruik verandert als er iets aan of uit gaat, bijvoorbeeld "~120 W AAN".
 
 ![Scherm, tabblad Verbruik](handleiding/30-inst-scherm-verbruik.png)
@@ -777,7 +780,7 @@ Een lange link plak je makkelijker op je telefoon of pc: scan de QR-code, of ope
 
 Open `http://<ip-van-de-toon>:10081/` op je telefoon, tablet of pc. Je ziet een webpagina met de tegels van je hoofdscherm, in dezelfde indeling als op de Toon. Alles loopt live mee.
 - **Bedienen:** de temperatuur, het programma, de ventilatie en het gordijn. De andere tegels, zoals energie, water, lampen en het weer, laten de stand zien.
-- **Het tandwiel** opent het **Maandoverzicht** en de pagina's met instellingen die in een browser makkelijker gaan dan op de Toon, zoals lange links en sleutels: Agenda, Afval, Schakelschema, Zonnepanelen, Homey, Home Assistant, PostNL & DHL, Telegram en Clientmodus. Ook de logbestanden vind je hier. De belangrijkste pagina's staan hieronder uitgelegd.
+- **Het tandwiel** opent het **Maandoverzicht**, het **Jaaroverzicht** en de pagina's met instellingen die in een browser makkelijker gaan dan op de Toon, zoals lange links en sleutels: Agenda, Afval, Schakelschema, Zonnepanelen, Homey, Home Assistant, PostNL & DHL, Telegram en Clientmodus. Ook de logbestanden vind je hier. De belangrijkste pagina's staan hieronder uitgelegd.
 - **De andere instellingen** staan alleen op de Toon zelf. Wil je het hele scherm van de Toon op je pc zien en bedienen, gebruik dan [VNC](#vnc).
 
 Op een telefoon kun je de pagina **aan je beginscherm toevoegen**.
@@ -868,6 +871,15 @@ Eén maand op één A4: wat je huis gebruikte, wat het kostte en wat er opviel. 
 - **Afdrukken:** de knop rechtsboven. Kies als printer *Opslaan als PDF* om het te bewaren.
 
 Een maand loopt hier net als bij Statistieken van 1 uur in de nacht tot 1 uur in de nacht (in de zomer 2 uur).
+
+#### `/jaar`: jaaroverzicht
+
+Hetzelfde voor een heel jaar, naast het jaar ervoor. Je opent het met het tandwiel op de webpagina → **Jaaroverzicht**, met de knop **Jaar** boven het maandoverzicht, of via `http://<toon>:10081/jaar`.
+- **Welk jaar:** het laatste hele jaar. Met de knoppen bovenaan ga je naar een ander jaar. Het lopende jaar telt tot en met gisteren, naast dezelfde dagen van het jaar ervoor.
+- **Per maand:** staafjes voor gas, stroom en zonnestroom, en een tabel met alle maanden. Tik op een maand voor het maandoverzicht.
+- **Zonnestroom zelf gebruikt:** per maand en over het hele jaar. Zijn je panelen of je meter er pas sinds de zomer, dan telt alleen die tijd mee; er staat dan een * bij.
+- **Dynamisch contract:** de eerste keer haalt de Toon twee jaar aan prijzen op. Dat kan een paar minuten duren; de pagina ververst vanzelf.
+- **Afdrukken:** op één of twee A4'tjes.
 
 #### `/schema`: schakelschema
 

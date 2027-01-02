@@ -575,6 +575,8 @@ static const dim_block_t DIM_DEFAULTS[DB_COUNT] = {
     [DB_INTEG2]   = { 0, 4, 3, 2, 0 },   /* Integratie 2..4 (default hidden) */
     [DB_INTEG3]   = { 0, 4, 3, 2, 0 },
     [DB_INTEG4]   = { 0, 4, 3, 2, 0 },
+    [DB_SDAY]     = { 9, 5, 3, 1, 0 },   /* solar day total (default hidden) */
+    [DB_WATER]    = { 0, 5, 3, 1, 0 },   /* water day total (default hidden) */
 };
 
 void dim_layout_reset_default(void) {
@@ -656,6 +658,8 @@ const char * dim_block_name(int id) {
         case DB_INTEG4:   return tr("Integratie 4", "Integration 4");
         case DB_DIAL:     return tr("Thermostaat (rond)", "Thermostat (round)");
         case DB_RADAR:    return "Radar";
+        case DB_SDAY:     return tr("Zon vandaag", "Solar today");
+        case DB_WATER:    return tr("Water vandaag", "Water today");
     }
     return "?";
 }

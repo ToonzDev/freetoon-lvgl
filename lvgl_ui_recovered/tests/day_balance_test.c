@@ -131,6 +131,7 @@ static void days(void) {
     g_now = at(21, 14, 0); w_in_nt += 700; w_sun += 6200; w_out_nt += 3100; day_tick();
     CK(NEAR(got().house_kwh, 1.8 + 0.7 + 6.2 - 3.1) && NEAR(got().sun_kwh, 6.2), "14:00: house %.3f sun %.3f",
        (double)got().house_kwh, (double)got().sun_kwh);
+    CK(NEAR(got().in_kwh, 2.5) && NEAR(got().out_kwh, 3.1), "bought %.3f delivered %.3f", (double)got().in_kwh, (double)got().out_kwh);
     /* a restart keeps the day, without the history */
     restart(); h_nt = h_lt = h_sun = NAN; c = h_calls;
     CK(got().house_kwh < 0, "right after a restart: not known yet");
@@ -141,11 +142,12 @@ static void days(void) {
     w_meter = 0;
     CK(got().house_kwh < 0 && NEAR(got().sun_kwh, 6.2), "the P1 is away: only the panels");
     w_meter = 1; w_src = "happ_pwrusage dataset";
-    CK(got().house_kwh < 0, "another meter than at 00:00: not known");
+    CK(got().house_kwh < 0 && got().in_kwh < 0 && got().out_kwh < 0, "another meter than at 00:00: not known");
     w_src = "HomeWizard P1";
     CK(NEAR(got().house_kwh, 5.6), "the P1 is back");
     w_battery = 1;
     CK(got().house_kwh < 0 && NEAR(got().sun_kwh, 6.2), "a home battery: only the panels");
+    CK(NEAR(got().in_kwh, 2.5) && NEAR(got().out_kwh, 3.1), "a home battery: the grid is known");
     w_battery = 0;
     /* a restart on the next day: yesterday's file is not used */
     g_now = at(22, 9, 0); restart(); day_tick();
@@ -181,12 +183,12 @@ static void other(void) {
     /* a client */
     settings.client_mode = 1;
     CK(got().house_kwh < 0, "a client before its master's first frame");
-    day_totals_master(5.1, 8.4, 0);
+    day_totals_master(&(day_totals_t){ 5.1f, 8.4f, 4.4f, 1.1f }, 0);
     CK(NEAR(got().sun_kwh, 5.1) && NEAR(got().house_kwh, 8.4), "a client shows its master's totals");
     g_now += 301;
     CK(got().house_kwh < 0, "the master is silent for 5 minutes: nothing");
     CK(!day_totals_battery(), "the master has no battery");
-    day_totals_master(-1, -1, 1);
+    day_totals_master(&(day_totals_t){ -1, -1, -1, -1 }, 1);
     CK(day_totals_battery(), "the master has a home battery: the client knows");
     CK(got().sun_kwh < 0 && got().house_kwh < 0, "a master without panels");
     settings.client_mode = 0;

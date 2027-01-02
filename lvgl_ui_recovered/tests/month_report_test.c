@@ -29,8 +29,9 @@ static double gas_of(int day) {                                                 
     double per = day < dd_day(2026, 7, 1) ? 42 : 33;                                    /* insulated in the summer of 2026 */
     return 500 + wave(day + 3, 200) + (t < 180 ? (180 - t) * per : 0);
 }
+static int H_sun_first;                                                                 /* the panels came this day */
 static double sun_of(int day) {                                                         /* Wh */
-    if (!H_sun) return 0;
+    if (!H_sun || day < H_sun_first) return 0;
     double y = cos((day - dd_day(2026, 12, 21)) / 365.25 * 2 * 3.14159265);
     return (9000 - 8000 * y) * (0.3 + wave(day, 70) / 100.0);
 }
@@ -92,14 +93,14 @@ void daytemp_get(daytemp_t * o, short * buf) {
 }
 
 /* ---- the prices: D0 + the day of the month / 1000; P_* say how they come in ---- */
-static int P_dyn_e, P_dyn_g, P_after, P_never, P_rough, P_asked;                         /* P_after: ms until they are there */
+static int P_dyn_e, P_dyn_g, P_after, P_never, P_rough, P_asked, P_span = 31;                         /* P_after: ms until they are there */
 int ep_dynamic(int com) { return com == EP_GAS ? P_dyn_g : P_dyn_e; }
 int ep_dynamic_any(void) { return P_dyn_e || P_dyn_g; }
 double ep_allin(int com, double m) { return com == EP_GAS ? m + 0.5 : m + 0.1; }
 int ep_busy(void) { return !P_never && !P_rough && g_slept < P_after; }
 void ep_request_days(int kind, const char * l1, const char * l2, long d0, long d1) {
     CHECK(kind == EP_K_GAS ? !strcmp(l1, "gas_quantity") && !l2 : kind == EP_K_ELEC && !strcmp(l1, "elec_quantity_nt") && !strcmp(l2, "elec_quantity_lt"), "request %d", kind);
-    CHECK(d1 >= d0 && d1 - d0 < 31 && d1 < g_now / DAY, "request %ld..%ld", d0, d1);
+    CHECK(d1 >= d0 && d1 - d0 < P_span && d1 < g_now / DAY, "request %ld..%ld", d0, d1);
     P_asked++;
 }
 static double market(int kind, long day) { int y, m, d; dd_date((int)day, &y, &m, &d); return (kind == EP_K_GAS ? 0.6 : 0.1) + d / 1000.0; }
@@ -132,9 +133,10 @@ static void house(void) {
     g_now = dd_day(2026, 12, 30) * DAY + 10 * 3600;
     g_slept = n_reads = 0;
 }
+static char * (*g_page)(const char *) = month_report_html;
 static char * get(const char * q, const char * file) {
     g_slept = 0;
-    char * h = month_report_html(q);
+    char * h = g_page(q);
     CHECK(h != NULL, "no page for %s", q ? q : "-");
     if (!h) return strdup("");
     CHECK(strstr(h, "</html>") && !strstr(h, "nan") && !strstr(h, "inf") && !strstr(h, "(null)"), "%s: a broken page", file);
@@ -160,6 +162,171 @@ static void has_eur(const char * h, const char * name, double v) {
     char t[160];
     snprintf(t, sizeof t, "<td>%s</td><td>&euro;&nbsp;%s</td>", name, num(v, 0).s);
     HAS(h, t);
+}
+
+/* ---- the year: /jaar ---- */
+static double year_of(double (*f)(int), int y, int days) { return sum_of(f, y, 1, days); }
+static void years(void) {
+    char * h, t[300];
+    g_page = year_report_html;
+    P_span = 367;
+
+    /* 2 January: last year, gas and electricity */
+    house();
+    g_now = dd_day(2027, 1, 2) * DAY + 14 * 3600;
+    h = get(NULL, "jaar");
+    HAS(h, "<h1>Jaaroverzicht 2026</h1>");
+    HAS(h, "<th>2026</th><th>2025</th>");
+    double g = year_of(gas_of, 2026, 365), g0 = year_of(gas_of, 2025, 365), e = year_of(in_of, 2026, 365);
+    has_row(h, "Gas", g, 0, "m&sup3;");
+    has_row(h, "Stroom", e, 0, "kWh");
+    has_eur(h, "Kosten samen", g * 1.35f + e * 0.30f);
+    snprintf(t, sizeof t, "<td>%s&nbsp;m&sup3;</td><td class=\"p\">&minus;%d%%</td></tr>", num(g0, 0).s, -pct_of(g, g0));
+    HAS(h, t);
+    HAS(h, "href=\"/jaar?j=2025\"");
+    HAS(h, "class=\"btn\" href=\"/jaar?j=2027\"");
+    HAS(h, "minder gas</b>.");
+    HAS(h, "Gas per graaddag");
+    HAS(h, "<b>122 W</b> in de nacht in december, een jaar eerder 122 W");
+    HAS(h, "<th>1 januari 2026</th><th>1 januari 2027</th>");
+    double r0 = meter("gas_quantity", dd_day(2026, 1, 1)) / 1000, r1 = meter("gas_quantity", dd_day(2027, 1, 1)) / 1000;
+    snprintf(t, sizeof t, "<td>Gas</td><td>%s</td><td>%s&nbsp;m&sup3;</td><td>%s&nbsp;m&sup3;</td>", num(r0, 1).s, num(r1, 1).s, num(r1 - r0, 1).s);
+    HAS(h, t);
+    /* every month, and the months together are the year */
+    double all = 0;
+    for (int k = 1; k <= 12; k++) {
+        double v = sum_of(gas_of, 2026, k, dd_day(k == 12 ? 2027 : 2026, k == 12 ? 1 : k + 1, 1) - dd_day(2026, k, 1));
+        all += v;
+        snprintf(t, sizeof t, "<a href=\"/maand?m=2026-%02d\">%s</a></td><td>%s&nbsp;m&sup3;</td>", k, month_name(k), num(v, 0).s);
+        HAS(h, t);
+        snprintf(t, sizeof t, "<title>%s: 2026 %s m&sup3;</title>", month_name(k), num(v, 0).s);
+        HAS(h, t);
+    }
+    HAS(h, ">mrt</text>");
+    CHECK(fabs(all - g) < 0.01, "months %f, year %f", all, g);
+    HASNT(h, "zonnestroom"); HASNT(h, "Zonne"); HASNT(h, "Water"); HASNT(h, "http-equiv"); HASNT(h, "&nbsp;*");
+    free(h);
+
+    /* everything */
+    house();
+    g_now = dd_day(2027, 1, 2) * DAY + 14 * 3600;
+    H_sun = H_water = 1;
+    settings.water_offset_m3 = 500;
+    h = get("j=2026", "jaar_alles");
+    double in = year_of(in_of, 2026, 365), sun = year_of(sun_of, 2026, 365), back = year_of(out_of, 2026, 365);
+    has_row(h, "Stroom van het net", in, 0, "kWh");
+    has_row(h, "Zonnepanelen", sun, 0, "kWh");
+    has_row(h, "Teruggeleverd", back, 0, "kWh");
+    has_row(h, "In huis gebruikt", in + sun - back, 0, "kWh");
+    has_row(h, "Zonnestroom zelf gebruikt", sun - back, 0, "kWh");
+    has_row(h, "Water", year_of(water_of, 2026, 365), 1, "m&sup3;");
+    snprintf(t, sizeof t, "Van je zonnestroom gebruikte je <b>%d%% zelf</b> (vorig jaar 30%%). Dat was %d%% van alle stroom in huis.</p>", pct_part(sun - back, sun), pct_part(sun - back, in + sun - back));
+    HAS(h, t);
+    snprintf(t, sizeof t, "<td>Water</td><td>%s</td><td>%s&nbsp;m&sup3;</td>", num(meter("water_quantity", dd_day(2026, 1, 1)) / 1000 + 500, 1).s, num(meter("water_quantity", dd_day(2027, 1, 1)) / 1000 + 500, 1).s);
+    HAS(h, t);
+    HAS(h, "<th>Gas</th><th>Van het net</th><th>Zon</th><th>Zelf gebruikt</th><th>Terug</th><th>Water</th><th>Kosten</th>");
+    double mo = sum_of(sun_of, 2026, 6, 30) - sum_of(out_of, 2026, 6, 30);
+    snprintf(t, sizeof t, "<title>juni: zelf gebruikt %s kWh</title>", num(mo, 0).s);
+    HAS(h, t);
+    HASNT(h, "&nbsp;*");
+    free(h);
+
+    /* panels and meter since August: the months that are known, with a * */
+    H_first = dd_day(2026, 8, 1);
+    h = get("j=2026", "jaar_eerste");
+    double s5 = 0, b5 = 0;
+    for (int d = dd_day(2026, 8, 1); d < dd_day(2027, 1, 1); d++) { s5 += sun_of(d) / 1000; b5 += out_of(d) / 1000; }
+    snprintf(t, sizeof t, "<td>Zonnestroom zelf gebruikt</td><td>%s&nbsp;kWh&nbsp;*</td>", num(s5 - b5, 0).s);
+    HAS(h, t);
+    HAS(h, "* Niet van alle dagen");
+    snprintf(t, sizeof t, "gebruikte je <b>%d%% zelf</b>.", pct_part(s5 - b5, s5));
+    HAS(h, t);
+    free(h);
+
+    /* the panels came in May, the meter was there: the part used at home is of the months with panels only */
+    house();
+    g_now = dd_day(2027, 1, 2) * DAY + 14 * 3600;
+    H_sun = 1;
+    H_sun_first = dd_day(2026, 5, 1);
+    h = get("j=2026", "jaar_panelen_in_mei");
+    s5 = b5 = 0;
+    for (int d = H_sun_first; d < dd_day(2027, 1, 1); d++) { s5 += sun_of(d) / 1000; b5 += out_of(d) / 1000; }
+    snprintf(t, sizeof t, "gebruikte je <b>%d%% zelf</b>.", pct_part(s5 - b5, s5));
+    HAS(h, t);
+    free(h);
+    H_sun_first = 0;
+
+    /* the running year: up to yesterday, next to the same days */
+    house();
+    h = get("j=2026", "jaar_lopend");                       /* 30 December */
+    HAS(h, "Tot en met 29 december, naast dezelfde dagen van 2025.");
+    has_row(h, "Gas", year_of(gas_of, 2026, 363), 0, "m&sup3;");
+    snprintf(t, sizeof t, "<td>%s&nbsp;m&sup3;</td><td class=\"p\">", num(year_of(gas_of, 2025, 363), 0).s);
+    HAS(h, t);
+    HAS(h, "class=\"btn off\" href=\"/jaar?j=2027\"");
+    HAS(h, "in de nacht in november");
+    free(h);
+    g_now = dd_day(2026, 3, 12) * DAY + 3600;
+    h = get("j=2026", "jaar_maart");
+    HAS(h, "Tot en met 11 maart, naast dezelfde dagen van 2025.");
+    has_row(h, "Gas", year_of(gas_of, 2026, 70), 0, "m&sup3;");
+    HASNT(h, ">april</a>");
+    free(h);
+    g_now = dd_day(2027, 1, 1) * DAY + 3600;
+    h = get("j=2027", NULL);
+    HAS(h, "jaar is net begonnen");
+    free(h);
+    /* a leap year next to a normal one */
+    g_now = dd_day(2025, 1, 5) * DAY;
+    H_first = dd_day(2023, 1, 1);
+    h = get(NULL, "jaar_2024");
+    has_row(h, "Gas", year_of(gas_of, 2024, 366), 0, "m&sup3;");
+    free(h);
+
+    /* a dynamic contract: each day at its own price */
+    house();
+    g_now = dd_day(2027, 1, 2) * DAY + 14 * 3600;
+    P_dyn_e = P_dyn_g = 1;
+    P_after = 1200;
+    double ce = 0;
+    for (int d = dd_day(2026, 1, 1); d < dd_day(2027, 1, 1); d++) ce += in_of(d) / 1000 * (market(EP_K_ELEC, d) + 0.1);
+    h = get(NULL, "jaar_dynamisch");
+    CHECK(P_asked == 4, "asked %d", P_asked);
+    has_eur(h, "Kosten stroom", ce);
+    HAS(h, "per kWh, in 2025 &euro;&nbsp;");
+    free(h);
+    P_after = 60000;
+    h = get("j=2026", NULL);
+    HAS(h, "content=\"6;url=/jaar?j=2026&amp;w=1\"");
+    HASNT(h, "Kosten stroom");
+    free(h);
+    h = get("j=2026&w=40", NULL);
+    HASNT(h, "http-equiv");
+    free(h);
+
+    /* nothing there, not reachable, a query that means nothing, English */
+    house();
+    g_now = dd_day(2027, 1, 2) * DAY + 14 * 3600;
+    h = get("j=2020", NULL);
+    HAS(h, "geen meterstanden");
+    free(h);
+    H_fail = 1;
+    n_reads = 0;
+    h = get(NULL, NULL);
+    HAS(h, "nu niet te lezen");
+    CHECK(n_reads == 1, "%d reads", n_reads);
+    free(h);
+    H_fail = 0;
+    static const char * const bad[] = { "", "j=", "j=2028", "j=-3", "j=<script>", "w=-4", "m=2026-03" };
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) { h = get(bad[i], NULL); HAS(h, "Jaaroverzicht 2026"); HASNT(h, "<script"); free(h); }
+    H_no_temp = H_no_gas = H_sun = 1;
+    settings.language = LANG_EN;
+    h = get(NULL, "jaar_english");
+    HAS(h, "<h1>Yearly report 2026</h1>");
+    HASNT(h, "Stroom"); HASNT(h, "gemiddeld"); HASNT(h, "maand "); HASNT(h, "<td>Gas</td>");
+    free(h);
+    g_page = month_report_html;
+    P_span = 31;
 }
 
 int main(void) {
@@ -470,6 +637,7 @@ int main(void) {
     HAS(h, "Solar power used yourself");
     free(h);
 
+    years();
     printf("month_report: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
