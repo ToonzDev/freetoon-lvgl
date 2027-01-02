@@ -54,6 +54,8 @@ static lv_obj_t * reset_modal = NULL;      /* "Standaard indeling?" */
 static lv_obj_t * rects[DB_COUNT];
 static dim_block_t edit_dim[DB_COUNT];
 static int sel = -1;
+static dim_block_t hole;                   /* the place of the block that was hidden last; visible = 0: none */
+static int hole_of;                        /* which block that was */
 static int have_copy;                      /* edit_dim is a working copy that outlives the page: it stays while the home editor is open */
 static void show_impl(int keep);           /* fwd */
 static lv_obj_t * save_btn, * del_btn;     /* header: Opslaan, trash can */
@@ -76,9 +78,13 @@ static void open_add_modal(lv_event_t * e);
 static void ctl_clear(void);
 static void panel_update(void);
 
+/* The blocks with a bar: lying or standing (dim_bars_vertical). */
+static int is_bar(int idx) {
+    return idx == DB_ENERGY || idx == DB_GAS || idx == DB_SOLAR || idx == DB_EDAY || idx == DB_SDAY || idx == DB_WATER;
+}
 /* Smallest size of a block. */
 static void block_min(int idx, int * mw, int * mh) {
-    int energy = (idx == DB_ENERGY || idx == DB_GAS || idx == DB_SOLAR || idx == DB_EDAY || idx == DB_SDAY || idx == DB_WATER);
+    int energy = is_bar(idx);
     *mh = (idx == DB_DATE || energy) ? 1 : DIM_MIN_H;
     *mw = (energy && settings.dim_bars_vertical) ? 1 : DIM_MIN_W;
 }
@@ -345,6 +351,7 @@ static void on_hide_sel(lv_event_t * e) {
     (void)e;
     if (sel < 0 || sel >= DB_COUNT || !edit_dim[sel].visible) return;
     int i = sel;
+    hole = edit_dim[i]; hole_of = i;             /* "+ Tegel" looks here first */
     edit_dim[i].visible = 0;
     if (rects[i]) { lv_obj_del(rects[i]); rects[i] = NULL; }
     sel = -1;
@@ -414,25 +421,33 @@ static void on_chooser_close(lv_event_t * e) {
     close_chooser();
 }
 
-static void restore_block(int idx, int w, int h, int min_w, int min_h) {
+/* Where block idx can go: w x h or the largest smaller size that fits, not under min_w x min_h; first where the block was that
+ * was hidden last. The same block, or a bar for a bar, gets exactly that place. 0: no room. */
+static int find_room(int idx, int w, int h, int min_w, int min_h, dim_block_t * o) {
     if (w < min_w) w = min_w;
     if (h < min_h) h = min_h;
-
-    int c, r;
-    if (!find_free_cell(idx, w, h, &c, &r)) {
-        w = min_w;
-        h = min_h;
-        if (!find_free_cell(idx, w, h, &c, &r)) {
-            c = 0; r = 0;
+    if (hole.visible && (hole_of == idx || (is_bar(hole_of) && is_bar(idx))) && hole.w >= min_w && hole.h >= min_h &&
+        !would_overlap(idx, hole.col, hole.row, hole.w, hole.h)) { *o = hole; return 1; }
+    o->visible = 1;
+    for (int size = w * h; size >= min_w * min_h; size--)
+        for (int hh = h; hh >= min_h; hh--) {
+            int ww = size / hh;
+            if (size % hh || ww < min_w || ww > w) continue;
+            o->w = ww; o->h = hh;
+            if (hole.visible && ww <= hole.w && hh <= hole.h && !would_overlap(idx, hole.col, hole.row, ww, hh)) {
+                o->col = hole.col; o->row = hole.row;
+                return 1;
+            }
+            if (find_free_cell(idx, ww, hh, &o->col, &o->row)) return 1;
         }
-    }
-
-    edit_dim[idx].col = c;
-    edit_dim[idx].row = r;
-    edit_dim[idx].w = w;
-    edit_dim[idx].h = h;
-    edit_dim[idx].visible = 1;
-
+    return 0;
+}
+static void no_room(void) {                      /* nothing is placed: never on top of another block */
+    close_chooser();
+    le_set_subtitle(&pg, tr("Geen ruimte: verberg eerst een tegel", "No room: hide a tile first"));
+}
+static void restore_block(int idx, const dim_block_t * at) {
+    edit_dim[idx] = *at;
     close_chooser();
     build_canvas_rects();
     select_block(idx);
@@ -443,7 +458,10 @@ static void on_restore_block(lv_event_t * e) {
     int idx = (int)(intptr_t)lv_event_get_user_data(e);
     if (idx < 0 || idx >= DB_COUNT) return;
     int min_w, min_h; block_min(idx, &min_w, &min_h);
-    restore_block(idx, 3, 2, min_w, min_h);                  /* 3x2 fits more easily */
+    int standing = is_bar(idx) && settings.dim_bars_vertical;
+    dim_block_t at;
+    if (find_room(idx, standing ? 1 : 3, standing ? 4 : 2, min_w, min_h, &at)) restore_block(idx, &at);
+    else no_room();
 }
 
 /* An app that draws its own block (tile_app.h): the first Integratie block that is not placed, with this app. */
@@ -457,9 +475,11 @@ static void on_add_app(lv_event_t * e) {
     if (!m || k < 0 || !tile_app_dim_size(m->id, &w, &h)) { close_chooser(); return; }
     if (w < DIM_MIN_W) w = DIM_MIN_W;
     if (h < DIM_MIN_H) h = DIM_MIN_H;
+    dim_block_t at;
+    if (!find_room(dim_integ_block(k), w < 4 ? 4 : w, h < 3 ? 3 : h, w, h, &at)) { no_room(); return; }
     tc_clear(&g_ct[k]);
     snprintf(g_ct[k].bind, sizeof g_ct[k].bind, "%s", m->id);
-    restore_block(dim_integ_block(k), w < 4 ? 4 : w, h < 3 ? 3 : h, w, h);
+    restore_block(dim_integ_block(k), &at);
 }
 
 static void open_add_modal(lv_event_t * e) {
@@ -716,6 +736,7 @@ static void show_impl(int keep) {
         for (int i = 0; i < DB_COUNT; i++) edit_dim[i] = g_dim_blocks[i];
         for (int k = 0; k < TILE_SLOT_DIM_N; k++) tc_load(&g_ct[k], tile_slot_dim_k(k));
         have_copy = 1;
+        hole.visible = 0;
         if (!keep && le_mode == LE_MODE_CONTENT) le_mode = LE_MODE_RESIZE;
     }
 

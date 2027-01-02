@@ -2654,6 +2654,7 @@ static int sim_dimbars_test(const char * dir) {
     enum { PWR, GAS, SOL, EDAY, SDAY, WATER };
     static const int BL[6] = { DB_ENERGY, DB_GAS, DB_SOLAR, DB_EDAY, DB_SDAY, DB_WATER };
     setenv("SIM_DAYTOT", "8.4,5.1,4.4,1.1", 1);
+    setenv("SIM_DAYAVG", "9,7.5,3.1,0.24", 1);              /* a new variable before the thread of the water starts: it reads TZ */
     settings.show_dim_bars = 1;
     settings.dim_gas_max_m3 = 5; settings.dim_elec_max_kwh = 15;
     settings.energy_source = 0;
@@ -3855,6 +3856,60 @@ static void lt_session(void) {
     lt_check(pid > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 50, "Opslaan: the note 'Indeling wordt toegepast' is up at once, before the restart", v);
 }
 
+/* "+ Tegel" of the dim screen: in the place that came free, at the largest size that fits, never on another block. */
+static void lt_dim_add_gas(void) {
+    lt_tap_obj(screen_dim_layout_editor_sim_obj(11)); pump(10);
+    lv_obj_t * first = screen_dim_layout_editor_sim_obj(14), * l = first ? ect_find_label(lv_obj_get_parent(first), "Gas") : NULL;
+    lt_check(l != NULL, "+ Tegel offers Gas", "dim add");
+    if (l) { lv_obj_scroll_to_view(lv_obj_get_parent(l), LV_ANIM_OFF); pump(5); lt_tap_obj(lv_obj_get_parent(l)); pump(10); }
+}
+static int lt_dim_gas_at(int col, int row, int w, int h) {
+    int c = -1, r = -1, a = 0, b = 0, over = 0, on[LAYOUT_ROWS][LAYOUT_COLS] = {{0}};
+    for (int i = 0; i < DB_COUNT; i++)
+        if (screen_dim_layout_editor_sim_block(i, &c, &r, &a, &b) == 1)
+            for (int y = r; y < r + b; y++) for (int x = c; x < c + a; x++) over |= on[y][x]++;
+    int vis = screen_dim_layout_editor_sim_block(DB_GAS, &c, &r, &a, &b) == 1;
+    int ok = !over && (w ? vis && c == col && r == row && a == w && b == h : !vis);
+    if (!ok) fprintf(stderr, "[layouttest]   Gas is at %d,%d %dx%d visible %d, overlap %d\n", c, r, a, b, vis, over);
+    return ok;
+}
+static void lt_dim_add(void) {
+    const char * v = "dim add";
+    int was = settings.dim_bars_vertical;
+    for (int k = 0; k < 5; k++) {
+        screen_layout_editor_close(); screen_dim_layout_editor_close();
+        settings.dim_bars_vertical = k != 3;
+        for (int i = 0; i < DB_COUNT; i++) g_dim_blocks[i].visible = 0;
+        g_dim_blocks[DB_THERMO] = (dim_block_t){ 2, 0, 4, 6, 1 };        /* the layout of a user */
+        g_dim_blocks[DB_FORECAST] = (dim_block_t){ 0, 6, 8, 2, 1 };
+        g_dim_blocks[DB_WASTE] = (dim_block_t){ 10, 0, 2, 4, 1 };
+        g_dim_blocks[DB_AGENDA] = (dim_block_t){ 9, 4, 3, 4, 1 };
+        g_dim_blocks[DB_RAINFALL] = (dim_block_t){ 0, 3, 2, 3, 1 };
+        g_dim_blocks[DB_CLOCKSTUDIO] = (dim_block_t){ 6, 0, 4, 4, 1 };
+        g_dim_blocks[DB_BOILER] = (dim_block_t){ 6, 4, 2, 2, 1 };
+        g_dim_blocks[DB_ENERGY] = (dim_block_t){ 8, 4, 1, 4, 1 };
+        g_dim_blocks[DB_WEATHER] = (dim_block_t){ 0, 0, 2, 3, k != 1 };
+        if (k == 3) { g_dim_blocks[DB_AGENDA] = (dim_block_t){ 8, 5, 4, 3, 1 }; g_dim_blocks[DB_ENERGY] = (dim_block_t){ 8, 4, 4, 1, 1 }; }
+        screen_dim_layout_editor_show(); pump(30);
+        int out = k == 2 ? DB_WEATHER : DB_ENERGY;
+        if (k != 4) { lt_tap_obj(screen_dim_layout_editor_sim_obj(20 + out)); pump(5); lt_tap_obj(screen_dim_layout_editor_sim_obj(2)); pump(10); }
+        lt_dim_add_gas();
+        if (k == 0) lt_dump("dim", "add_gas");
+        switch (k) {
+        case 0: lt_check(lt_dim_gas_at(8, 4, 1, 4), "a full screen: Gas gets the place and the size of the Stroom bar", v); break;
+        case 1: lt_check(lt_dim_gas_at(8, 4, 1, 4), "also with a free place more to the top left", v); break;
+        case 2: lt_check(lt_dim_gas_at(0, 0, 1, 3), "a lower hole: as high as it is", v); break;
+        case 3: lt_check(lt_dim_gas_at(8, 4, 4, 1), "lying bars too", v); break;
+        default:
+            lt_dump("dim", "add_full");
+            lt_check(lt_dim_gas_at(0, 0, 0, 0), "no room at all: nothing is placed on another block", v);
+            lt_check(!strncmp(screen_dim_layout_editor_sim_subtitle(), tr("Geen ruimte", "No room"), 7), "and the line at the top says so", v);
+        }
+    }
+    screen_dim_layout_editor_close();
+    settings.dim_bars_vertical = was;
+}
+
 static void lt_dim_only(void) {
     const char * v = "dim extra";
     /* Inhoud: the Integratie block gets its choices, the others say that their content is fixed */
@@ -3928,6 +3983,7 @@ static void lt_fit(void) {
     lt_check(ok && c == 9 && r == 5 && w == 3 && h == 3, "Passend: Energiestroom fills the free 3x3 hole", "home");
     lt_check(lt_home_pos(0, &c, &r, &w, &h) && c == 0 && r == 0 && w == 12 && h == 5, "Passend: the other tiles stay where they are", "home");
     LT_HOME.close(); pump(10);
+    lt_dim_add();
 
     const lt_box corner[] = { { 9, 6, 3, 2 } };    /* one small tile, bottom right (0 tiles = the default layout) */
     lt_open(&LT_HOME, corner, 1);
@@ -9186,6 +9242,7 @@ static void at_dim_part(const char * dir) {
     dim_layout_reset_default();
     for (int k = 0; k < TILE_SLOT_DIM_N; k++) { g_dim_blocks[dim_integ_block(k)].visible = 0; tile_slots_set(tile_slot_dim_k(k), ""); }
     g_dim_blocks[DB_AGENDA].visible = 0;
+    g_dim_blocks[DB_WASTE].visible = 0;              /* the standard dim screen has no room of 3 by 3: the top left corner is free now, 4 by 3 */
     screen_dim_layout_editor_show(); pump(60);
     lv_obj_t * l = ect_find_label(lv_layer_top(), tr("+ Tegel", "+ Tile"));
     if (!l) l = ect_find_label(lv_scr_act(), tr("+ Tegel", "+ Tile"));
@@ -9199,6 +9256,7 @@ static void at_dim_part(const char * dir) {
     at_check(screen_dim_layout_editor_changed(), "and is added");
     screen_dim_layout_editor_commit();
     at_check(!strcmp(settings.tile_slot_dim, "voorbeeldweer") && g_dim_blocks[DB_INTEG].visible && g_dim_blocks[DB_INTEG].w >= 3, "Opslaan: the block shows that app");
+    at_check(g_dim_blocks[DB_INTEG].col == 0 && g_dim_blocks[DB_INTEG].row == 0 && g_dim_blocks[DB_INTEG].w == 4 && g_dim_blocks[DB_INTEG].h == 3, "in the free corner, and not over another block");
     screen_dim_layout_editor_close(); pump(40);
     while (lv_scr_act() != home) { ui_pop(); pump(20); }
 }
