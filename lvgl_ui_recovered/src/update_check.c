@@ -24,12 +24,12 @@ void ui_request_restart(void);   /* ui_stack.c (screens.h pulls in LVGL) */
 
 #define UPDATE_CHECK_INTERVAL_S (24 * 3600)  /* 24 h (once a day) between polls */
 /* Two update channels (settings.update_channel):
- *   1 = beta/dev (default): newest release INCLUDING prereleases. We fetch a
+ *   1 = beta/dev: newest release INCLUDING prereleases. We fetch a
  *       page of recent releases and pick the HIGHEST SEMVER tag ourselves —
  *       NOT index 0 — because GitHub orders /releases by created_at, so a
  *       later edit/re-create of an older release (e.g. v0.9.8) could otherwise
  *       surface as "newest" and mask v0.9.13+.
- *   0 = stable/official only: /releases/latest, which GitHub returns only for
+ *   0 = stable/official only (default since 1.0.56): /releases/latest, which GitHub returns only for
  *       non-prerelease, non-draft releases (404 → no update, banner stays off).
  * Since 1.0.14 releases are published as normal (non-prerelease) releases,
  * so both channels find them; beta/dev additionally gets test prereleases. */

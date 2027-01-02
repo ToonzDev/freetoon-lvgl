@@ -35,6 +35,8 @@ static const char * cfg_path(void) {
 int settings_legacy_layout = 0;
 /* 1 once the "MQTT switch governs Itho / HA too" migration ran (see settings_load) */
 static int s_mqtt_switch_v2 = 0;
+/* 1 once the Toon went to the stable update channel (#190, see settings_load) */
+static int s_update_channel_v2 = 0;
 
 settings_t settings = {
     .auto_dim_enabled  = 1,
@@ -199,7 +201,7 @@ settings_t settings = {
     .boot_picker_enabled = 1,
     .hide_offline_tiles  = 0,
     .update_check_enabled = 1,
-    .update_channel       = 1,   /* beta/dev by default */
+    .update_channel       = 0,   /* stable by default */
     .energy_source       = 0,   /* meteradapter (official) by default */
     .p1esp_host          = "",
     .ha_power_entity     = "",
@@ -260,6 +262,7 @@ void settings_load(void) {
     int seen_p1_elec = 0, seen_p1_water = 0, seen_vent = 0, seen_ha = 0;
     int seen_domoticz = 0, seen_sonos = 0, seen_hue = 0;
     int cfg_existed = 0;
+    s_update_channel_v2 = 0;               /* what the file says */
     tile_rot_reset();                      /* a reload starts clean */
     /* The old global auto-rotate keys (one list, for page 2 tile 1), read here and moved into
      * the per-tile fields once, after the loop. */
@@ -267,8 +270,11 @@ void settings_load(void) {
     char legacy_rot_members[256] = "";
 
     FILE * f = fopen(cfg_path(), "r");
-    if (!f) f = fopen(CFG_PATH, "r");
-    if (!f) f = fopen("toonui.cfg", "r");
+    const char * own = getenv("TOONUI_DATA_DIR");   /* the sim and the tests: that directory only */
+    if (!f && !(own && *own)) {
+        f = fopen(CFG_PATH, "r");
+        if (!f) f = fopen("toonui.cfg", "r");
+    }
     if (!f) goto autodetect;
     cfg_existed = 1;
     char line[1200];
@@ -713,6 +719,7 @@ void settings_load(void) {
         else if (strcmp(k, "boot_picker_enabled") == 0) settings.boot_picker_enabled = iv;
         else if (strcmp(k, "update_check_enabled") == 0) settings.update_check_enabled = iv;
         else if (strcmp(k, "update_channel")       == 0) settings.update_channel = !!iv;
+        else if (strcmp(k, "update_channel_v2")    == 0) s_update_channel_v2 = !!iv;
         else if (strcmp(k, "vnc_enabled")     == 0) settings.vnc_enabled = iv;
         else if (strcmp(k, "vnc_pass")        == 0)
             snprintf(settings.vnc_pass, sizeof settings.vnc_pass, "%s", v);
@@ -825,6 +832,15 @@ autodetect:
             fclose(mf);
         }
         s_mqtt_switch_v2 = 1;
+    }
+
+    /* Migration (once, #190): Beta was the default up to 1.0.55 and every settings file holds it, so
+     * update_channel=1 does not say that the user chose it. Without update_channel_v2=1 the Toon goes to
+     * Stable; the key is written with the next save, together with what the user chooses after that. */
+    if (!s_update_channel_v2) {
+        if (settings.update_channel) fprintf(stderr, "[settings] update channel: now Stable (Beta was the old default)\n");
+        settings.update_channel = 0;
+        s_update_channel_v2 = 1;
     }
 
     /* Migration: if mqtt_pass is still empty, try to read /mnt/data/mqtt.cfg
@@ -1549,6 +1565,7 @@ static void settings_write_file(void) {
     fprintf(f, "boot_picker_enabled=%d\n", settings.boot_picker_enabled);
     fprintf(f, "update_check_enabled=%d\n", settings.update_check_enabled);
     fprintf(f, "update_channel=%d\n", settings.update_channel);
+    fprintf(f, "update_channel_v2=%d\n", s_update_channel_v2);
     if (settings.tile_slot_energy[0]) fprintf(f, "tile_slot_energy=%s\n", settings.tile_slot_energy);
     if (settings.tile_slot_family[0]) fprintf(f, "tile_slot_family=%s\n", settings.tile_slot_family);
     if (settings.tile_slot_vent  [0]) fprintf(f, "tile_slot_vent=%s\n",   settings.tile_slot_vent);

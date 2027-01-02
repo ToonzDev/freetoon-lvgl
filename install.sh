@@ -262,8 +262,9 @@ download_artefacts() {
         say "Resolving release $FREETOON_TAG from GitHub ($REPO)..."
         get_release_json "https://api.github.com/repos/$REPO/releases/tags/$FREETOON_TAG" "$DL_DIR/release.json" || true
     else
+        # the newest full release, not a pre-release: a new Toon starts on the stable channel (#190)
         say "Resolving latest release from GitHub ($REPO)..."
-        get_release_json "https://api.github.com/repos/$REPO/releases?per_page=1" "$DL_DIR/release.json" || true
+        get_release_json "https://api.github.com/repos/$REPO/releases/latest" "$DL_DIR/release.json" || true
     fi
     TAG=$(grep -m1 '"tag_name"' "$DL_DIR/release.json" 2>/dev/null | sed 's/.*"tag_name"[^"]*"\([^"]*\)".*/\1/')
     case "$TAG" in

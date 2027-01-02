@@ -1745,6 +1745,41 @@ static void ut_layout(const char * what) {
     if (n && UP.btn_y2 >= DISP_VER) ok = 0;
     UT_CHECK(ok, "%s: the buttons fit and do not touch (%d buttons)", what, n);
 }
+/* The channel a Toon starts on (#190), through a settings file of its own: Stable once for a file of 1.0.55 or
+ * older (they all say Beta), after that what the user chose, and Stable without a file. */
+static void ut_channel_default(void) {
+    char dir[] = "/tmp/sim_utchXXXXXX", cfg[64], line[1200];
+    const char * d0 = getenv("TOONUI_DATA_DIR");
+    char old[256] = ""; if (d0) snprintf(old, sizeof old, "%s", d0);
+    static settings_t was; was = settings;
+    if (!mkdtemp(dir)) { UT_CHECK(0, "no temp dir"); return; }
+    setenv("TOONUI_DATA_DIR", dir, 1);
+    snprintf(cfg, sizeof cfg, "%s/toonui.cfg", dir);
+#define UT_CFG(txt) do { FILE * f = fopen(cfg, "w"); if (f) { fputs(txt, f); fclose(f); } settings_load(); } while (0)
+    UT_CFG("language=0\nupdate_channel=1\n");
+    UT_CHECK(settings.update_channel == 0, "a file of an older version with Beta: Stable");
+    settings_load();
+    UT_CHECK(settings.update_channel == 0, "...also when it starts again before anything was saved");
+    settings.update_channel = 1; settings_save();
+    settings.update_channel = 0; settings_load();
+    UT_CHECK(settings.update_channel == 1, "Beta chosen after that stays");
+    settings.update_channel = 0; settings_save();
+    settings.update_channel = 1; settings_load();
+    UT_CHECK(settings.update_channel == 0, "and so does Stable");
+    UT_CFG("update_channel=0\n");
+    UT_CHECK(settings.update_channel == 0, "an older file with Stable: Stable");
+    unlink(cfg);
+    settings_load();                                    /* a new Toon: this writes the first file */
+    int ch = -1, v2 = -1;
+    FILE * f = fopen(cfg, "r");
+    while (f && fgets(line, sizeof line, f)) { sscanf(line, "update_channel=%d", &ch); sscanf(line, "update_channel_v2=%d", &v2); }
+    if (f) fclose(f);
+    UT_CHECK(settings.update_channel == 0 && ch == 0 && v2 == 1, "a new Toon: Stable, in its first file (%d, %d)", ch, v2);
+#undef UT_CFG
+    unlink(cfg); rmdir(dir);
+    if (old[0]) setenv("TOONUI_DATA_DIR", old, 1); else unsetenv("TOONUI_DATA_DIR");
+    settings = was;
+}
 static int ut_run(void) {
     const char * rec = getenv("TOONUI_UPDATE_TEST_DIR");   /* where settings_save() writes (set by the caller) */
     (void)rec;
@@ -2081,6 +2116,7 @@ static int ut_run(void) {
         UT_CHECK(settings.auto_update_enabled == !ft && settings.auto_update_apps == !ap, "both are saved");
     }
     ut_close();
+    ut_channel_default();
 
     fprintf(stderr, "[updtest] second pages\n");
     ut_open("new");

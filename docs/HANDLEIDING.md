@@ -57,7 +57,7 @@ Het script doet het volgende:
 - **Melding:** FreeToon kijkt één keer per dag of er een nieuwe versie is. Is die er, dan opent het updatescherm één keer vanzelf en staat er een groene balk op het hoofdscherm. Sluit je het updatescherm, dan wordt de balk een klein groen icoon naast het tandwiel. Een tik daarop opent het updatescherm weer.
 - **Liever geen grote melding?** Kies in **Instellingen → Systeem → Info en updates → Updates** bij **Update melden met** het plaatje **Cijfer bij tandwiel**. Er opent dan niets meer vanzelf en er komt geen balk; je ziet alleen een rood cijfer op het tandwiel. In Instellingen staat een update van FreeToon of ReToon met een cijfer op **Systeem** en op de tegel **Info en updates**. Updates van apps staan met een cijfer op **Apps**, die vind je bij **Apps → Marktplaats**.
 - **Zelf kijken:** via **Instellingen → Systeem → Info en updates**. Dit venster controleert bij het openen of er iets nieuws is (hooguit eens per tien minuten); een nieuwe versie staat oranje achter de versie die je draait. De tegel **Updates** opent het updatescherm. Daarin:
-  - **Kanaal:** *Stabiel* of *Beta*. Met Beta krijg je ook testversies aangeboden. Kies Stabiel als je een stabiele Toon wilt.
+  - **Kanaal:** *Stabiel* of *Beta*. Stabiel is de standaard. Met Beta krijg je ook testversies aangeboden. Vanaf versie 1.0.56 staat elke Toon na het bijwerken één keer op Stabiel; wil je testversies, kies dan opnieuw Beta. Daarna blijft je keuze staan.
   - **Automatisch bijwerken** in het blok FreeToon: installeert een nieuwe versie 's nachts rond 02:00 vanzelf.
   - **Automatisch bijwerken** in het blok Apps: werkt ook de apps uit de Marktplaats vanzelf bij.
   - **Release-notes...:** wat er nieuw is, op het hele scherm.

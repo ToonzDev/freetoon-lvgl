@@ -83,10 +83,12 @@ publish the same build as the next stable release. A withdrawn release keeps its
 a new build must get a new version number, never re-use one that may have been
 downloaded.
 
-A pre-release is not a small test: every Toon is on the Beta channel unless its user
-chose Stabiel, so it is offered to nearly everybody, and installed at night where
-automatic updates are on. A first installation also takes the newest release,
-pre-release or not. When it is good: untick "pre-release", the same build stays.
+Since 1.0.56 a Toon is on the Stabiel channel unless its user chose Beta, and a first
+installation takes the newest full release: a pre-release only reaches who asked for it.
+But a Toon that still runs 1.0.55 or older is on Beta unless its user chose Stabiel: it is
+offered every pre-release, and installs it at night where automatic updates are on. It goes
+to Stabiel at the first start of 1.0.56 or later. When a pre-release is good: untick
+"pre-release", the same build stays.
 
 ## 7. If a release breaks something
 
