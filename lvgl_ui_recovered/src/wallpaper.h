@@ -13,7 +13,7 @@
 
 #define WALL_OWN     "own"
 #define WALL_MAX     200            /* photos in the gallery (FreeToon 1.0.54 takes the first 40) */
-#define WALL_CATS    16             /* categories in the gallery; a photo of another one goes under "Overig" */
+#define WALL_CATS    24             /* categories in the gallery; a photo of another one goes under "Overig" */
 #define WALL_ROT_MAX 10             /* photos that take turns */
 #define WALL_OWN_MAX (2 * 1024 * 1024)   /* bytes of an own photo; the web page sends about 150 KB */
 

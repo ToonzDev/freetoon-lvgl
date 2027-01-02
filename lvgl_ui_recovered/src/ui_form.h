@@ -338,7 +338,7 @@ int  ui_form_check_get(lv_obj_t * checks, int i);                  /* the state 
 const char * ui_form_check_text(lv_obj_t * checks, int i);         /* its text (sim test) */
 
 /* ---- tabs ---- */
-#define UI_TABS_MAX 20
+#define UI_TABS_MAX 28
 #define UI_TABS_FIT 7            /* more tabs than this: the strip scrolls sideways */
 /* The tab strip is a standard button high (STYLEGUIDE 9.2 rule 6); the pages start UI_TABS_OVER below the y given to
  * ui_tabs_create(): the strip plus 10. A window that fills the screen gives its pages DESIGN_VER - y - UI_TABS_OVER - room. */

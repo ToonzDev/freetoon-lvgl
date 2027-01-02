@@ -9185,33 +9185,34 @@ static int sim_dimphototest(const char * dir) {
         wp_check(!access(p, R_OK) && access(q, R_OK) != 0, "the new picture of tuin is fetched, the old one removed");
         snprintf(q, sizeof q, "%s/wall_cache/kleuren_0.jpg", d);
         wp_check(access(q, R_OK) != 0, "a photo that left the list leaves the RAM");
-        /* ten categories: the strip scrolls */
+        /* as many categories as the gallery may have: the strip scrolls */
         {
+            const int N = WALL_CATS;
             extern ui_tabs_t * settings_wallpaper_sim_tabs(void);
             char keep[400]; snprintf(keep, sizeof keep, "%s/index.keep", gal);
             snprintf(p, sizeof p, "%s/index.json", gal); rename(p, keep);
             f = fopen(p, "w");
             if (f) {
                 fputs("{\"cats\":[", f);
-                for (int i = 0; i < 10; i++) fprintf(f, "%s{\"id\":\"c%d\",\"nl\":\"Onderwerp %d\",\"en\":\"Subject %d\"}", i ? "," : "", i, i + 1, i + 1);
-                fputs("],\"photos\":[{\"id\":\"nieuw\",\"nl\":\"Nieuw\",\"cat\":\"c0\"},{\"id\":\"tuin\",\"nl\":\"Tuin\",\"en\":\"Garden\",\"v\":2,\"cat\":\"c9\"}", f);
-                for (int i = 1; i < 9; i++) fprintf(f, ",{\"id\":\"x%d\",\"nl\":\"X\",\"cat\":\"c%d\"}", i, i);
+                for (int i = 0; i < N; i++) fprintf(f, "%s{\"id\":\"c%d\",\"nl\":\"Onderwerp %d\",\"en\":\"Subject %d\"}", i ? "," : "", i, i + 1, i + 1);
+                fprintf(f, "],\"photos\":[{\"id\":\"nieuw\",\"nl\":\"Nieuw\",\"cat\":\"c0\"},{\"id\":\"tuin\",\"nl\":\"Tuin\",\"en\":\"Garden\",\"v\":2,\"cat\":\"c%d\"}", N - 1);
+                for (int i = 1; i < N - 1; i++) fprintf(f, ",{\"id\":\"x%d\",\"nl\":\"X\",\"cat\":\"c%d\"}", i, i);
                 fputs("]}", f); fclose(f);
             }
             screen_settings_close_modals(); pump(20); open_wallpaper_modal(0, NULL);
             wp_until(wp_gal_done, 5000);
-            for (int t = 0; t < 10000 && wallpaper_gallery_count() != 10; t += 20) wp_live(20);
+            for (int t = 0; t < 10000 && wallpaper_gallery_count() != N; t += 20) wp_live(20);
             pump(40);
             ui_tabs_t * tb = settings_wallpaper_sim_tabs();
             lv_area_t ba, la;
-            wp_check(tb->n == 11 && lv_obj_get_scroll_right(tb->bar) > 0 && lv_obj_get_scroll_left(tb->bar) == 0, "ten categories: the strip scrolls");
-            fo_layout("wallpaper, ten categories"); wp_shot(dir, "venster_tien");
-            wp_check(wp_prev(1) && tb->sel == 10, "the last one opens, with its photo");
+            wp_check(tb->n == N + 1 && lv_obj_get_scroll_right(tb->bar) > 0 && lv_obj_get_scroll_left(tb->bar) == 0, "24 categories: the strip scrolls");
+            fo_layout("wallpaper, 24 categories"); wp_shot(dir, "venster_tien");
+            wp_check(wp_prev(1) && tb->sel == N, "the last one opens, with its photo");
             pump(20);
-            lv_obj_get_coords(tb->bar, &ba); lv_obj_get_coords(lv_obj_get_child(tb->bar, 10), &la);
+            lv_obj_get_coords(tb->bar, &ba); lv_obj_get_coords(lv_obj_get_child(tb->bar, N), &la);
             wp_check(la.x1 >= ba.x1 && la.x2 <= ba.x2 && lv_obj_get_scroll_right(tb->bar) == 0, "and its tab is completely in sight");
-            fo_layout("wallpaper, the last of ten"); wp_shot(dir, "venster_tien_laatste");
-            lv_event_send(lv_obj_get_child(tb->bar, 5), LV_EVENT_CLICKED, NULL); pump(20);
+            fo_layout("wallpaper, the last of 24"); wp_shot(dir, "venster_tien_laatste");
+            lv_event_send(lv_obj_get_child(tb->bar, N / 2), LV_EVENT_CLICKED, NULL); pump(20);
             wp_check(lv_obj_get_scroll_left(tb->bar) > 0 && lv_obj_get_scroll_right(tb->bar) > 0, "one in the middle: tabs at both sides");
             wp_until(wp_thumbs_done, 30000);
             rename(keep, p);
