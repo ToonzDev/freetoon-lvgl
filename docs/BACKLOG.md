@@ -1672,6 +1672,12 @@
 - Tests: `dim-bars-test` in the simulator, `make test-day-avg`, `test-day-balance`, `test-month-report` (`MONTH_HTML=<folder>` keeps the pages).
 - **Not in it**: export of a house whose panels the Toon does not measure.
 
+### 190. Update channel: Stabiel as the default
+- **Idea** (maintainer, 2027-01-02): Beta is the default since v0.9.6, so everybody who never chose gets the pre-releases. Planned for 1.0.56.
+- **How**: `update_channel` 0 for a new Toon. Every settings file holds a 1 already, so an existing Toon goes to Stabiel once (a new key says it was done); who wants test versions picks Beta again. Tell it in the release notes and on the forum, and change the manual.
+- **Watch out**: a 1.0.56 that starts as a pre-release still reaches every Toon on Beta.
+- **With it**: `pwa_server.c` names the repository under ToonSoftwareCollective in a User-Agent; it is under ToonzDev.
+
 ### 187. App tiles and dim blocks, with Klok Studio as the first app
 - **Status**: step 1 (app tiles on the home screen) and the SDK with an example built on 2027-01-02, for 1.0.55; the rest planned. Measured with the example as a whole page, rain and smoke all the time: 21 % CPU on a Toon 2 (10 to 20 steps a second), 26 % on a Toon 1 (7 to 9), memory about the same as without. To do: a tile that calls itself without end is not caught by the guard (the crash handler has no stack of its own; `sigaltstack` is not in the ABI baseline); let Hein-Jan and the maker of the "house with weather" try it before the contract is fixed.
 - **What**: an app from the Marktplaats can bring its own tile and dim block. Klok Studio moves out of FreeToon and becomes the first one. Design of the tiles: `docs/TILE-PLUGIN-PLAN.md`.

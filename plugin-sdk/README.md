@@ -11,7 +11,7 @@ This needs FreeToon 1.0.55 or newer. An older one shows the normal tile of the a
 
 You need Linux (or WSL), `make` and `gcc`; for the Toons also the two compilers of `scripts/setup-toolchains.sh`.
 
-    git clone --recursive https://github.com/ToonSoftwareCollective/freetoon-lvgl
+    git clone --recursive https://github.com/ToonzDev/freetoon-lvgl
     cd freetoon-lvgl/plugin-sdk
     make                          # example-weather, for both Toons and for the simulator
     make check                    # do the two for the Toons load on a Toon?
