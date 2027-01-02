@@ -14,6 +14,7 @@
  * proto-specific traffic) for MQTT/DNS so we don't depend on the
  * libs/credentials those servers expect. */
 #include "healthcheck.h"
+#include "healthcheck_step.h"
 #include "notify.h"
 #include "http.h"
 #include "otgw_api.h"
@@ -31,12 +32,9 @@
 #include <errno.h>
 #include <sys/time.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #define HC_POLL_S 60
-/* A service counts as down only after this many failed probes in a row
- * (~3 minutes): one lost request or a short Wi-Fi hiccup is not an outage
- * and should not put a message in the Inbox. */
-#define HC_FAILS_DOWN 3
 
 typedef int (*probe_fn)(void);
 
@@ -45,11 +43,7 @@ typedef struct {
     const char * down_text; /* Dutch label, kept short for the Inbox row  */
     const char * down_text_en; /* the same in English                     */
     probe_fn     probe;
-    /* Runtime state, mutated by the worker thread only. */
-    int          seen_up;   /* don't notify until first healthy poll      */
-    int          last_ok;   /* most recent probe result                   */
-    int          fails;     /* failed probes in a row                     */
-    int          notified;  /* a "down" message is in the Inbox           */
+    hc_state_t   st;        /* healthcheck_step.h; the worker thread only */
 } check_t;
 
 /* ---- low-level TCP open / HTTP-OK helpers ---- */
@@ -148,16 +142,17 @@ static int probe_opnsense(void) {
 }
 static int probe_internet(void)   { return tcp_open("1.1.1.1", 53); }
 
+/* The internet check is the first of a round: what needs the internet looks at its result. */
 static check_t g_checks[] = {
-    { "ha_offline",         "Home Assistant niet bereikbaar",         "Home Assistant not reachable",         probe_ha, 0, 1, 0, 0 },
-    { "otgw_offline",       "OpenTherm Gateway niet bereikbaar",      "OpenTherm Gateway not reachable",      probe_otgw, 0, 1, 0, 0 },
-    { "buienradar_offline", "Buienradar (weer) niet bereikbaar",      "Buienradar (weather) not reachable",   probe_buienradar, 0, 1, 0, 0 },
-    { "mqtt_offline",       "MQTT broker niet bereikbaar",            "MQTT broker not reachable",            probe_mqtt, 0, 1, 0, 0 },
-    { "p1_elec_offline",    "P1 elektriciteitsmeter niet bereikbaar", "P1 electricity meter not reachable",   probe_p1_elec, 0, 1, 0, 0 },
-    { "p1_water_offline",   "P1 watermeter niet bereikbaar",          "P1 water meter not reachable",         probe_p1_water, 0, 1, 0, 0 },
-    { "itho_offline",       "Itho ventilatie niet bereikbaar",        "Itho ventilation not reachable",       probe_itho, 0, 1, 0, 0 },
-    { "opnsense_offline",   "Router (OPNsense) niet bereikbaar",      "Router (OPNsense) not reachable",      probe_opnsense, 0, 1, 0, 0 },
-    { "internet_offline",   "Geen internet (DNS niet bereikbaar)",    "No internet (DNS not reachable)",      probe_internet, 0, 1, 0, 0 },
+    { "internet_offline",   "Geen internet (DNS niet bereikbaar)",    "No internet (DNS not reachable)",      probe_internet,   { .hold_s = HC_NET_HOLD_S } },
+    { "ha_offline",         "Home Assistant niet bereikbaar",         "Home Assistant not reachable",         probe_ha,         { 0 } },
+    { "otgw_offline",       "OpenTherm Gateway niet bereikbaar",      "OpenTherm Gateway not reachable",      probe_otgw,       { 0 } },
+    { "buienradar_offline", "Buienradar (weer) niet bereikbaar",      "Buienradar (weather) not reachable",   probe_buienradar, { .hold_s = HC_NET_HOLD_S, .needs_net = 1 } },
+    { "mqtt_offline",       "MQTT broker niet bereikbaar",            "MQTT broker not reachable",            probe_mqtt,       { 0 } },
+    { "p1_elec_offline",    "P1 elektriciteitsmeter niet bereikbaar", "P1 electricity meter not reachable",   probe_p1_elec,    { 0 } },
+    { "p1_water_offline",   "P1 watermeter niet bereikbaar",          "P1 water meter not reachable",         probe_p1_water,   { 0 } },
+    { "itho_offline",       "Itho ventilatie niet bereikbaar",        "Itho ventilation not reachable",       probe_itho,       { 0 } },
+    { "opnsense_offline",   "Router (OPNsense) niet bereikbaar",      "Router (OPNsense) not reachable",      probe_opnsense,   { 0 } },
 };
 #define N_CHECKS (sizeof(g_checks) / sizeof(g_checks[0]))
 
@@ -203,24 +198,11 @@ static void * hc_thread(void * arg) {
         for (size_t i = 0; i < N_CHECKS; i++) {
             check_t * c = &g_checks[i];
             int ok = (c->probe() == 0);
-            if (ok) {
-                if (!c->seen_up) c->seen_up = 1;        /* first ever pass */
-                if (c->notified) notify_clear("system", c->subType);
-                c->notified = 0;
-                c->fails = 0;
-                c->last_ok = 1;
-            } else {
-                /* Only signal a failure once we've seen the service work
-                 * at least once — avoids "X offline" toasts at every boot
-                 * if a host is permanently absent in this install — and
-                 * only after HC_FAILS_DOWN failures in a row. */
-                if (c->fails < 1000) c->fails++;
-                if (c->seen_up && !c->notified && c->fails >= HC_FAILS_DOWN) {
-                    notify_show("system", c->subType, tr(c->down_text, c->down_text_en));
-                    c->notified = 1;
-                }
-                c->last_ok = 0;
-            }
+            struct timespec ts;
+            clock_gettime(CLOCK_MONOTONIC, &ts);         /* not time(): the clock is set after a start */
+            int what = hc_step(&c->st, ok, hc_net_away(&g_checks[0].st), (long)ts.tv_sec);
+            if (what > 0) notify_show("system", c->subType, tr(c->down_text, c->down_text_en));
+            if (what < 0) notify_clear("system", c->subType);
         }
         /* Network messages of the stock software wait in the Inbox until
          * the outage has lasted a while and the check above agrees. */
@@ -231,10 +213,7 @@ static void * hc_thread(void * arg) {
 }
 
 int healthcheck_internet_down(void) {
-    for (size_t i = 0; i < N_CHECKS; i++)
-        if (g_checks[i].probe == probe_internet)
-            return g_checks[i].fails >= HC_FAILS_DOWN;
-    return 0;
+    return g_checks[0].st.fails >= HC_FAILS_DOWN;
 }
 
 int healthcheck_start(void) {

@@ -1705,6 +1705,19 @@
 - **Seen** in the simulator (2027-01-02): with the setpoint at the end of the range a drag from the middle of the knob does not move it; it counts as a tap on the - or + button, whose touch area (`ext_click_area`) is larger than the button and lies over half of the knob there. Not urgent: 6 and 30 are hardly used, and the other button works.
 - **Idea**: a hit test on the two buttons that leaves a touch outside the button itself to the knob.
 
+### 196. The chart repair did not work on an older Toon 1
+- **Seen** (a forum user with a Toon 1, 2027-01-02): "Reservekopie mislukt", nothing repaired, and no reason in the log.
+- **Cause**: the history files of an older Toon 1 are not named after a uuid but `eneco-001-123456:hcb_config_6154C701849` (also on .24). `rrd_logger_uuid()` took only 0-9, a-f and `-`, so there was no file name to copy. In FreeToon since the repair exists; "Sluit de grafiek aan" had it too.
+- **Fixed**, for 1.0.56: `id_ok()` in `rrd_push.c` also takes letters, `_` and `:`, for the devices of the loggers too. The log says when a repair starts, and why a file name cannot be used.
+- **Tests**: `make test-rrd-uuid`.
+- **Open**: in the history of that user a third counter is mixed into both normal and low tariff, which gives 12 and 5 jumps in 120 days; the repair leaves several jumps alone. What writes it is not known. On the same Toon `elec_solar_quantity` and `elec_solar_flow` are switched off every 10 minutes, and the config keeps the old device.
+
+### 197. "Buienradar (weer) niet bereikbaar" while the Wi-Fi was away
+- **Seen** (2027-01-02): a message about Buienradar on .18, twice in a day. All three Toons lost the network from 17:23 to 17:28.
+- **Decided** (maintainer): no message about the internet before it was away for 30 minutes.
+- **Built**, for 1.0.56: "Geen internet" comes after 30 minutes, as do Buienradar's own message and the "niet verbonden met internet" of the Eneco software (it was 3, 3 and 10 minutes). Without internet there is no message about Buienradar, and that time does not count for it. Home Assistant, the OpenTherm Gateway and the other devices in the house: after about 3 minutes, as before.
+- **Tests**: `make test-healthcheck` (`healthcheck_step.h`).
+
 ### 187. App tiles and dim blocks, with Klok Studio as the first app
 - **Status**: step 1 (app tiles on the home screen) and the SDK with an example built on 2027-01-02, for 1.0.55. Step 2 (dim blocks) and the label in the Marktplaats built the same day, for 1.0.56; Klok Studio as an app is still to do. Measured with the example as a whole page, rain and smoke all the time: 21 % CPU on a Toon 2 (10 to 20 steps a second), 26 % on a Toon 1 (7 to 9), memory about the same as without. As a dim block on a Toon 1, with rain: 1 to 2 % CPU, no more than FreeToon uses on the home screen. To do: a tile that calls itself without end is not caught by the guard (the crash handler has no stack of its own; `sigaltstack` is not in the ABI baseline); let Hein-Jan and the maker of the "house with weather" try it before the contract is fixed.
 - **What**: an app from the Marktplaats can bring its own tile and dim block. Klok Studio moves out of FreeToon and becomes the first one. Design of the tiles: `docs/TILE-PLUGIN-PLAN.md`.

@@ -137,8 +137,20 @@ static int block_device(const char * blk, char * dev, size_t devsz) {
     return 0;
 }
 
+/* The characters of an id in the config. Not only those of a uuid: an older Toon 1 has loggers named
+ * "eneco-001-123456:hcb_config_6154C701849" (#196). Nothing here means anything to a shell, in a file name or in XML. */
+static int id_ok(const char * s, size_t n) {
+    if (!n) return 0;
+    for (size_t i = 0; i < n; i++) {
+        char c = s[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              c == '-' || c == '_' || c == ':')) return 0;
+    }
+    return 1;
+}
+
 /* hcb_rrd's own uuid of a logger (its .dat/.rra file names), 0 = found.
- * Restricted to uuid characters: it is used in a cp command line. */
+ * Only the characters of id_ok(): it is used in a cp command line. */
 int rrd_logger_uuid(const char * name, char * out, size_t outsz) {
     if (hist_own_only()) return -1;
     char * cfg = NULL;
@@ -155,10 +167,8 @@ int rrd_logger_uuid(const char * name, char * out, size_t outsz) {
         if (e) {
             p += strlen("<uuid>");
             size_t n = (size_t)(e - p);
-            int ok = n > 0 && n < outsz;
-            for (const char * q = p; ok && q < e; q++)
-                if (!((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f') || *q == '-')) ok = 0;
-            if (ok) { snprintf(out, outsz, "%.*s", (int)n, p); rc = 0; }
+            if (n < outsz && id_ok(p, n)) { snprintf(out, outsz, "%.*s", (int)n, p); rc = 0; }
+            else fprintf(stderr, "[rrd] %s: cannot use the id '%.*s'\n", name, n < 80 ? (int)n : 80, p);
         }
     }
     pthread_mutex_unlock(&mtx);
@@ -206,14 +216,8 @@ static void saved_store(char dev[N_METER_LOGGERS][64]) {
     if (fclose(f) == 0) rename(tmp, RRD_SAVED_DEV_PATH);
 }
 
-/* A device uuid is spliced into config XML: allow uuid characters only. */
-static int dev_ok(const char * d) {
-    if (!d[0]) return 0;
-    for (const char * p = d; *p; p++)
-        if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'z') ||
-              (*p >= 'A' && *p <= 'Z') || *p == '-')) return 0;
-    return 1;
-}
+/* A device uuid is spliced into config XML: the characters of an id only. */
+static int dev_ok(const char * d) { return id_ok(d, strlen(d)); }
 
 /* ---- generic logger helpers (solar_rrd.c, hist_shadow.c) ---- */
 static pthread_mutex_t g_blk_mtx = PTHREAD_MUTEX_INITIALIZER;

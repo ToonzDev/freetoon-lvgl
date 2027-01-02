@@ -248,7 +248,10 @@ static int write_changed(const char * logger, const char * rra, const rrd_pt_t *
 static int backup_logger(const char * logger, const char * dir) {
     if (hist_own_only()) return hist_own_backup(logger, dir);
     char uuid[64];
-    if (rrd_logger_uuid(logger, uuid, sizeof uuid) != 0) return -1;
+    if (rrd_logger_uuid(logger, uuid, sizeof uuid) != 0) {
+        fprintf(stderr, "[rrdfix] %s: no file name for it in the config of hcb_rrd\n", logger);
+        return -1;
+    }
     char cmd[512];
     snprintf(cmd, sizeof cmd, "mkdir -p '%s' && cp -p " RRD_VAR_DIR "/%s* '%s'/", dir, uuid, dir);
     return system(cmd) == 0 ? 0 : -1;
@@ -372,6 +375,7 @@ static void * scan_thread(void * arg) {
 
 static void * apply_thread(void * arg) {
     (void)arg;
+    fprintf(stderr, "[rrdfix] repair started\n");
     /* the adapter must not overwrite the repair again: P1 source -> loggers off */
     rrd_meter_loggers_sync();
     char dir[128];

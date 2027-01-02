@@ -552,6 +552,21 @@ test-quit-now:
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread -o ../build-test/quit_now_test ../tests/quit_now_test.c
 	../build-test/quit_now_test
 
+# healthcheck_step.h: when "Geen internet" and "X niet bereikbaar" come and go (#197).
+.PHONY: test-healthcheck
+test-healthcheck:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -o ../build-test/healthcheck_test ../tests/healthcheck_test.c
+	../build-test/healthcheck_test
+
+# rrd_push.c: the file names of the history, also with the ids of an older Toon 1 (#196).
+.PHONY: test-rrd-uuid
+test-rrd-uuid:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -I. -Ilvgl -ffunction-sections -Wl,--gc-sections -DRRD_CFG_PATH='"../build-test/rrd_uuid.xml"' \
+	    -o ../build-test/rrd_uuid_test ../tests/rrd_uuid_test.c -pthread
+	../build-test/rrd_uuid_test
+
 # setpoint_hold.c: quick taps on + and - while the reports of earlier taps still come in (#151).
 .PHONY: test-setpoint-hold
 test-setpoint-hold:
@@ -832,4 +847,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-quby-otm test-otgw-api test-thermo-sunday test-humidity test-waterpress test-preset-temps test-degday test-nightuse test-month-report test-meter-notify test-stats-night test-stats-night-tsan test-month-note test-month-note-tsan test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-waste test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-day-avg test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-ha-gone test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-setpoint-hold test-touch-tap test-retoon-start test-data-dir test-quit-now test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-sysinfo test-ble test-radar test-camera test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove
+test: test-quby-otm test-otgw-api test-thermo-sunday test-humidity test-waterpress test-preset-temps test-degday test-nightuse test-month-report test-meter-notify test-stats-night test-stats-night-tsan test-month-note test-month-note-tsan test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-waste test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-day-avg test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-ha-gone test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-setpoint-hold test-touch-tap test-retoon-start test-data-dir test-quit-now test-healthcheck test-rrd-uuid test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-sysinfo test-ble test-radar test-camera test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove

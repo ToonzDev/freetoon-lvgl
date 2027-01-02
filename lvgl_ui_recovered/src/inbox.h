@@ -41,7 +41,7 @@ void inbox_persist(void);
  * internet / router" notices): shown only when they have been there for
  * INBOX_NETCON_HOLD_S and FreeToon's own internet check also fails.
  * Called by the healthcheck thread every round. */
-#define INBOX_NETCON_HOLD_S 600
+#define INBOX_NETCON_HOLD_S 1800     /* as FreeToon's own message: HC_NET_HOLD_S */
 void inbox_reapply(void);
 
 #endif
