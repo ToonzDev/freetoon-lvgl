@@ -49,8 +49,9 @@ void   ep_request_days(int kind, const char * l1, const char * l2, long day0, lo
  * the `hours`-long block with the lowest average all-in price. */
 int    ep_cheapest(int hours, long * start, double * avg_allin);
 
-/* Today's elec all-in prices: quartile thresholds (for cheap / expensive
- * colouring). 0 when today's prices are not known yet. */
+/* The elec all-in prices of the local day of t / of today: quartile thresholds (for
+ * cheap / expensive colouring). 0 when the prices of that day are not known yet. */
+int    ep_quartiles_at(long t, double * q1, double * q3);
 int    ep_today_quartiles(double * q1, double * q3);
 
 int    ep_busy(void);                          /* worker has queued work */

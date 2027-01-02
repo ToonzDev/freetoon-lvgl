@@ -107,6 +107,7 @@ typedef enum {
     DB_INTEG4,
     DB_SDAY,         /* solar production, day total (BACKLOG #189) */
     DB_WATER,        /* water, day total */
+    DB_PRICES,       /* Stroomprijs: the coming hours of a dynamic contract (dim_prices.c, BACKLOG #199) */
     DB_COUNT
 } dim_block_id_t;
 /* Integratie block k (0..3) as a block id, and the k of a block id (-1: not an Integratie block). */

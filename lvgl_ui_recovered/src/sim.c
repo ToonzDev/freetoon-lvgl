@@ -9094,6 +9094,116 @@ static int dt_opened(lv_obj_t * home) {
     return ok;
 }
 
+/* "dim-price-test [dir]": the block Stroomprijs of the dim screen (#199). 0 = pass. */
+#include "dim_prices.h"
+#include "energy_prices.h"
+static int dpt_n, dpt_fail;
+#define DPT(c, ...) do { dpt_n++; if (!(c)) { dpt_fail++; printf("[dim-price] FAIL %s: ", v); printf(__VA_ARGS__); printf("\n"); } } while (0)
+static int dpt_hid(lv_obj_t * o) { return lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN); }
+/* the colour in the middle of bar i, a little above (below) the line of zero */
+static uint32_t dpt_px(const dim_prices_t * d, int i, float lo, float hi) {
+    lv_area_t a;
+    lv_obj_get_coords(d->bars, &a);
+    int W = lv_area_get_width(&a), H = lv_area_get_height(&a) - lv_font_get_line_height(SF(14)) - 2;
+    int y0 = a.y1 + (int)((float)H * hi / (hi - lo)), x = a.x1 + i * W / d->slots + W / d->slots / 2 - 1;
+    return lv_color_to32(fb[(y0 + (d->v[i] < 0 ? 2 : -3)) * LV_HOR_RES + x]) & 0xffffff;
+}
+static int sim_dimprice_test(const char * dir) {
+    extern void ep_sim_seed(int extreme);
+    extern void ep_sim_known(int hours);
+    static const struct { const char * name; int w, h, dyn, extreme, known; } T[] = {
+        { "4x2", 4, 2, 1, 0, 99 }, { "2x2", 2, 2, 1, 0, 99 }, { "3x3", 3, 3, 1, 0, 99 }, { "12x3", 12, 3, 1, 0, 99 }, { "6x4", 6, 4, 1, 0, 99 },
+        { "extreme", 4, 2, 1, 1, 99 }, { "extreme_2x2", 2, 2, 1, 1, 99 }, { "late_morning", 4, 2, 1, 0, 5 }, { "last_hour", 4, 2, 1, 0, 1 },
+        { "no_prices", 2, 2, 1, 0, 0 }, { "no_contract", 2, 2, 0, 0, 99 } };
+    settings.dyn_elec_surcharge = 0.13f;
+    if (getenv("SIM_PRICE_LIVE") && dir) {                  /* only a picture, with the real prices (network) */
+        double mk;
+        settings.dyn_elec = 1;
+        for (int i = 0; i < DB_COUNT; i++) g_dim_blocks[i].visible = 0;
+        g_dim_blocks[DB_PRICES] = (dim_block_t){ 2, 2, 8, 3, 1 };
+        for (int i = 0; i < 100 && !(ep_market_at(EP_ELEC, time(NULL), &mk) && ep_market_at(EP_ELEC, time(NULL) + 12 * 3600, &mk)); i++) usleep(200000);
+        screen_dim_sim_forget();
+        lv_scr_load(screen_dim_create()); pump(70);
+        char p[300]; snprintf(p, sizeof p, "%s/dimprice_live.ppm", dir); dump_ppm(p);
+        return 0;
+    }
+    while (time(NULL) % 3600 > 3585) usleep(500000);        /* not over the hour in the middle of a check */
+    for (int t = 0; t < (int)(sizeof T / sizeof T[0]); t++) {
+        const char * v = T[t].name;
+        settings.dyn_elec = T[t].dyn;
+        ep_sim_seed(T[t].extreme);
+        ep_sim_known(T[t].known);
+        for (int i = 0; i < DB_COUNT; i++) g_dim_blocks[i].visible = 0;
+        g_dim_blocks[DB_PRICES] = (dim_block_t){ 0, 2, T[t].w, T[t].h, 1 };
+        screen_dim_sim_forget();
+        lv_scr_load(screen_dim_create()); pump(70);
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/dimprice_%s.ppm", dir, v); dump_ppm(p); }
+        const dim_prices_t * d = dim_prices_sim();
+        long now = (long)time(NULL) / 3600;
+        DPT(d->bars != NULL && d->h0 == now, "the first bar is this hour");
+        if (!d->bars) continue;
+        if (!T[t].dyn || !T[t].known) {
+            DPT(!dpt_hid(d->msg) && dpt_hid(d->bars) && dpt_hid(d->now) && dpt_hid(d->low) && dpt_hid(d->per), "no prices: a line of text only");
+            DPT(lv_label_get_text(d->msg)[0] != 0, "it says why");
+            lv_area_t m, b; lv_obj_get_coords(d->msg, &m); lv_obj_get_coords(lv_obj_get_parent(d->msg), &b);
+            DPT(m.x1 >= b.x1 && m.x2 <= b.x2 && m.y1 >= b.y1 && m.y2 <= b.y2, "the text is inside the block");
+            if (T[t].dyn) DPT(lv_area_get_height(&m) < 2 * lv_font_get_line_height(lv_obj_get_style_text_font(d->msg, 0)), "one line");
+            continue;
+        }
+        int known = 72 - 24 - (int)(now % 24), want = known < d->fit ? known : d->fit;
+        if (T[t].known < want) want = T[t].known;
+        DPT(d->n == want && d->slots == (want < 12 ? 12 : want), "%d hours of %d, %d places", d->n, want, d->slots);
+        DPT(dpt_hid(d->msg) && !dpt_hid(d->bars) && !dpt_hid(d->now), "the price and the bars");
+        double mk = 0; char e[24];
+        ep_market_at(EP_ELEC, time(NULL), &mk);
+        snprintf(e, sizeof e, "\u20ac %.2f", ep_allin(EP_ELEC, mk));
+        if (settings.language != LANG_EN) for (char * c = e; *c; c++) if (*c == '.') *c = ',';
+        DPT(!strcmp(lv_label_get_text(d->now), e), "\"%s\" is not %s", lv_label_get_text(d->now), e);
+        /* the labels of the top line: inside the block, not on each other, above the bars */
+        lv_obj_t * o[3] = { d->now, d->per, d->low };
+        lv_area_t a[3], b; lv_obj_get_coords(lv_obj_get_parent(d->now), &b);
+        for (int i = 0, last = b.x1 - 1; i < 3; i++) {
+            lv_obj_get_coords(o[i], &a[i]);
+            if (dpt_hid(o[i]) || !lv_label_get_text(o[i])[0]) continue;
+            DPT(a[i].x1 > last && a[i].x2 <= b.x2 && a[i].y1 >= b.y1, "label %d is in its place", i);
+            last = a[i].x2;
+        }
+        if (T[t].w >= 4 && T[t].known > 1) DPT(!dpt_hid(d->low) && !dpt_hid(d->per), "room for the cheapest time and per kWh");
+        lv_area_t ba; lv_obj_get_coords(d->bars, &ba);
+        DPT(ba.x1 >= b.x1 && ba.x2 <= b.x2 && ba.y2 <= b.y2 && ba.y1 >= a[0].y2 - 1, "the bars are inside the block, under the price");
+        /* the cheapest two hours are green, the dearest hour is orange (with a whole day known), and so on the screen */
+        long cs = 0; double ca;
+        int hc = ep_cheapest(2, &cs, &ca); cs = cs / 3600 - now;
+        DPT(hc == (T[t].known > 1), "a cheapest time needs two hours");
+        if (hc && cs + 1 < d->n) DPT(d->c[cs] == DP_CHEAP && d->c[cs + 1] == DP_CHEAP, "the cheapest hours are green");
+        float lo = 0, hi = 0.05f; int top = 0, neg = 0;
+        for (int i = 0; i < d->n; i++) { if (d->v[i] > hi) hi = d->v[i]; if (d->v[i] < lo) lo = d->v[i]; if (d->v[i] > d->v[top]) top = i; neg |= d->v[i] < 0; }
+        if (T[t].known > 24) DPT(d->c[top] == DP_DEAR, "the dearest hour is orange");
+        if (T[t].extreme && d->n >= 24) DPT(neg, "a price below zero is in it");
+        static const uint32_t C[] = { 0, 0x4aa3ff, 0x3ccf7a, 0xff9a3c };
+        int bad = 0;
+        for (int i = 0; i < d->n; i++) if (d->v[i] > 0.05f * hi || d->v[i] < -0.05f * hi) {
+            uint32_t w = lv_color_to32(lv_color_hex(C[d->c[i]])) & 0xffffff;
+            if (dpt_px(d, i, lo, hi) != w) bad++;
+        }
+        DPT(!bad, "%d bars do not have their colour on the screen", bad);
+    }
+    /* + Tegel offers the block only with a dynamic contract */
+    for (int dyn = 0; dyn < 2; dyn++) {
+        const char * v = "editor";
+        settings.dyn_elec = dyn;
+        for (int i = 0; i < DB_COUNT; i++) g_dim_blocks[i].visible = 0;
+        screen_dim_layout_editor_show(); pump(20);
+        lt_tap_obj(screen_dim_layout_editor_sim_obj(11)); pump(10);
+        lv_obj_t * first = screen_dim_layout_editor_sim_obj(14);
+        DPT(first && !!ect_find_label(lv_obj_get_parent(first), dim_block_name(DB_PRICES)) == dyn, "dynamic contract %d: + Tegel", dyn);
+        if (dir && dyn) { char p[300]; snprintf(p, sizeof p, "%s/dimprice_editor.ppm", dir); dump_ppm(p); }
+        screen_dim_layout_editor_close(); pump(5);
+    }
+    printf("[dim-price] %d checks, %d failed\n", dpt_n, dpt_fail);
+    return dpt_fail ? 1 : 0;
+}
+
 /* The step of - and + and of the ring (settings.setpoint_step): 0.1, 0.5 or 1 degree. */
 static void dt_steps(void) {
     static const struct { int step, from, up, down; } T[] = {
@@ -12133,6 +12243,7 @@ int main(int argc, char ** argv) {
      * the layout editor (Inhoud), which a long press on that tile opens. `toonui-sim hue-tile-test [dir]`: 0 = pass. */
     if (!strcmp(mode, "stats-sun-test")) return sim_stats_sun_test(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "dim-bars-test")) return sim_dimbars_test(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "dim-price-test")) return sim_dimprice_test(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "day-totals-test")) return sim_daytot_test(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "hue-tile-test")) {
         const char * dir = (argc > 2) ? argv[2] : NULL;

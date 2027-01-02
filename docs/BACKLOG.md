@@ -1725,6 +1725,12 @@
 - **Built**, for 1.0.56: Scherm, Verbruik, "Streepje voor het gemiddelde" (`dim_avg_mark`, default 0), for gas, electricity, panels and water. Without the line the full bar is always what was chosen in Schalen (with it, a normal day above that makes the scale longer). A full bar of the panels and the water is still twice a normal day.
 - **Tests**: `dim-bars-test`, `formstest` (display).
 
+### 199. The electricity price of the coming hours on the dim screen
+- **Request** (a user with a dynamic contract, 2027-01-02): see the rates of the coming hours on the dim screen.
+- **Built**, for 1.0.56: the dim block Stroomprijs (`DB_PRICES`, `dim_prices.c`), hidden until added, and offered in "+ Tegel" only with a dynamic electricity contract. The all-in price now, a bar per hour from this hour on (12 to 36, by the width and what is known) and the start of the cheapest two hours. Colours and rules as on Energieprijzen: cheap and expensive against the quartiles of the day of that hour (`ep_quartiles_at()`). A price below zero hangs under a line at zero. Nothing extra is fetched: the prices were there already.
+- **Not in it**: gas (one price a day), and the same block on the home screen (the Energie tile shows the price of now and the cheapest hour).
+- **Tests**: `dim-price-test` in the simulator.
+
 ### 187. App tiles and dim blocks, with Klok Studio as the first app
 - **Status**: step 1 (app tiles on the home screen) and the SDK with an example built on 2027-01-02, for 1.0.55. Step 2 (dim blocks) and the label in the Marktplaats built the same day, for 1.0.56; Klok Studio as an app is still to do. Measured with the example as a whole page, rain and smoke all the time: 21 % CPU on a Toon 2 (10 to 20 steps a second), 26 % on a Toon 1 (7 to 9), memory about the same as without. As a dim block on a Toon 1, with rain: 1 to 2 % CPU, no more than FreeToon uses on the home screen. To do: a tile that calls itself without end is not caught by the guard (the crash handler has no stack of its own; `sigaltstack` is not in the ABI baseline); let Hein-Jan and the maker of the "house with weather" try it before the contract is fixed.
 - **What**: an app from the Marktplaats can bring its own tile and dim block. Klok Studio moves out of FreeToon and becomes the first one. Design of the tiles: `docs/TILE-PLUGIN-PLAN.md`.

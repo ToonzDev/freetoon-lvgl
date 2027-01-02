@@ -231,6 +231,7 @@ Met **Instellingen → Weergave → Tegelindeling → Dimscherm** (onderaan) ste
 - Weer nu, Weer strip, Neerslag, Radar
 - Afval, Familie, Ventilatie, Agenda
 - Stroom, Gas, Stroom dag, Zon, Zon vandaag, Water vandaag
+- Stroomprijs (met een dynamisch stroomcontract): de prijs van nu, een balk per uur voor de komende uren en wanneer stroom het goedkoopst is. Groen is goedkoop, oranje is duur. De prijzen van morgen komen rond 13:00 uur. Een breder blok laat meer uren zien. Dit blok staat pas bij **+ Tegel** als je je [dynamische contract](#7-statistieken) hebt ingesteld.
 - Binnenklimaat, en tot vier keer Integratie (een app of apparaat naar keuze)
 
 ![Dim indeling](handleiding/14-dim-indeling.png)

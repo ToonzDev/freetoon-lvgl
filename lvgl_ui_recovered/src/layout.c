@@ -577,6 +577,7 @@ static const dim_block_t DIM_DEFAULTS[DB_COUNT] = {
     [DB_INTEG4]   = { 0, 4, 3, 2, 0 },
     [DB_SDAY]     = { 9, 5, 3, 1, 0 },   /* solar day total (default hidden) */
     [DB_WATER]    = { 0, 5, 3, 1, 0 },   /* water day total (default hidden) */
+    [DB_PRICES]   = { 0, 4, 4, 2, 0 },   /* Stroomprijs (default hidden) */
 };
 
 void dim_layout_reset_default(void) {
@@ -660,6 +661,7 @@ const char * dim_block_name(int id) {
         case DB_RADAR:    return "Radar";
         case DB_SDAY:     return tr("Zon vandaag", "Solar today");
         case DB_WATER:    return tr("Water vandaag", "Water today");
+        case DB_PRICES:   return tr("Stroomprijs", "Power price");
     }
     return "?";
 }

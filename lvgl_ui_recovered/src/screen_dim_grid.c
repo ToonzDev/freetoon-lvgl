@@ -21,6 +21,7 @@
 #include "homewizard.h"
 #include "day_avg.h"
 #include "day_totals.h"
+#include "dim_prices.h"
 #include "energy.h"
 #include "homeassistant.h"
 #include "packages.h"
@@ -112,7 +113,7 @@ static uint32_t dim_block_accent(int id) {
     case DB_WASTE:                  return 0x88dd66;
     case DB_FAMILY:                 return 0xff8866;
     case DB_VENT:                   return 0x66bbdd;
-    case DB_ENERGY: case DB_EDAY:   return 0xaa77ff;
+    case DB_ENERGY: case DB_EDAY: case DB_PRICES: return 0xaa77ff;
     case DB_GAS:                    return 0xff9f43;
     case DB_SOLAR: case DB_SDAY:    return 0xffc53d;
     case DB_WATER:                  return 0x44aaff;
@@ -1068,6 +1069,7 @@ static void refresh_cb(lv_timer_t * t) {
     if (lv_scr_act() != scr_root) return;
     dim_climate_update();
     dim_boiler_update();
+    dim_prices_update(dim_grey());
     dim_integ_update();
     tile_app_frame();
     dim_dial_update();
@@ -1874,6 +1876,14 @@ lv_obj_t * screen_dim_grid_create(void) {
         dim_bo_pres = dim_boiler_row(col, rw, tr("Druk", "Pressure"),    vf);
         dim_bo_mod  = dim_boiler_row(col, rw, tr("Modulatie", "Modulation"), vf);
         dim_boiler_update();
+    }
+
+    /* ---- Stroomprijs (DB_PRICES): now and the coming hours, dynamic contract ---- */
+    if (g_dim_blocks[DB_PRICES].visible) {
+        int pbw = 0, pbh = 0;
+        lv_obj_t * bx = dim_box(DB_PRICES, &pbw, &pbh);
+        dim_prices_create(bx, pbw, pbh);
+        dim_prices_update(dim_grey());
     }
 
     /* ---- Thermostaat (rond) (DB_DIAL): read-only dial. Both Toons. ---- */

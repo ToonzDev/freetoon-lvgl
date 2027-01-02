@@ -553,6 +553,7 @@ static void open_add_modal(lv_event_t * e) {
         if (i == DB_CLIMATE) continue;     /* Toon 1 has no humidity / air sensor */
 #endif
         if (edit_dim[i].visible) continue;
+        if (i == DB_PRICES && !settings.dyn_elec) continue;     /* one price all day: nothing to show */
         /* the Integratie blocks: only the first one that is not placed ("Integratie", "Integratie 2", ...
          * sort in that order), so the list offers one more until all four are on the screen */
         if (dim_integ_index(i) >= 0) {

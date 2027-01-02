@@ -675,6 +675,13 @@ void ep_sim_seed(int extreme) {
     h_merge(EP_ELEC, hr, pe, n);
     h_merge(EP_GAS, hr, pg, n);
 }
+/* after ep_sim_seed(): only the first `hours` hours from now on are known (before 13:00 tomorrow is not) */
+void ep_sim_known(int hours) {
+    int32_t end = (int32_t)(time(NULL) / 3600) + hours;
+    pthread_mutex_lock(&g_mtx);
+    for (int i = 0; i < Hn; i++) if (H[i].hr >= end) H[i].p[EP_ELEC] = NAN;
+    pthread_mutex_unlock(&g_mtx);
+}
 #endif
 
 double ep_allin(int com, double market) {
@@ -779,9 +786,10 @@ static int cmp_d(const void * a, const void * b) {
     return (x > y) - (x < y);
 }
 
-int ep_today_quartiles(double * q1, double * q3) {
+int ep_today_quartiles(double * q1, double * q3) { return ep_quartiles_at(now_s(), q1, q3); }
+int ep_quartiles_at(long at, double * q1, double * q3) {
     ep_start();
-    time_t t = (time_t)now_s();
+    time_t t = (time_t)at;
     struct tm tm;
     localtime_r(&t, &tm);
     tm.tm_hour = 0; tm.tm_min = 0; tm.tm_sec = 0; tm.tm_isdst = -1;
