@@ -9271,7 +9271,9 @@ static int sim_apptiletest(const char * part, const char * dir) {
     int u = at_count("updates");
     at_wait(1500);
     at_check(at_count("updates") <= u + 1, "nothing changed: no update (but for a new minute)");
-    toon_state.setpoint += 1; at_wait(1500);
+    /* look at the update with this bit, not at the last one: a new minute right after it is an update too */
+    u = at_count("updates"); toon_state.setpoint += 1;
+    for (int i = 0; i < 40 && !(at_count("updates") > u && (at_count("bits") & 4)); i++) at_wait(50);
     at_check(at_count("bits") == 4 || at_count("bits") == 5, "the setpoint changed: the bit of the thermostat only");
     at_check(at_count("setpoint10") == (int)lroundf(toon_state.setpoint * 10), "and it reads the new setpoint");
     sim_tap(DISP_HOR / 4, DISP_VER / 4);
