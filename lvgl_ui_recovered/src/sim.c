@@ -8962,7 +8962,8 @@ static int wp_gone(void)       { return wallpaper_img() == NULL; }
 static lv_obj_t * wp_cell(int i) { return settings_wallpaper_sim_obj(10 + i); }
 static int wp_thumbs_done(void) { return wallpaper_thumbs_state() != WALL_BUSY; }
 static int wp_until(int (*done)(void), int ms);
-static int wp_has(int k) { const wall_photo_t * p = wallpaper_gallery_get(k); return p && p->thumb.px; }   /* its preview is in memory */
+extern int settings_wallpaper_sim_drawn(int k);
+static int wp_has(int k) { return settings_wallpaper_sim_drawn(k); }   /* its preview is on the screen */
 static int wp_prev(int k) { return wp_cell(2 + k) && wp_until(wp_thumbs_done, 30000) && wp_has(k); }        /* its tab opens, the preview comes */
 static int wp_marked(int i) { return wp_cell(i) && !lv_obj_has_flag(lv_obj_get_child(wp_cell(i), -1), LV_OBJ_FLAG_HIDDEN); }
 static int wp_file(const char * n) { char p[300]; snprintf(p, sizeof p, "%s/freetoon_wall/%s", getenv("TOONUI_DATA_DIR"), n); return access(p, R_OK) == 0; }
@@ -9211,6 +9212,12 @@ static int sim_dimphototest(const char * dir) {
             pump(20);
             lv_obj_get_coords(tb->bar, &ba); lv_obj_get_coords(lv_obj_get_child(tb->bar, N), &la);
             wp_check(la.x1 >= ba.x1 && la.x2 <= ba.x2 && lv_obj_get_scroll_right(tb->bar) == 0, "and its tab is completely in sight");
+            {   /* to and fro: a new preview often gets the address of the one that was just freed */
+                int ok = 1;
+                for (int i = 0; i < 12; i++) ok &= wp_prev(i & 1);
+                wp_check(ok, "switching tabs: each time the preview is drawn");
+                wp_prev(1);
+            }
             fo_layout("wallpaper, the last of 24"); wp_shot(dir, "venster_tien_laatste");
             lv_event_send(lv_obj_get_child(tb->bar, N / 2), LV_EVENT_CLICKED, NULL); pump(20);
             wp_check(lv_obj_get_scroll_left(tb->bar) > 0 && lv_obj_get_scroll_right(tb->bar) > 0, "one in the middle: tabs at both sides");

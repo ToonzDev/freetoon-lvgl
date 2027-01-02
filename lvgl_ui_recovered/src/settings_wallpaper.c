@@ -166,6 +166,7 @@ static void cell(int k, const char * name, const cam_pic_t * pic) {
     const int in = PIC_IN - 3;                       /* children count from inside the border */
     w_k[i] = k;
     w_cell[i] = c;
+    w_dsc[i].data = NULL;                            /* thumbs() compares it: a new preview can have the address of a freed one */
     if (pic && pic->px) cell_pic(i, pic);
     else {
         lv_obj_t * b = lv_obj_create(c);
@@ -442,6 +443,15 @@ void open_wallpaper_modal(int slot, void (*closed)(void)) {
 
 #ifdef SIM
 ui_tabs_t * settings_wallpaper_sim_tabs(void) { return &w_tabs; }
+/* The preview of photo k is really in its cell, not only in memory */
+int settings_wallpaper_sim_drawn(int k) {
+    const wall_photo_t * p = wallpaper_gallery_get(k);
+    for (int i = 0; p && p->thumb.px && i < w_n; i++) {
+        lv_obj_t * im = w_k[i] == k ? lv_obj_get_child(w_cell[i], 0) : NULL;
+        if (im && lv_obj_check_type(im, &lv_img_class)) return ((const lv_img_dsc_t *)lv_img_get_src(im))->data == (const uint8_t *)p->thumb.px;
+    }
+    return 0;
+}
 /* 0 the grid, 1 the popup of the own photo, 10 the cell none, 11 own, 12+k photo k of the gallery: it opens the tab the photo is in */
 lv_obj_t * settings_wallpaper_sim_obj(int which) {
     if (which == 0) return w_grid;
