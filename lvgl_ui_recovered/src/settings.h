@@ -714,6 +714,9 @@ typedef struct {
      * month_told: the month of the last one (yyyymm), 0 = none yet. Appended at the end (plugin ABI). */
     int  month_note;
     int  month_told;
+    /* One change of the temperature by hand (-, + and the ring), in tenths of a degree: 1, 5 (the default) or 10.
+     * Read it with thermostat_step(). Appended at the end (plugin ABI). */
+    int  setpoint_step;
 } settings_t;
 
 #define FORECAST_AUTO   0

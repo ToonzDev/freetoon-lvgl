@@ -5670,6 +5670,22 @@ static void ketel_comfort_checks(const char * dir, const char * v) {
     lv_obj_t * pre = settings_heat_sim_obj(20), * cs = settings_heat_sim_obj(21), * cst = settings_heat_sim_obj(22);
     lv_obj_t * meet = settings_heat_sim_obj(23), * show = settings_heat_sim_obj(24);
     kt_shot(dir, "comfort_uit");
+    {   /* the step of - and +: three choices, 0.5 at first */
+        static const char * const N[3] = { "0,1\xc2\xb0", "0,5\xc2\xb0", "1\xc2\xb0" }, * const E[3] = { "0.1\xc2\xb0", "0.5\xc2\xb0", "1\xc2\xb0" };
+        static const int T[3] = { 1, 5, 10 };
+        fo_check(settings.setpoint_step == 5, "Comfort: - and + go by half a degree at first", v);
+        for (int k = 0; k < 4; k++) {
+            int i = k == 3 ? 1 : k == 0 ? 2 : k == 1 ? 0 : 1;
+            lv_obj_t * l = ect_find_label(lv_layer_top(), settings.language == LANG_EN ? E[i] : N[i]);
+            if (!l) l = ect_find_label(lv_scr_act(), settings.language == LANG_EN ? E[i] : N[i]);
+            fo_check(l != NULL, "Comfort: the choice of the step is there", v);
+            if (!l) break;
+            lv_obj_scroll_to_view_recursive(l, LV_ANIM_OFF); pump(5);
+            lv_area_t a; lv_obj_get_coords(l, &a); sim_tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2); pump(5);
+            fo_check(settings.setpoint_step == T[i], "Comfort: a tap on a step chooses it", v);
+        }
+        lv_obj_scroll_to_view_recursive(pre, LV_ANIM_OFF); pump(5);
+    }
     fo_check(!lv_obj_has_state(pre, LV_STATE_CHECKED) && !lv_obj_has_state(cs, LV_STATE_CHECKED), "Comfort: pre-heating and the correction are off", v);
     fo_check(ui_form_is_off(cst), "Comfort: the correction stays in view, dimmed, while it is off", v);
     fo_check(kt_text_is(meet, "20.5\xc2\xb0") && kt_text_is(show, "20.5\xc2\xb0"), "Comfort: off, what the Toon measures is what the screen shows", v);
@@ -9057,6 +9073,30 @@ static int dt_opened(lv_obj_t * home) {
     return ok;
 }
 
+/* The step of - and + and of the ring (settings.setpoint_step): 0.1, 0.5 or 1 degree. */
+static void dt_steps(void) {
+    static const struct { int step, from, up, down; } T[] = {
+        { 5, 195, 200, 190 }, { 5, 203, 205, 200 }, { 1, 195, 196, 194 }, { 10, 200, 210, 190 }, { 10, 205, 210, 200 }, { 7, 195, 200, 190 } };
+    dt_where = "step";
+    dt_home("6,4"); dt_reset();
+    lv_obj_t * g = DT_RING;
+    int was = settings.setpoint_step;
+    for (unsigned i = 0; i < sizeof T / sizeof T[0]; i++) for (int up = 0; up < 2; up++) for (int ring = 0; ring < 2; ring++) {
+        settings.setpoint_step = T[i].step;
+        dt_reset(); toon_state.setpoint = (float)T[i].from / 10; pump(60);
+        int want = up ? T[i].up : T[i].down; char b[16], w[80]; snprintf(b, sizeof b, "%d.%d", want / 10, want % 10);
+        snprintf(w, sizeof w, "%s: step %d, %d %c is %d", ring ? "ring" : "tile", T[i].step, T[i].from, up ? '+' : '-', want);
+        if (ring) { dt_tap(thermo_ring_sim_obj(g, up ? 2 : 1)); dt_check(dt_big(g, b) && dt_sp(want), w); }
+        else { if (up) thermostat_setpoint_increase(); else thermostat_setpoint_decrease(); dt_check(dt_sp(want), w); }
+    }
+    settings.setpoint_step = 1; dt_reset();
+    dt_drag(g, 195, 213, 1); int sp = (int)(toon_state.setpoint * 10 + 0.5f); dt_check(sp >= 211 && sp <= 215, "0.1: the ring stops at a tenth");
+    settings.setpoint_step = 10; dt_reset();
+    dt_drag(g, 195, 213, 1); dt_check(dt_sp(210), "1: the ring stops at a whole degree");
+    dt_drag(g, 210, 55, 1); dt_check(dt_sp(60), "1: to the lowest"); dt_reset(); dt_drag(g, 195, 310, 1); dt_check(dt_sp(300), "1: to the highest");
+    settings.setpoint_step = was; dt_reset();
+}
+
 static void dt_run(const char * size, int stands, const char * dir) {
     dt_where = size;
     dt_home(size); dt_reset();
@@ -9391,6 +9431,7 @@ static int sim_apptiletest(const char * part, const char * dir) {
 static int sim_dialtest(const char * dir) {
     settings.boost_until = 0;
     ui_init(); pump(40);
+    dt_steps();
     dt_run("6,4", 1, dir);         /* wide: the stands in a column */
     dt_run("3,5", 1, NULL);        /* tall: under the ring */
     dt_run("2,2", 0, NULL);        /* the ring alone, small */

@@ -14,8 +14,10 @@
 
 /* setpoint */
 int thermostat_set_setpoint(float temp);       /* temporary, as +/- on the stock UI */
-int thermostat_setpoint_increase(void);
+int thermostat_setpoint_increase(void);        /* - and +: one step (settings.setpoint_step) */
 int thermostat_setpoint_decrease(void);
+int thermostat_step(void);                      /* that step, in tenths of a degree: 1, 5 or 10 */
+int thermostat_setpoint_next(int tenths, int up);   /* the next whole step above or below it: 20.5 in steps of 1 is 21 or 20 */
 int thermostat_setpoint_user(float temp);       /* a setpoint the user typed / dragged */
 
 /* program and presets (0 comfort, 1 home, 2 sleep, 3 away, -1 manual) */

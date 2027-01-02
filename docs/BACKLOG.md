@@ -1696,6 +1696,15 @@
 - **Fixed**, for 1.0.56: a bar gets exactly the place of the bar that was just removed, as does the same block again. Another block gets the largest size that fits, first in the place that came free. With no room nothing is placed, and the line at the top says so.
 - **Tests**: `layouttest` in the simulator ("dim add").
 
+### 194. The step of - and +: a tenth, a half or a whole degree
+- **Request** (2027-01-02): choose whether the temperature changes by 1, 0.5 or 0.1 degree by hand.
+- **Built**, for 1.0.56: Ketel, Comfort, "Thermostaat: stap van - en +" (`setpoint_step`, tenths, default 5). For - and + on every tile and on the thermostat screen, and for the ring. A tap goes to the next multiple of the step (20.5 in steps of 1: 21 or 20), so a whole degree never stays on a half. Each Toon has its own, also a client. The web pages, Telegram and Home Assistant send a temperature, not a step: no change there.
+- **Tests**: `dial-tile-test` ("step"), `formstest` (Comfort).
+
+### 195. The knob of the ring at 6 and 30 degrees
+- **Seen** in the simulator (2027-01-02): with the setpoint at the end of the range a drag from the middle of the knob does not move it; it counts as a tap on the - or + button, whose touch area (`ext_click_area`) is larger than the button and lies over half of the knob there. Not urgent: 6 and 30 are hardly used, and the other button works.
+- **Idea**: a hit test on the two buttons that leaves a touch outside the button itself to the knob.
+
 ### 187. App tiles and dim blocks, with Klok Studio as the first app
 - **Status**: step 1 (app tiles on the home screen) and the SDK with an example built on 2027-01-02, for 1.0.55. Step 2 (dim blocks) and the label in the Marktplaats built the same day, for 1.0.56; Klok Studio as an app is still to do. Measured with the example as a whole page, rain and smoke all the time: 21 % CPU on a Toon 2 (10 to 20 steps a second), 26 % on a Toon 1 (7 to 9), memory about the same as without. As a dim block on a Toon 1, with rain: 1 to 2 % CPU, no more than FreeToon uses on the home screen. To do: a tile that calls itself without end is not caught by the guard (the crash handler has no stack of its own; `sigaltstack` is not in the ABI baseline); let Hein-Jan and the maker of the "house with weather" try it before the contract is fixed.
 - **What**: an app from the Marktplaats can bring its own tile and dim block. Klok Studio moves out of FreeToon and becomes the first one. Design of the tiles: `docs/TILE-PLUGIN-PLAN.md`.

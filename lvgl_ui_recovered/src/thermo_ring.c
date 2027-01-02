@@ -78,8 +78,9 @@ static const uint8_t STEP_PREFIX[6] = { 0, 0, 0, 0, 128, 255 };      /* the word
 static void flame_col(ring_t * r, uint32_t c) { if (c != r->fcol) { r->fcol = c; lv_obj_set_style_img_recolor(r->flame, lv_color_hex(c), 0); } }
 static void tap_col(ring_t * r, uint32_t c)   { if (c != r->tcol) { r->tcol = c; lv_obj_set_style_img_recolor(r->tap, lv_color_hex(c), 0); } }
 
-static int snap(int v) {       /* 0.5 °C steps */
-    v = (v + 2) / 5 * 5;
+static int snap(int v) {       /* the steps of the setting: 0.1, 0.5 or 1 °C */
+    int s = thermostat_step();
+    v = (v + s / 2) / s * s;
     return v < SP_MIN ? SP_MIN : v > SP_MAX ? SP_MAX : v;
 }
 
@@ -94,8 +95,6 @@ static int cur_setpoint(void) {
 static void adjusting(ring_t * r) { r->adj_until = time(NULL) + ADJ_SECONDS; }
 
 static void apply_cb(void * ctx) { thermo_boost_forget(); thermostat_setpoint_user((int)(intptr_t)ctx / 10.0f); }
-static void up_cb(void * ctx)    { (void)ctx; thermo_boost_forget(); thermostat_setpoint_increase(); }
-static void down_cb(void * ctx)  { (void)ctx; thermo_boost_forget(); thermostat_setpoint_decrease(); }
 
 static void hold(int v) { g_hold_val = v; g_hold_until = time(NULL) + HOLD_SECONDS; }
 
@@ -161,11 +160,11 @@ static void on_step(lv_event_t * e) {
     int up = lv_event_get_current_target(e) == r->pl;
     int cur = cur_setpoint();
     if (cur < SP_MIN) cur = 170;     /* no setpoint known yet: step from 17.0 °C */
-    int v = snap(cur + (up ? 5 : -5));
+    int v = snap(thermostat_setpoint_next(cur, up));
     lv_arc_set_value(r->arc, v);
     hold(v);
     adjusting(r);
-    pin_gate(up ? up_cb : down_cb, NULL);
+    pin_gate(apply_cb, (void *)(intptr_t)v);          /* what the ring shows is what is sent */
     ring_update(r);
 }
 

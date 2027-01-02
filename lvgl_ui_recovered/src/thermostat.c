@@ -24,12 +24,19 @@
 #define RT (platform_is_retoon() && !settings.client_mode)
 
 int thermostat_set_setpoint(float temp)      { return RT ? retoon_set_setpoint(temp) : boxtalk_set_setpoint(temp); }
-int thermostat_setpoint_increase(void) {
-    return RT ? retoon_set_setpoint(toon_state.setpoint + 0.5f) : boxtalk_setpoint_increase();
+int thermostat_step(void) {
+    return settings.setpoint_step == 1 || settings.setpoint_step == 10 ? settings.setpoint_step : 5;
 }
-int thermostat_setpoint_decrease(void) {
-    return RT ? retoon_set_setpoint(toon_state.setpoint - 0.5f) : boxtalk_setpoint_decrease();
+int thermostat_setpoint_next(int tenths, int up) {
+    int s = thermostat_step();
+    return up ? (tenths / s + 1) * s : (tenths + s - 1) / s * s - s;
 }
+static int one_step(int up) {
+    float cur = toon_state.setpoint < 5.0f ? 17.0f : toon_state.setpoint;     /* not known yet: from 17 */
+    return thermostat_setpoint_user((float)thermostat_setpoint_next((int)(cur * 10.0f + 0.5f), up) / 10.0f);
+}
+int thermostat_setpoint_increase(void)       { return one_step(1); }
+int thermostat_setpoint_decrease(void)       { return one_step(0); }
 int thermostat_setpoint_user(float temp)     { return RT ? retoon_set_setpoint(temp) : boxtalk_setpoint_user(temp); }
 int thermostat_set_program(int preset)       { return RT ? retoon_set_program(preset) : boxtalk_set_program(preset); }
 int thermostat_set_manual(void)              { return RT ? retoon_set_manual() : boxtalk_set_manual(); }

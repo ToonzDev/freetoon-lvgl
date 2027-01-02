@@ -389,6 +389,15 @@ static void on_pre(lv_event_t * e) {
     c_pre_shown = -1;                         /* if the send failed, toon_state is unchanged and this flips it back */
 }
 
+/* One tap on - or + of the thermostat, in tenths of a degree. */
+static const int STEP_T[3] = { 1, 5, 10 };
+static void on_sp_step(lv_event_t * e) {
+    int i = ui_form_modes_get(lv_event_get_target(e));
+    if (i < 0 || i > 2 || settings.setpoint_step == STEP_T[i]) return;
+    settings.setpoint_step = STEP_T[i];
+    settings_save();
+}
+
 /* The two numbers of the result: what the Toon measures and what the screen shows. */
 static void corr_result(void) {
     char b[24];
@@ -555,7 +564,14 @@ void ketel_comfort_build(lv_obj_t * page, int W) {
     c_res_note = ui_form_note(&g, tr("Toon gaat regelen op de temperatuur die het scherm toont.",
                                      "The Toon will control on the temperature the screen shows."));
     ui_form_group_end(&g);
-    ui_form_end(&g0);
+    y = ui_form_end(&g0);
+
+    static const char * const STEP_N[3] = { "0,1" DEG, "0,5" DEG, "1" DEG }, * const STEP_E[3] = { "0.1" DEG, "0.5" DEG, "1" DEG };
+    ui_form_t h = ui_form_begin(page, 0, y, W);
+    int st = thermostat_step();
+    ui_form_choice(&h, 1, tr("Thermostaat: stap van - en +", "Thermostat: step of - and +"),
+                   settings.language == LANG_EN ? STEP_E : STEP_N, 3, st == 1 ? 0 : st == 10 ? 2 : 1, on_sp_step, NULL);
+    ui_form_end(&h);
     if (!heat_readonly() && (!platform_is_retoon() || settings.client_mode)) boxtalk_get_temp_offset();
     comfort_tick();
 }

@@ -2304,22 +2304,7 @@ static void note_temp_override(void) {
     }
 }
 
-int boxtalk_setpoint_increase(void) {
-    note_temp_override();
-    float cur = toon_state.setpoint;
-    if (cur < 5.0f) cur = 17.0f;  /* fallback if not yet known */
-    return boxtalk_set_setpoint(cur + 0.5f);
-}
-
-int boxtalk_setpoint_decrease(void) {
-    note_temp_override();
-    float cur = toon_state.setpoint;
-    if (cur < 5.0f) cur = 17.0f;
-    return boxtalk_set_setpoint(cur - 0.5f);
-}
-
-/* An absolute setpoint chosen by the user on the home screen (the round
- * thermostat tile's dial): same override bookkeeping as +/-. */
+/* A setpoint chosen by the user: with -, + or the ring. */
 int boxtalk_setpoint_user(float temp) {
     note_temp_override();
     return boxtalk_set_setpoint(temp);

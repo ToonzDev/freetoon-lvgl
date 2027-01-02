@@ -92,11 +92,7 @@ int boxtalk_running(void);
    Called from main thread; thread-safe via internal lock. */
 int boxtalk_set_setpoint(float temp);
 
-/* Manual increase / decrease — these call ManualSetpointIncrease/Decrease
-   actions on happ_thermstat (the same verbs qt-gui uses for +/- buttons). */
-int boxtalk_setpoint_increase(void);
-int boxtalk_setpoint_decrease(void);
-/* Absolute setpoint from a user control (dial); like +/- a temporary override. */
+/* A setpoint chosen by the user (-, + or the ring): a temporary override. */
 int boxtalk_setpoint_user(float temp);
 
 void boxtalk_request_setpoint_refresh(void);
