@@ -356,7 +356,9 @@ static void * scan_thread(void * arg) {
                           F->offset / L->unit, L->unit_txt, tm.tm_mday, tm.tm_mon + 1);
         }
         if (F->n_rebuild_h)
-            o += snprintf(txt + o, sizeof txt - (size_t)o, tr("%s%d uurwaarden herstellen", "%s%d hourly values to rebuild"),
+            o += snprintf(txt + o, sizeof txt - (size_t)o,
+                          F->n_rebuild_h == 1 ? tr("%s%d uurwaarde herstellen", "%s%d hourly value to rebuild")
+                                              : tr("%s%d uurwaarden herstellen", "%s%d hourly values to rebuild"),
                           F->step ? ", " : "", F->n_rebuild_h);
         o += snprintf(txt + o, sizeof txt - (size_t)o, "\n");
         if (F->multi_step)

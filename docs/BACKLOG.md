@@ -1709,7 +1709,8 @@
 - **Seen** (a forum user with a Toon 1, 2027-01-02): "Reservekopie mislukt", nothing repaired, and no reason in the log.
 - **Cause**: the history files of an older Toon 1 are not named after a uuid but `eneco-001-123456:hcb_config_6154C701849` (also on .24). `rrd_logger_uuid()` took only 0-9, a-f and `-`, so there was no file name to copy. In FreeToon since the repair exists; "Sluit de grafiek aan" had it too.
 - **Fixed**, for 1.0.56: `id_ok()` in `rrd_push.c` also takes letters, `_` and `:`, for the devices of the loggers too. The log says when a repair starts, and why a file name cannot be used.
-- **Tests**: `make test-rrd-uuid`.
+- **Tests**: `make test-rrd-uuid`. On .24 (2027-01-02) with one wrong hourly gas value: found, backup made, repaired.
+- **Idea**: a day with more than 50 kWh in a house that uses little (an electric car on the charger) counts as a jump. A jump back is always wrong, a jump up may be real.
 - **Open**: in the history of that user a third counter is mixed into both normal and low tariff, which gives 12 and 5 jumps in 120 days; the repair leaves several jumps alone. What writes it is not known. On the same Toon `elec_solar_quantity` and `elec_solar_flow` are switched off every 10 minutes, and the config keeps the old device.
 
 ### 197. "Buienradar (weer) niet bereikbaar" while the Wi-Fi was away
