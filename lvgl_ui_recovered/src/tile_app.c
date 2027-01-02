@@ -137,9 +137,12 @@ static int off_has(const char * id, const struct stat * st) {
     fclose(f);
     return hit;
 }
+static struct { char id[INTEG_ID_MAX]; long mtime, size; } g_off;    /* the one of the last run, also when the flash is full */
 static void off_set(const char * id, const struct stat * st) {      /* st NULL: out of the list */
     char p[300], tmp[310], line[160], keep[2048] = "";
     size_t o = 0, k = strlen(id);
+    if (st) { snprintf(g_off.id, sizeof g_off.id, "%s", id); g_off.mtime = (long)st->st_mtime; g_off.size = (long)st->st_size; }
+    else if (!strcmp(g_off.id, id)) g_off.id[0] = 0;
     FILE * f = fopen(off_path(p, sizeof p), "r");
     if (f) {
         while (fgets(line, sizeof line, f))
@@ -222,7 +225,7 @@ static void mod_load(mod_t * m, const char * path, const struct stat * st) {
     m->mtime = (long)st->st_mtime; m->size = (long)st->st_size; m->ino = (unsigned long)st->st_ino;
     m->p = NULL;
     m->lo = m->hi = 0;
-    if (off_has(m->id, st)) { m->state = ST_CRASHED; return; }
+    if (off_has(m->id, st) || (!strcmp(g_off.id, m->id) && g_off.mtime == m->mtime && g_off.size == m->size)) { m->state = ST_CRASHED; return; }
     long kb = free_kb();
     if (kb >= 0 && kb < MIN_FREE_KB) { m->state = ST_MEMORY; fprintf(stderr, "[apptile] %s: %ld KB free, not loaded\n", m->id, kb); return; }
     void * h;
@@ -236,7 +239,7 @@ static void mod_load(mod_t * m, const char * path, const struct stat * st) {
     else if (p->api_version > FT_TILE_API_VERSION) { m->state = ST_OLD_FT; why = "made for a newer FreeToon"; }
     else if (p->lvgl_version != FT_TILE_LVGL_VERSION || p->sz_obj != sizeof(lv_obj_t) || p->sz_style != sizeof(lv_style_t) ||
              p->sz_color != sizeof(lv_color_t) || p->sz_font != sizeof(lv_font_t)) { m->state = ST_OLD_APP; why = "made with another LVGL or lv_conf.h"; }
-    else if (p->size < sizeof *p || !p->id || strcmp(p->id, m->id) || !p->create || !p->destroy) why = "incomplete, or another id than its folder";
+    else if (p->size < offsetof(ft_tile_plugin_t, destroy) + sizeof p->destroy || !p->id || strcmp(p->id, m->id) || !p->create || !p->destroy) why = "incomplete, or another id than its folder";
     if (why) { fprintf(stderr, "[apptile] %s refused: %s\n", m->id, why); dlclose(h); return; }
     code_range((uintptr_t)p->create, &m->lo, &m->hi);
     m->p = p;
@@ -374,8 +377,8 @@ static void inst_make(lv_obj_t * tile, mod_t * m, int cw, int ch) {
     lv_obj_add_flag(r, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_clear_flag(r, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_size(r, w, h);
-    lv_coord_t bw = lv_obj_get_style_border_width(tile, 0);
-    lv_obj_set_pos(r, -lv_obj_get_style_pad_left(tile, 0) - bw, -lv_obj_get_style_pad_top(tile, 0) - bw);
+    lv_obj_set_style_border_width(tile, 0, 0);           /* the coloured edge of what it showed before */
+    lv_obj_set_pos(r, -lv_obj_get_style_pad_left(tile, 0), -lv_obj_get_style_pad_top(tile, 0));
     lv_obj_set_style_radius(r, lv_obj_get_style_radius(tile, 0), 0);
     lv_obj_move_to_index(r, 0);                          /* under the dots of a tile that rotates */
     lv_obj_add_event_cb(r, on_root_gone, LV_EVENT_DELETE, NULL);
@@ -558,9 +561,9 @@ static void open_async(void * u) {                        /* not inside the tile
     default: break;
     }
 }
-static void h_open(int screen) {
+static void h_open(const char * app, int screen) {
     g_open_by = NULL;
-    for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].id, g_mark->id)) g_open_by = &g_mod[i];
+    for (int i = 0; i < g_nmod && app; i++) if (!strcmp(g_mod[i].id, app)) g_open_by = &g_mod[i];
     lv_async_call(open_async, (void *)(intptr_t)screen);
 }
 
@@ -614,9 +617,22 @@ static int h_cfg_set(const char * app, const char * key, const char * value) {
     return 0;
 }
 
+/* To an app: as much of it as the app knows. What a newer app would know more is 0. */
+static void give(void * out, uint32_t n, void * all, uint32_t size) {
+    if (!out || n < sizeof n) return;
+    uint32_t k = n < size ? n : size;
+    *(uint32_t *)all = k;                                    /* every one starts with its size */
+    memset(out, 0, n);
+    memcpy(out, all, k);
+}
+static void h_weather(ft_weather_t * o, uint32_t n)       { ft_weather_t a;    get_weather(&a);    give(o, n, &a, sizeof a); }
+static void h_thermostat(ft_thermostat_t * o, uint32_t n) { ft_thermostat_t a; get_thermostat(&a); give(o, n, &a, sizeof a); }
+static void h_energy(ft_energy_t * o, uint32_t n)         { ft_energy_t a;     get_energy(&a);     give(o, n, &a, sizeof a); }
+static void h_waste(ft_waste_t * o, uint32_t n)           { ft_waste_t a;      get_waste(&a);      give(o, n, &a, sizeof a); }
+
 static const ft_host_t g_host = {
     .size = sizeof(ft_host_t), .api_version = FT_TILE_API_VERSION,
-    .weather = get_weather, .thermostat = get_thermostat, .energy = get_energy, .waste = get_waste,
+    .weather = h_weather, .thermostat = h_thermostat, .energy = h_energy, .waste = h_waste,
     .light_mode = h_light, .color = h_color, .font = h_font, .tr = h_tr, .open = h_open, .cfg_get = h_cfg_get, .cfg_set = h_cfg_set,
 };
 

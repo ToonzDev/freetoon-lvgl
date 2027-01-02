@@ -32,13 +32,16 @@ static void * create(const ft_tile_ctx_t * c) {
 static void update(void * self, uint32_t bits) {
     self_t * s = self;
     ft_thermostat_t t;
-    s->host->thermostat(&t);
+    memset(&t, 0x5a, sizeof t);                          /* as an app of an older FreeToon, whose struct ended here */
+    s->host->thermostat(&t, offsetof(ft_thermostat_t, setpoint_c));
+    put(s->host, "short", t.size == offsetof(ft_thermostat_t, setpoint_c) && *(unsigned char *)&t.setpoint_c == 0x5a);
+    s->host->thermostat(&t, sizeof t);
     put(s->host, "bits", (int)(bits & 0x7fffffff)); more(s->host, "updates");
     put(s->host, "setpoint10", (int)lroundf(t.setpoint_c * 10));
 }
 static void tick(void * self, uint32_t ms) { self_t * s = self; (void)ms; lv_obj_set_x(s->box, ++s->ticks % 30); more(s->host, "ticks"); crash("tick"); }
 static void show(void * self, int on) { put(((self_t *)self)->host, "shown", on); }
-static void tap(void * self) { crash("tap"); more(((self_t *)self)->host, "taps"); ((self_t *)self)->host->open(FT_OPEN_THERMOSTAT); }
+static void tap(void * self) { crash("tap"); more(((self_t *)self)->host, "taps"); ((self_t *)self)->host->open("testapp", FT_OPEN_THERMOSTAT); }
 static void destroy(void * self) { more(((self_t *)self)->host, "destroyed"); free(self); }
 FT_TILE_PLUGIN = { FT_TILE_PLUGIN_HEAD, .id = "testapp", .min_w = 2, .min_h = 2,
     .create = create, .update = update, .tick = tick, .show = show, .tap = tap, .destroy = destroy };

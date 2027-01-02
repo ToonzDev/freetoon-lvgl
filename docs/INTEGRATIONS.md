@@ -66,7 +66,7 @@ An integration is a **gzipped tarball** containing at minimum:
 
 ```
 manifest.json     # metadata + tile mapping (required)
-<your binary>     # the daemon named in manifest.binary (required)
+<your binary>     # the daemon named in manifest.binary (required; not for an app that only draws a tile, plugin-sdk/README.md)
 README.md         # optional, recommended
 uninstall.sh      # optional: run by FreeToon (1.0.53+) when the app is removed, for
                   # what it put outside its own folder; "--purge" = the data too

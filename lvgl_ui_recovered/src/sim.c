@@ -8956,6 +8956,7 @@ static int sim_apptiletest(const char * part, const char * dir) {
     at_check(at_count("w") > DISP_HOR / 3 && at_count("cells_w") == 6 && at_count("cells_h") == 4, "it gets its size, in pixels and in cells");
     at_check(at_count("corner") == 0, "not under the settings button");
     at_check((unsigned)at_count("bits") == 0x7fffffffu, "the first update has every bit");
+    at_check(at_count("short") == 1, "an older app with a smaller struct: nothing is written past its end");
     at_check(at_count("shown") == 1, "it is told that it is on the screen");
     at_wait(700);
     int a = at_count("ticks");

@@ -335,6 +335,16 @@ chown -R 0:0 "$INTEGRATIONS_DIR/$ID" 2>/dev/null || true
 chmod -R go-w "$INTEGRATIONS_DIR/$ID" 2>/dev/null || true
 
 BIN=$(sed -n 's/.*"binary":[ ]*"\([^"]*\)".*/\1/p' "$INTEGRATIONS_DIR/$ID/manifest.json")
+# An app that only draws a tile (#187, plugin-sdk) has no program to run: no row, no loop.
+if [ -z "$BIN" ] && ls "$INTEGRATIONS_DIR/$ID/$ID"_tile.*.so >/dev/null 2>&1; then
+    if [ "$RETOON" = 0 ] && grep -q "$RUN_PAT\$\|$OWN_DIR" /etc/inittab 2>/dev/null; then    # an older version had one
+        drop_own_rows || die "could not clean up existing inittab rows for '$ID'"
+        kill -HUP 1 2>/dev/null || telinit q 2>/dev/null || true
+    fi
+    kill_cmdline "$OWN_DIR"
+    log "installed (a tile only, no program)"
+    exit 0
+fi
 [ -n "$BIN" ] || die "manifest missing binary field"
 [ -x "$INTEGRATIONS_DIR/$ID/$BIN" ] || die "binary '$BIN' missing or not executable"
 

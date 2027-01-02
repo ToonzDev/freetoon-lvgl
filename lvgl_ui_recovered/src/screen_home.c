@@ -3287,7 +3287,7 @@ static void on_slot_tap(lv_event_t * e) {
         int slot = g_hs[i].slot;
         const char * b = tile_slots_binding(slot);
         if (tile_app_tap(tapped)) { refresh_cb(NULL); return; }
-        if (check_slot_integration_open(slot)) return;
+        if (check_slot_integration_open(slot) || g_hs[i].app) return;    /* an app's own tile without a screen: nothing (a long press chooses) */
         /* the first of page 2: the efanlamp tile when configured and unassigned */
         if (slot == TILE_SLOT_P1_0 && settings.efanlamp_host[0] && (!b || !b[0])) {
             ui_push_owned(screen_efanlamp_create());

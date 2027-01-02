@@ -110,7 +110,7 @@ static void * create(const ft_tile_ctx_t * c) {
 
 static void weather(scene_t * s) {
     ft_weather_t w;
-    s->host->weather(&w);
+    s->host->weather(&w, sizeof w);
     char k = w.valid && w.icon[0] ? (char)(w.icon[0] | 32) : 'b';
     int clear = k == 'a', grey = strchr("cdfghimnopqstuvw", k) != NULL, snow = strchr("ituvw", k) != NULL;
     int wet = isnan(w.rain_mm_h) ? strchr("fghmqs", k) != NULL : w.rain_mm_h > 0;
@@ -144,7 +144,7 @@ static void update(void * self, uint32_t changed) {
     if (changed & (FT_DATA_WEATHER | FT_DATA_CLOCK)) weather(s);
     if (changed & FT_DATA_THERMOSTAT) {
         ft_thermostat_t t;
-        s->host->thermostat(&t);
+        s->host->thermostat(&t, sizeof t);
         s->burns = t.burner_on || t.hot_water_on;
         for (int i = 0; i < PUFFS; i++) hide(s->puff[i], !s->burns);
         if (isnan(t.room_c)) b[0] = 0;
@@ -154,7 +154,7 @@ static void update(void * self, uint32_t changed) {
     }
     if (changed & (FT_DATA_WASTE | FT_DATA_CLOCK)) {
         ft_waste_t a;
-        s->host->waste(&a);
+        s->host->waste(&a, sizeof a);
         int none = a.days < 0;
         hide(s->bin, none); hide(s->lid, none); hide(s->bin_text, none);
         if (!none) {
@@ -192,7 +192,7 @@ static void tick(void * self, uint32_t ms) {
     }
 }
 
-static void tap(void * self) { ((scene_t *)self)->host->open(FT_OPEN_WEATHER); }
+static void tap(void * self) { ((scene_t *)self)->host->open("voorbeeldweer", FT_OPEN_WEATHER); }
 static void destroy(void * self) { free(self); }
 
 FT_TILE_PLUGIN = {

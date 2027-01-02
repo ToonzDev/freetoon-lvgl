@@ -12,7 +12,9 @@
  *   - data comes from ctx->host. What this Toon does not know is NAN (numbers) or "" (texts).
  *
  * New things are only ever added at the end of the structs, and each struct says how big it is, so a library made for
- * an older FreeToon keeps working. This header needs nothing else of FreeToon than LVGL and its lv_conf.h.
+ * an older FreeToon keeps working. That is also why you say how big yours is when you ask for data:
+ *     ft_weather_t w; host->weather(&w, sizeof w);
+ * This header needs nothing else of FreeToon than LVGL and its lv_conf.h.
  */
 #ifndef FT_TILE_API_H
 #define FT_TILE_API_H
@@ -75,15 +77,16 @@ typedef struct ft_host_s ft_host_t;
 struct ft_host_s {
     uint32_t size;
     uint32_t api_version;
-    void (*weather)(ft_weather_t * out);
-    void (*thermostat)(ft_thermostat_t * out);
-    void (*energy)(ft_energy_t * out);
-    void (*waste)(ft_waste_t * out);
+    void (*weather)(ft_weather_t * out, uint32_t size);         /* size: sizeof *out */
+    void (*thermostat)(ft_thermostat_t * out, uint32_t size);
+    void (*energy)(ft_energy_t * out, uint32_t size);
+    void (*waste)(ft_waste_t * out, uint32_t size);
     int  (*light_mode)(void);                                   /* 1: the light theme */
     uint32_t (*color)(int which);                               /* FT_COLOR_..., 0xRRGGBB */
     const lv_font_t * (*font)(int px);                          /* the nearest font of FreeToon; px as on a Toon 2, smaller on a Toon 1 */
     const char * (*tr)(const char * nl, const char * en);       /* the text in the user's language */
-    void (*open)(int screen);                                   /* FT_OPEN_... */
+    /* `app`: the id of your app */
+    void (*open)(const char * app, int screen);                 /* FT_OPEN_... */
     /* the app's own settings (small texts; `key`: letters, digits, _). get: the length, 0 when it is not there */
     int  (*cfg_get)(const char * app, const char * key, char * out, int n);
     int  (*cfg_set)(const char * app, const char * key, const char * value);   /* 1 = kept */
@@ -110,7 +113,7 @@ typedef struct {
     void (*update)(void * self, uint32_t changed);      /* FT_DATA_... bits; only while the tile is on the screen */
     void (*tick)(void * self, uint32_t ms);             /* an animation step, at most 20 a second, `ms` after the last; may be NULL */
     void (*show)(void * self, int on);                  /* the tile came on the screen, or went; may be NULL */
-    void (*tap)(void * self);                           /* NULL: a tap opens the app's own screen */
+    void (*tap)(void * self);                           /* NULL: a tap opens the app's own screen, when it has one */
     void (*destroy)(void * self);                       /* the tile goes: free your data */
 } ft_tile_plugin_t;
 
