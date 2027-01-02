@@ -244,12 +244,12 @@ Zet een foto achter de klok: dieren, natuur, de ruimte, een beroemd schilderij, 
 ![Dimscherm met een foto](handleiding/31-dimscherm-foto.jpg)
 
 1. Open **Instellingen → Weergave → Scherm**, tabblad **Dimscherm**, en tik bij **Foto achter het dimscherm** op **Wijzigen**.
-2. Tik op een foto. De Toon haalt hem op en zet hem meteen klaar. De foto's komen van onder andere NASA en NOAA en zijn vrij te gebruiken.
+2. De foto's staan per onderwerp in tabbladen: **Dieren**, **Natuur**, **Aarde**, **Ruimte** en **Kunst**. Tik op een foto. De Toon haalt hem op en zet hem meteen klaar. In het eerste tabblad, **Mijn keuze**, staan de foto die je gekozen hebt, **Geen** en **Eigen foto...** De foto's komen van onder andere NASA en NOAA en zijn vrij te gebruiken.
 3. Vind je de foto te licht of te donker? Kies bij **Helderheid van de foto** Donker, Normaal of Licht. De Toon maakt elke foto donkerder, zodat je de klok goed kunt lezen.
 
-**Je eigen foto:** tik op **Eigen foto...** en scan de QR-code met je telefoon, of open `http://<toon>:10081/foto` op je computer. Kies een foto, versleep hem of maak hem groter tot hij goed staat, en tik op **Naar de Toon sturen**. De foto gaat rechtstreeks naar je Toon en blijft daar. Met **Verwijderen** op dezelfde pagina haal je hem weer weg. De grootte van je foto maakt niet uit: de pagina maakt hem passend voor het scherm van je Toon. Een liggende foto past het best.
+**Je eigen foto:** tik in het tabblad **Mijn keuze** op **Eigen foto...** en scan de QR-code met je telefoon, of open `http://<toon>:10081/foto` op je computer. Kies een foto, versleep hem of maak hem groter tot hij goed staat, en tik op **Naar de Toon sturen**. De foto gaat rechtstreeks naar je Toon en blijft daar. Met **Verwijderen** op dezelfde pagina haal je hem weer weg. De grootte van je foto maakt niet uit: de pagina maakt hem passend voor het scherm van je Toon. Een liggende foto past het best.
 
-**Foto's wisselen:** zet bovenaan het venster met de foto's **Foto's wisselen** aan en tik op alle foto's die je wilt zien, hoogstens 10. Je eigen foto kan erbij. Kies ernaast hoe vaak de foto wisselt: elke 15 minuten, elk uur of elke dag. Nog een tik haalt een foto weer weg. De gekozen foto's staan op je Toon, dus wisselen werkt ook zonder internet.
+**Foto's wisselen:** zet in het tabblad **Mijn keuze** **Foto's wisselen** aan en tik in de andere tabbladen op alle foto's die je wilt zien, hoogstens 10. In **Mijn keuze** zie je ze bij elkaar. Je eigen foto kan erbij. Kies ernaast hoe vaak de foto wisselt: elke 15 minuten, elk uur of elke dag. Nog een tik haalt een foto weer weg. De gekozen foto's staan op je Toon, dus wisselen werkt ook zonder internet.
 
 **Een andere foto na zonsondergang:** zet **Andere foto na zonsondergang** aan en kies daarnaast bij **Foto na zonsondergang** een tweede foto, bijvoorbeeld Europa bij nacht. Kies je daar **Geen**, dan is het dimscherm 's avonds en 's nachts zwart. De Toon wisselt vanzelf bij zonsondergang en zonsopkomst, ook zonder internet. Ook hier kun je foto's laten wisselen. Wil je dag en nacht dezelfde foto, laat de schakelaar dan uit.
 

@@ -29,7 +29,8 @@ typedef struct {
     char changelog[UPDATE_CHANGELOG_MAX];   /* recent releases, newest first */
     volatile long last_check_epoch;
     volatile int  last_check_ok;    /* 1 if the last check got a release from GitHub */
-    volatile int  last_check_net;   /* after a failed check: 1 = the internet works, so it was GitHub; 0 = no internet */
+    volatile int  last_check_net;   /* after a failed check: 1 = the internet works, so it was GitHub; 2 = GitHub refused: too many questions
+                                     * from this house in an hour; 0 = no internet */
     volatile int  checking;         /* 1 while update_check_async() works (the Update screen shows a spinner) */
 } update_state_t;
 

@@ -197,7 +197,7 @@ int main(void) {
             g_update_state.last_check_epoch = 0;
             update_check_now();
             CHECK(!g_update_state.last_check_ok && g_update_state.last_check_epoch > 0, "channel %d, bad answer %d: the check failed", ch, i);
-            CHECK(g_update_state.last_check_net == (BAD[i] ? 1 : on), "channel %d, bad answer %d, probe %d: internet %d", ch, i, on, g_update_state.last_check_net);
+            CHECK(g_update_state.last_check_net == (i == 2 ? 2 : BAD[i] ? 1 : on), "channel %d, bad answer %d, probe %d: internet %d", ch, i, on, g_update_state.last_check_net);
             CHECK(g_update_state.available && !strcmp(g_update_state.latest_version, "9.9.9") && strstr(g_update_state.changelog, "the notes"),
                   "channel %d, bad answer %d: the update found before is still there", ch, i);
         }

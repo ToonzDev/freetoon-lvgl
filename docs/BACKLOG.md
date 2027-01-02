@@ -1642,7 +1642,8 @@
 - **Now**: 28 photos, at most 40 (`WALL_MAX`). The number does not matter for the dim screen: only the chosen photos are fetched. The gallery window loads every preview at once. Calculated, not measured, while it is open: 28 photos about 1 MB on a Toon 1 and 3 MB on a Toon 2, 40: 1.3 and 4.5 MB, 100: 3.3 and 11.5 MB.
 - **Proposal**: a category per photo in `index.json` and a tab per category in the window, which loads only the previews of the open tab (subfolders alone do not help). Then 100 to 200 photos are fine. Also raise `WALL_MAX` and the limit of 16,384 bytes for `index.json` (now 2,948). FreeToon 1.0.54 must still be able to read the list: it takes the first 40, and no more than 16,384 bytes (about 155 photos at the length of a line now).
 - **Then** ask the community, only for photos people made themselves and release for free use.
-- **Status**: to do, 1.0.55.
+- **Built** (2027-01-02), for 1.0.55: the first tab Mijn keuze (Geen, Eigen foto, Foto's wisselen and the chosen photos), then a tab per category: Dieren, Natuur, Aarde, Ruimte, Kunst. The categories and their names are in `index.json` (`cats`, and `cat` per photo), so a new one needs no FreeToon release; at most 16 (with more than six the strip scrolls sideways), a photo without one is under Overig. Only the previews of the open tab are in memory. `WALL_MAX` is 200, `index.json` may be 64 KB. Tried in the simulator with 200 photos; the reader of 1.0.54 takes the new list.
+- **Next**: ask the community, and perhaps a category Nederland.
 
 ### 186. Ready-made pages by topic, and filling the gaps of a page
 - **Idea** (maintainer, 2027-01-01): a layout wizard that makes a whole page for the user, or fills the free places with other tiles; each page about one topic, feeling or intention. Or are the preferences of users too different?
@@ -1654,6 +1655,10 @@
 - **Built** (2027-01-01), for 1.0.55: the window Voorbeeldpagina's (from + Tegel, and in the middle of an empty page) with Ochtend, Weer, Energie, Huis, Camera's and Rust, and Vul lege plekken in + Tegel. An example is a fixed arrangement of places; each place has a list of kinds, the first that has something to show on this Toon gets it, so a page is always full. Both change only the working copy of the editor, with Ongedaan maken. A page that would leave the layout without a thermostat gets one. Code: `page_examples.c` (data and rules), `ui_page_examples.c` (the window). Test: `pages-test`.
 - **Seen on the way**: on page 1 the devices button (lightning) covers part of the 3u / 24u button of a Neerslag tile in the top right corner; the examples avoid it, a layout of the user can have it.
 - **Later, perhaps**: pages of other users in the Marketplace.
+
+### 188. The tests asked the real GitHub for updates
+- **Seen** (2027-01-02): the Update screen of the Toons said "GitHub antwoordt niet". GitHub answers a house 60 times an hour, and one full local test run asked over 24 times.
+- **Fixed**, for 1.0.55: the simulator asks GitHub only with `SIM_UPDATE_NET` set. When GitHub refuses because of the limit, the screen says "GitHub-limiet, probeer het over een uur".
 
 ### 187. App tiles and dim blocks, with Klok Studio as the first app
 - **Status**: planned (2027-01-01, user: on the backlog for after 1.0.55). Nothing built.

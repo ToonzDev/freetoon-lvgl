@@ -535,8 +535,14 @@ unsigned wallpaper_own_ver(void) {
 
 /* ---- the gallery ---- */
 
-typedef struct { wall_photo_t p[WALL_MAX]; int n; cam_pic_t own; int ok; } gal_t;
-static struct { gal_t * now, * next; unsigned gen; int busy, w, h, radius; uint32_t bg; } g_gal;  /* under g_mtx; both are complete once they are set */
+#define WALL_JSON_MAX 65536           /* bytes of index.json: about 155 per photo */
+typedef struct { wall_photo_t p[WALL_MAX]; int n; wall_cat_t c[WALL_CATS]; int nc; cam_pic_t own; int ok; } gal_t;
+static struct { gal_t * now, * next; unsigned gen; int busy, w, h, radius; uint32_t bg; } g_gal;  /* under g_mtx; the lists are complete once they are
+                                                                                                  * set, their previews belong to the UI thread */
+/* Previews on their way, under g_mtx: a job puts them in `got`, the UI thread takes them. Another `seq`: no longer wanted. */
+typedef struct { char id[32]; int v; cam_pic_t pic; } thumb_t;
+static struct { unsigned seq; int busy, failed, n; thumb_t * got; } g_th;
+typedef struct { unsigned seq; int n, w, h, radius; uint32_t bg; thumb_t p[]; } want_t;
 
 static void gal_free(gal_t * g) {
     if (!g) return;
@@ -546,12 +552,25 @@ static void gal_free(gal_t * g) {
 }
 
 /* A preview: as light as the photo is, with round corners. */
-static void gal_thumb(const char * path, cam_pic_t * out) {
-    if (cam_pic_load_wall(path, g_gal.w, g_gal.h, 255, 100, out) == 0) cam_pic_round(out, g_gal.radius, g_gal.bg, g_gal.bg, 0, 1);
+static void thumb_load(const char * path, int w, int h, int radius, uint32_t bg, cam_pic_t * out) {
+    if (cam_pic_load_wall(path, w, h, 255, 100, out) == 0) cam_pic_round(out, radius, bg, bg, 0, 1);
 }
+static void gal_thumb(const char * path, cam_pic_t * out) { thumb_load(path, g_gal.w, g_gal.h, g_gal.radius, g_gal.bg, out); }
 
 static int gal_list(gal_t * g, const char * json) {
-    char path[32];
+    g->n = g->nc = 0;
+    char path[32], cat[sizeof g->c[0].id];
+    for (int i = 0; i < WALL_CATS; i++) {
+        wall_cat_t * c = &g->c[g->nc];
+        snprintf(path, sizeof path, "cats[%d]", i);
+        const char * e = mj_find(json, path, NULL);
+        if (!e) break;
+        memset(c, 0, sizeof *c);
+        if (!mj_str(e, "id", c->id, sizeof c->id) || !c->id[0]) continue;
+        if (!mj_str(e, "nl", c->nl, sizeof c->nl)) snprintf(c->nl, sizeof c->nl, "%s", c->id);
+        if (!mj_str(e, "en", c->en, sizeof c->en)) snprintf(c->en, sizeof c->en, "%s", c->nl);
+        g->nc++;
+    }
     for (int i = 0; i < WALL_MAX; i++) {
         wall_photo_t * p = &g->p[g->n];
         snprintf(path, sizeof path, "photos[%d]", i);
@@ -563,6 +582,8 @@ static int gal_list(gal_t * g, const char * json) {
         if (!mj_str(e, "en", p->en, sizeof p->en)) snprintf(p->en, sizeof p->en, "%s", p->nl);
         double v;
         p->v = mj_num(e, "v", &v) ? (int)v : 0;
+        p->cat = -1;
+        if (mj_str(e, "cat", cat, sizeof cat)) for (int k = 0; k < g->nc; k++) if (!strcmp(g->c[k].id, cat)) p->cat = k;
         g->n++;
     }
     return g->n;
@@ -576,9 +597,10 @@ static char * read_text(const char * path, size_t max) {
     return b;
 }
 
-/* The list and the previews stay in RAM (about 60 KB) until the Toon restarts. The next time the window shows them at once,
- * and only the list is fetched, to see whether there is something new. */
-static pthread_mutex_t g_cache = PTHREAD_MUTEX_INITIALIZER;          /* one job at a time in this folder */
+/* The list and the previews that were on the screen stay in RAM (about 2 KB each) until the Toon restarts. The next time the
+ * window shows them at once, and only the list is fetched, to see whether there is something new. */
+static pthread_mutex_t g_list = PTHREAD_MUTEX_INITIALIZER;           /* one job at a time fetches the list */
+static pthread_mutex_t g_cache = PTHREAD_MUTEX_INITIALIZER;          /* one job at a time changes this folder */
 
 static void cache_path(const char * name, char * out, size_t n) {
 #ifdef SIM
@@ -590,9 +612,9 @@ static void cache_path(const char * name, char * out, size_t n) {
 #endif
 }
 
-static void thumb_path(const wall_photo_t * p, char * out, size_t n) {   /* another version: another file */
+static void thumb_path(const char * id, int v, char * out, size_t n) {   /* another version: another file */
     char name[60];
-    snprintf(name, sizeof name, "%s_%d.jpg", p->id, p->v);
+    snprintf(name, sizeof name, "%s_%d.jpg", id, v);
     cache_path(name, out, n);
 }
 
@@ -607,42 +629,81 @@ static void cache_drop_old(const gal_t * g) {
         if (!strstr(e->d_name, ".jpg")) continue;
         int keep = 0;
         snprintf(p, sizeof p, "%s%s", dir, e->d_name);
-        for (int i = 0; i < g->n && !keep; i++) { thumb_path(&g->p[i], t, sizeof t); keep = !strcmp(p, t); }
+        for (int i = 0; i < g->n && !keep; i++) { thumb_path(g->p[i].id, g->p[i].v, t, sizeof t); keep = !strcmp(p, t); }
         if (!keep) unlink(p);
     }
     closedir(d);
 }
 
-/* Decode what is in RAM. Returns how many previews are missing; their files are removed. */
-static int gal_thumbs(gal_t * g) {
+/* Is this still what the window wants? With a picture: hand it over (or free it). */
+static int thumb_give(const want_t * w, int i, cam_pic_t * pic) {
+    pthread_mutex_lock(&g_mtx);
+    int ok = w->seq == g_th.seq;
+    if (ok && pic) {
+        g_th.got[g_th.n] = w->p[i];
+        g_th.got[g_th.n++].pic = *pic;
+        pic = NULL;
+    }
+    pthread_mutex_unlock(&g_mtx);
+    if (pic) free(pic->px);
+    return ok;
+}
+
+/* Decode what is in RAM; a name that is done becomes "". Returns how many are missing (their files are removed), -1: no longer wanted. */
+static int thumbs_ram(want_t * w) {
     char p[300];
     int missing = 0;
-    for (int i = 0; i < g->n; i++) {
-        if (g->p[i].thumb.px) continue;
-        thumb_path(&g->p[i], p, sizeof p);
-        if (file_there(p)) gal_thumb(p, &g->p[i].thumb);
-        if (!g->p[i].thumb.px) { unlink(p); missing++; }
+    for (int i = 0; i < w->n; i++) {
+        cam_pic_t pic = { 0 };
+        if (!w->p[i].id[0]) continue;
+        if (!thumb_give(w, i, NULL)) return -1;
+        thumb_path(w->p[i].id, w->p[i].v, p, sizeof p);
+        if (file_there(p)) thumb_load(p, w->w, w->h, w->radius, w->bg, &pic);
+        if (!pic.px) { unlink(p); missing++; continue; }
+        if (!thumb_give(w, i, &pic)) return -1;
+        w->p[i].id[0] = 0;
     }
     return missing;
 }
 
 /* The missing ones with one curl: one connection, so one TLS handshake (1 to 2 s on a Toon 1) */
-static void gal_fetch(const gal_t * g) {
-    size_t cap = 512 + (size_t)g->n * 520, o;
+static void thumbs_fetch(const want_t * w, int k) {
+    size_t cap = 512 + (size_t)k * 520, o;
     char * cmd = malloc(cap), p[300];
-    int k = 0;
     if (!cmd) return;
     o = (size_t)snprintf(cmd, cap, WALL_CURL "--max-time 60");
-    for (int i = 0; i < g->n; i++) {
-        if (g->p[i].thumb.px) continue;
-        thumb_path(&g->p[i], p, sizeof p);
-        o += (size_t)snprintf(cmd + o, cap - o, " -o '%s' '%s/thumb/%s.jpg'", p, base_url(), g->p[i].id);
+    for (int i = 0; i < w->n; i++) {
+        if (!w->p[i].id[0]) continue;
+        thumb_path(w->p[i].id, w->p[i].v, p, sizeof p);
+        o += (size_t)snprintf(cmd + o, cap - o, " -o '%s' '%s/thumb/%s.jpg'", p, base_url(), w->p[i].id);
         if (o >= cap) { free(cmd); return; }
-        k++;
     }
     fprintf(stderr, "[wall] fetching %d previews\n", k);
-    if (k && bg_system(cmd) != 0) fprintf(stderr, "[wall] not all previews could be fetched\n");
+    if (bg_system(cmd) != 0) fprintf(stderr, "[wall] not all previews could be fetched\n");
     free(cmd);
+}
+
+static void * thumbs_job(void * arg) {
+    want_t * w = arg;
+    bg_thread_begin(BG_PRIO_USER);
+    pthread_mutex_lock(&g_cache);
+    int miss = thumbs_ram(w), left = miss;
+    if (miss > 0) { thumbs_fetch(w, miss); left = thumbs_ram(w); }
+    pthread_mutex_unlock(&g_cache);
+    pthread_mutex_lock(&g_mtx);
+    if (w->seq == g_th.seq) { g_th.busy = 0; g_th.failed = miss > 0 && left == miss; }
+    pthread_mutex_unlock(&g_mtx);
+    free(w);
+    return NULL;
+}
+
+/* What the last job still had to give is no longer wanted. Under g_mtx. */
+static void thumbs_stop(void) {
+    for (int i = 0; i < g_th.n; i++) free(g_th.got[i].pic.px);
+    free(g_th.got);
+    g_th.got = NULL;
+    g_th.n = g_th.busy = g_th.failed = 0;
+    g_th.seq++;
 }
 
 /* Hand it to the window: the first one is `now`, a newer one waits in `next` until the window takes it. */
@@ -663,35 +724,34 @@ static void * gal_job(void * arg) {
     unsigned gen = (unsigned)(uintptr_t)arg;
     char tmp[120], p[300], list[300], cmd[500];
     bg_thread_begin(BG_PRIO_USER);
-    pthread_mutex_lock(&g_cache);
+    pthread_mutex_lock(&g_list);
     cache_path("index.json", list, sizeof list);
     gal_t * g = calloc(1, sizeof *g);
     if (g && wallpaper_own_path(p, sizeof p)) gal_thumb(p, &g->own);
 
-    /* 1. what is in RAM */
-    char * old = read_text(list, 16384);
+    /* 1. the list in RAM */
+    char * old = read_text(list, WALL_JSON_MAX);
     int shown = 0;
-    if (g && old && gal_list(g, old) > 0 && gal_thumbs(g) == 0) {
+    if (g && old && gal_list(g, old) > 0) {
         g->ok = shown = 1;
         gal_give(g, gen, 0);
         g = calloc(1, sizeof *g);                                    /* its own photo comes from the first one */
-    } else if (g) { for (int i = 0; i < g->n; i++) free(g->p[i].thumb.px); memset(g->p, 0, sizeof g->p); g->n = 0; }
+    }
 
     /* 2. is there something new? */
     tmp_path("list.json", tmp, sizeof tmp);
     snprintf(cmd, sizeof cmd, WALL_CURL "--max-time 20 -o '%s' '%s/index.json'", tmp, base_url());
-    char * json = g && bg_system(cmd) == 0 ? read_text(tmp, 16384) : NULL;
-    if (json && gal_list(g, json) > 0 && !(shown && !strcmp(old, json))) {
+    char * json = g && bg_system(cmd) == 0 ? read_text(tmp, WALL_JSON_MAX) : NULL;
+    if (json && !(shown && !strcmp(old, json)) && gal_list(g, json) > 0) {
         cache_path("", p, sizeof p);
         snprintf(cmd, sizeof cmd, "mkdir -p '%s'", p);
         bg_system(cmd);
-        if (gal_thumbs(g) > 0) gal_fetch(g);
-        int missing = gal_thumbs(g);
+        pthread_mutex_lock(&g_cache);
+        copy_to(tmp, list);
         cache_drop_old(g);
-        /* kept only when it is complete: else the missing ones are tried again the next time */
-        if (missing) unlink(list); else copy_to(tmp, list);
+        pthread_mutex_unlock(&g_cache);
         g->ok = 1;
-        fprintf(stderr, "[wall] gallery: %d photos, %d previews missing\n", g->n, missing);
+        fprintf(stderr, "[wall] gallery: %d photos in %d categories\n", g->n, g->nc);
         gal_give(g, gen, 1);
         g = NULL;
     } else {
@@ -702,7 +762,7 @@ static void * gal_job(void * arg) {
     unlink(tmp);
     free(json);
     free(old);
-    pthread_mutex_unlock(&g_cache);
+    pthread_mutex_unlock(&g_list);
     return NULL;
 }
 
@@ -737,6 +797,69 @@ int wallpaper_gallery_state(void) {
 
 int wallpaper_gallery_count(void) { gal_t * g = gal_now(); return g ? g->n : 0; }
 const wall_photo_t * wallpaper_gallery_get(int i) { gal_t * g = gal_now(); return g && i >= 0 && i < g->n ? &g->p[i] : NULL; }
+int wallpaper_gallery_cats(void) { gal_t * g = gal_now(); return g ? g->nc : 0; }
+const wall_cat_t * wallpaper_gallery_cat(int i) { gal_t * g = gal_now(); return g && i >= 0 && i < g->nc ? &g->c[i] : NULL; }
+
+void wallpaper_thumbs_want(const int * idx, int n) {
+    gal_t * g = gal_now();
+    static uint8_t keep[WALL_MAX];
+    want_t * w = NULL;
+    int k = 0;
+    memset(keep, 0, sizeof keep);
+    for (int i = 0; g && i < n; i++) if (idx[i] >= 0 && idx[i] < g->n) keep[idx[i]] = 1;
+    for (int i = 0; g && i < g->n; i++) {
+        if (!keep[i]) { free(g->p[i].thumb.px); memset(&g->p[i].thumb, 0, sizeof g->p[i].thumb); }
+        else if (!g->p[i].thumb.px) k++;
+    }
+    if (k) w = calloc(1, sizeof *w + (size_t)k * sizeof w->p[0]);
+    pthread_mutex_lock(&g_mtx);
+    thumbs_stop();
+    if (w && (g_th.got = calloc((size_t)k, sizeof *g_th.got)) != NULL) {
+        w->seq = g_th.seq;
+        w->w = g_gal.w; w->h = g_gal.h; w->radius = g_gal.radius; w->bg = g_gal.bg;
+        for (int i = 0; i < n && w->n < k; i++) {                    /* in the order asked for */
+            if (idx[i] < 0 || idx[i] >= g->n || !keep[idx[i]] || g->p[idx[i]].thumb.px) continue;
+            keep[idx[i]] = 0;
+            snprintf(w->p[w->n].id, sizeof w->p[0].id, "%s", g->p[idx[i]].id);
+            w->p[w->n++].v = g->p[idx[i]].v;
+        }
+        g_th.busy = 1;
+    } else { free(w); w = NULL; }
+    pthread_mutex_unlock(&g_mtx);
+    if (!w) return;
+    pthread_t t;
+    if (pthread_create(&t, NULL, thumbs_job, w) == 0) pthread_detach(t);
+    else { free(w); pthread_mutex_lock(&g_mtx); thumbs_stop(); g_th.failed = 1; pthread_mutex_unlock(&g_mtx); }
+}
+
+int wallpaper_thumbs_take(void) {
+    gal_t * g = gal_now();
+    int k = 0;
+    pthread_mutex_lock(&g_mtx);
+    for (int i = 0; i < g_th.n; i++) {
+        thumb_t * t = &g_th.got[i];
+        for (int j = 0; g && j < g->n; j++) {
+            wall_photo_t * p = &g->p[j];
+            if (p->thumb.px || p->v != t->v || strcmp(p->id, t->id)) continue;
+            p->thumb = t->pic;
+            t->pic.px = NULL;
+            k++;
+            break;
+        }
+        free(t->pic.px);                                             /* its photo left the list meanwhile */
+    }
+    g_th.n = 0;
+    pthread_mutex_unlock(&g_mtx);
+    return k;
+}
+
+int wallpaper_thumbs_state(void) {
+    pthread_mutex_lock(&g_mtx);
+    int s = g_th.busy || g_th.n ? WALL_BUSY : g_th.failed ? WALL_FAILED : WALL_IDLE;
+    pthread_mutex_unlock(&g_mtx);
+    return s;
+}
+
 const cam_pic_t * wallpaper_gallery_own(void) {
     static const cam_pic_t none;
     gal_t * g = gal_now();
@@ -765,6 +888,13 @@ void wallpaper_gallery_take_newer(void) {
     if (g_gal.next && old) {
         g_gal.next->own = old->own;                                  /* the own photo is not in the list */
         memset(&old->own, 0, sizeof old->own);
+        for (int i = 0; i < old->n; i++)                             /* the previews that did not change go along */
+            for (int j = 0; old->p[i].thumb.px && j < g_gal.next->n; j++) {
+                wall_photo_t * p = &g_gal.next->p[j];
+                if (p->thumb.px || p->v != old->p[i].v || strcmp(p->id, old->p[i].id)) continue;
+                p->thumb = old->p[i].thumb;
+                memset(&old->p[i].thumb, 0, sizeof old->p[i].thumb);
+            }
         g_gal.now = g_gal.next;
         g_gal.next = NULL;
     } else old = NULL;
@@ -776,6 +906,7 @@ void wallpaper_gallery_close(void) {
     pthread_mutex_lock(&g_mtx);
     gal_t * g = g_gal.now, * g2 = g_gal.next;
     g_gal.now = g_gal.next = NULL;
+    thumbs_stop();
     g_gal.gen++;
     g_gal.busy = 0;
     pthread_mutex_unlock(&g_mtx);

@@ -1613,10 +1613,10 @@ static void upd_scn_post(const char * sc) {
     if (!strcmp(sc, "busy")) { g_update_state.checking = 1; }
     else if (!strcmp(sc, "off")) { }
     else {
-        int srv = !strcmp(sc, "server") || !strcmp(sc, "srv_new");
+        int lim = !strcmp(sc, "limit"), srv = lim || !strcmp(sc, "server") || !strcmp(sc, "srv_new");
         g_update_state.last_check_epoch = (long)now;
         g_update_state.last_check_ok = !srv && strcmp(sc, "fail") != 0;
-        g_update_state.last_check_net = strcmp(sc, "fail") != 0;
+        g_update_state.last_check_net = lim ? 2 : strcmp(sc, "fail") != 0;
     }
     update_modal_tick();
 }
@@ -1798,7 +1798,12 @@ static int ut_run(void) {
     ut_open("server");
     UT_CHECK(strcmp(UP.status, "GitHub antwoordt niet, probeer het later") == 0 && strcmp(UP.latest, "onbekend") == 0,
              "in Dutch, not cut off: '%s', latest '%s'", UP.status, UP.latest);
+    ut_open("limit");
+    UT_CHECK(strcmp(UP.status, "GitHub-limiet, probeer het over een uur") == 0 && strcmp(UP.latest, "onbekend") == 0,
+             "GitHub refused, in Dutch: '%s', latest '%s'", UP.status, UP.latest);
     settings.language = 1;
+    ut_open("limit");
+    UT_CHECK(strcmp(UP.status, "GitHub limit reached, try again in an hour") == 0, "and in English: '%s'", UP.status);
     ut_open("srv_new");
     UT_CHECK(strcmp(UP.status, "No answer from GitHub, try again later") == 0 && strcmp(UP.latest, "6.3.0") == 0,
              "error from GitHub, the update found earlier is still there: '%s' '%s'", UP.status, UP.latest);
@@ -2700,10 +2705,20 @@ static lv_obj_t * sim_dim_create(void) {
     }
     return screen_dim_create();
 }
+/* SIM_WALL_TAB=<n>: with the gallery of TOONUI_WALL_URL, this tab open */
 static lv_obj_t * sim_win_wallpaper(void) {
     extern void open_wallpaper_modal(int slot, void (*closed)(void));
+    extern ui_tabs_t * settings_wallpaper_sim_tabs(void);
     lv_obj_t * s = screen_settings_create();
     open_wallpaper_modal(0, NULL);
+    if (getenv("SIM_WALL_TAB")) {
+        int t = atoi(getenv("SIM_WALL_TAB"));
+        for (int i = 0; i < 150; i++) {
+            usleep(20000); lv_tick_inc(20); lv_timer_handler();
+            ui_tabs_t * tb = settings_wallpaper_sim_tabs();
+            if (i == 75 && tb->bar && t < tb->n) lv_event_send(lv_obj_get_child(tb->bar, t), LV_EVENT_CLICKED, NULL);
+        }
+    }
     sim_win_scroll();
     return s;
 }
@@ -8945,6 +8960,10 @@ static int wp_photo_done(void) { return wallpaper_state(0) != WALL_BUSY && wallp
 static int wp_there(void)      { return wallpaper_img() != NULL; }
 static int wp_gone(void)       { return wallpaper_img() == NULL; }
 static lv_obj_t * wp_cell(int i) { return settings_wallpaper_sim_obj(10 + i); }
+static int wp_thumbs_done(void) { return wallpaper_thumbs_state() != WALL_BUSY; }
+static int wp_until(int (*done)(void), int ms);
+static int wp_has(int k) { const wall_photo_t * p = wallpaper_gallery_get(k); return p && p->thumb.px; }   /* its preview is in memory */
+static int wp_prev(int k) { return wp_cell(2 + k) && wp_until(wp_thumbs_done, 30000) && wp_has(k); }        /* its tab opens, the preview comes */
 static int wp_marked(int i) { return wp_cell(i) && !lv_obj_has_flag(lv_obj_get_child(wp_cell(i), -1), LV_OBJ_FLAG_HIDDEN); }
 static int wp_file(const char * n) { char p[300]; snprintf(p, sizeof p, "%s/freetoon_wall/%s", getenv("TOONUI_DATA_DIR"), n); return access(p, R_OK) == 0; }
 static long wp_light(void) {                          /* the mean light of the photo on the dim screen, 0..255 */
@@ -9025,7 +9044,21 @@ static int sim_dimphototest(const char * dir) {
     pump(60);
     fo_layout("wallpaper, gallery");
     wp_shot(dir, "venster");
-    wp_check(wallpaper_gallery_get(0)->thumb.px && wallpaper_gallery_get(2)->thumb.px, "with previews");
+    {
+        extern ui_tabs_t * settings_wallpaper_sim_tabs(void);
+        ui_tabs_t * tb = settings_wallpaper_sim_tabs();
+        wp_check(tb->n == 4 && tb->sel == 0, "tabs: my choice, the two categories with a photo, and Overig");
+        wp_check(fo_find_text(tb->bar, tr("Buiten", "Outside")) && fo_find_text(tb->bar, tr("Kunst", "Art")) && fo_find_text(tb->bar, tr("Overig", "Other")) &&
+                 !fo_find_text(tb->bar, tr("Leeg", "Empty")), "their names come from the list; an empty category has no tab");
+        wp_check(!wp_has(0) && !wp_has(1) && !wp_has(2), "no photo chosen: no preview is fetched");
+        wp_check(wp_prev(0) && tb->sel == 1 && !wp_has(1) && !wp_has(2), "a tab: its preview comes, and only that one");
+        pump(20); fo_layout("wallpaper, a category"); wp_shot(dir, "venster_categorie");
+        wp_check(wp_prev(1) && tb->sel == 2 && !wp_has(0), "the next tab: the previews of the last one leave the memory");
+        wp_check(wp_prev(2) && tb->sel == 3, "a photo without a category is under Overig");
+        for (int i = 0; i < 12; i++) { lv_event_send(lv_obj_get_child(tb->bar, i % 4), LV_EVENT_CLICKED, NULL); if (i % 3 == 0) wp_live(20); }
+        lv_event_send(lv_obj_get_child(tb->bar, 2), LV_EVENT_CLICKED, NULL);
+        wp_check(wp_until(wp_thumbs_done, 30000) && wp_has(1) && !wp_has(0) && !wp_has(2), "tabs tapped quickly: the last one counts");
+    }
     lv_event_send(wp_cell(2), LV_EVENT_CLICKED, NULL);
     wp_check(wallpaper_state(0) == WALL_BUSY && !settings.dim_wall[0] && wp_marked(2), "a tap: it is fetched, marked at once, not stored yet");
     wp_check(wp_until(wp_photo_done, 30000) && !strcmp(settings.dim_wall, "tuin") && wp_there(), "there: stored");
@@ -9109,14 +9142,28 @@ static int sim_dimphototest(const char * dir) {
         snprintf(p, sizeof p, "%s/thumb/kleuren.jpg", gal); snprintf(q, sizeof q, "%s/thumb/kleuren.away", gal);
         rename(p, q);                                                /* fetching it again would fail now */
         open_wallpaper_modal(0, NULL);
-        wp_check(wp_until(wp_gal_done, 5000) && wallpaper_gallery_count() == 3 && wallpaper_gallery_get(1)->thumb.px, "again: all previews from RAM");
+        wp_check(wp_until(wp_gal_done, 5000) && wallpaper_gallery_count() == 3 && wp_prev(1), "again: the preview comes from RAM");
         wp_live(1000);
         wp_check(!wallpaper_gallery_newer() && wallpaper_gallery_state() == WALL_IDLE && wallpaper_gallery_own()->px, "nothing new: nothing changes");
         setenv("TOONUI_WALL_URL", "file:///nowhere", 1);
         screen_settings_close_modals(); pump(20); open_wallpaper_modal(0, NULL);
         wp_check(wp_until(wp_gal_done, 5000) && wallpaper_gallery_state() == WALL_IDLE && wallpaper_gallery_count() == 3, "no internet: they are still there");
         wp_live(800);
-        wp_check(wallpaper_gallery_state() == WALL_IDLE && !fo_find_text(cur_modal, tr("Opnieuw", "Again")), "and no complaint");
+        wp_check(wallpaper_gallery_state() == WALL_IDLE && wp_prev(1) && !fo_find_text(cur_modal, tr("Opnieuw", "Again")), "and no complaint");
+        {   /* a tab whose preview is not in RAM, without internet */
+            char c[400]; snprintf(c, sizeof c, "%s/wall_cache/weg_0.jpg", getenv("TOONUI_DATA_DIR"));
+            remove(c);
+            wp_check(!wp_prev(2), "a preview that is not in RAM, no internet");
+            pump(40);
+            wp_check(fo_find_text(cur_modal, tr("Opnieuw", "Again")) != NULL, "that is said, with a button Opnieuw");
+            fo_layout("wallpaper, a tab without internet"); wp_shot(dir, "venster_tab_geen_internet");
+            setenv("TOONUI_WALL_URL", getenv("SIM_WALL_GALLERY") ? getenv("SIM_WALL_GALLERY") : "file:///none", 1);
+            lv_obj_t * ag = wt_find_label(cur_modal, tr("Opnieuw", "Again"));
+            if (ag) lv_event_send(lv_obj_get_parent(ag), LV_EVENT_CLICKED, NULL);
+            pump(10); wp_until(wp_gal_done, 5000); wp_live(200);
+            extern ui_tabs_t * settings_wallpaper_sim_tabs(void);
+            wp_check(settings_wallpaper_sim_tabs()->sel == 3 && wp_until(wp_thumbs_done, 30000) && wp_has(2), "Opnieuw: the same tab, with its preview");
+        }
         rename(q, p);
         setenv("TOONUI_WALL_URL", getenv("SIM_WALL_GALLERY") ? getenv("SIM_WALL_GALLERY") : "file:///none", 1);
         /* weg is gone, a new one came, tuin has a new picture (v) */
@@ -9129,8 +9176,8 @@ static int sim_dimphototest(const char * dir) {
         wp_check(wp_until(wp_gal_done, 5000) && wallpaper_gallery_count() >= 2, "the list changed: previews show at once");   /* the old ones; here the new ones follow within a moment */
         for (int t = 0; t < 10000 && wallpaper_gallery_count() == 3; t += 20) wp_live(20);
         pump(60);
-        wp_check(wallpaper_gallery_count() == 2 && !strcmp(wallpaper_gallery_get(0)->id, "nieuw") && wallpaper_gallery_get(0)->thumb.px &&
-                 wallpaper_gallery_get(1)->thumb.px && wp_cell(3) && !wp_cell(4), "then the new one, without closing the window");
+        wp_check(wallpaper_gallery_count() == 2 && !strcmp(wallpaper_gallery_get(0)->id, "nieuw") && wp_prev(0) &&
+                 wp_prev(1) && wp_cell(3) && !wp_cell(4), "then the new one, without closing the window");
         wp_check(wallpaper_gallery_own()->px && wp_marked(1), "the own photo stays, and stays the choice");
         fo_layout("wallpaper, newer list");
         const char * d = getenv("TOONUI_DATA_DIR");
@@ -9138,6 +9185,41 @@ static int sim_dimphototest(const char * dir) {
         wp_check(!access(p, R_OK) && access(q, R_OK) != 0, "the new picture of tuin is fetched, the old one removed");
         snprintf(q, sizeof q, "%s/wall_cache/kleuren_0.jpg", d);
         wp_check(access(q, R_OK) != 0, "a photo that left the list leaves the RAM");
+        /* ten categories: the strip scrolls */
+        {
+            extern ui_tabs_t * settings_wallpaper_sim_tabs(void);
+            char keep[400]; snprintf(keep, sizeof keep, "%s/index.keep", gal);
+            snprintf(p, sizeof p, "%s/index.json", gal); rename(p, keep);
+            f = fopen(p, "w");
+            if (f) {
+                fputs("{\"cats\":[", f);
+                for (int i = 0; i < 10; i++) fprintf(f, "%s{\"id\":\"c%d\",\"nl\":\"Onderwerp %d\",\"en\":\"Subject %d\"}", i ? "," : "", i, i + 1, i + 1);
+                fputs("],\"photos\":[{\"id\":\"nieuw\",\"nl\":\"Nieuw\",\"cat\":\"c0\"},{\"id\":\"tuin\",\"nl\":\"Tuin\",\"en\":\"Garden\",\"v\":2,\"cat\":\"c9\"}", f);
+                for (int i = 1; i < 9; i++) fprintf(f, ",{\"id\":\"x%d\",\"nl\":\"X\",\"cat\":\"c%d\"}", i, i);
+                fputs("]}", f); fclose(f);
+            }
+            screen_settings_close_modals(); pump(20); open_wallpaper_modal(0, NULL);
+            wp_until(wp_gal_done, 5000);
+            for (int t = 0; t < 10000 && wallpaper_gallery_count() != 10; t += 20) wp_live(20);
+            pump(40);
+            ui_tabs_t * tb = settings_wallpaper_sim_tabs();
+            lv_area_t ba, la;
+            wp_check(tb->n == 11 && lv_obj_get_scroll_right(tb->bar) > 0 && lv_obj_get_scroll_left(tb->bar) == 0, "ten categories: the strip scrolls");
+            fo_layout("wallpaper, ten categories"); wp_shot(dir, "venster_tien");
+            wp_check(wp_prev(1) && tb->sel == 10, "the last one opens, with its photo");
+            pump(20);
+            lv_obj_get_coords(tb->bar, &ba); lv_obj_get_coords(lv_obj_get_child(tb->bar, 10), &la);
+            wp_check(la.x1 >= ba.x1 && la.x2 <= ba.x2 && lv_obj_get_scroll_right(tb->bar) == 0, "and its tab is completely in sight");
+            fo_layout("wallpaper, the last of ten"); wp_shot(dir, "venster_tien_laatste");
+            lv_event_send(lv_obj_get_child(tb->bar, 5), LV_EVENT_CLICKED, NULL); pump(20);
+            wp_check(lv_obj_get_scroll_left(tb->bar) > 0 && lv_obj_get_scroll_right(tb->bar) > 0, "one in the middle: tabs at both sides");
+            wp_until(wp_thumbs_done, 30000);
+            rename(keep, p);
+            screen_settings_close_modals(); pump(20); open_wallpaper_modal(0, NULL);
+            wp_until(wp_gal_done, 5000);
+            for (int t = 0; t < 10000 && wallpaper_gallery_count() != 2; t += 20) wp_live(20);
+            pump(40);
+        }
     }
 
     /* ---- another photo after sunset ---- */

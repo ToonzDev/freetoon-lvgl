@@ -338,7 +338,8 @@ int  ui_form_check_get(lv_obj_t * checks, int i);                  /* the state 
 const char * ui_form_check_text(lv_obj_t * checks, int i);         /* its text (sim test) */
 
 /* ---- tabs ---- */
-#define UI_TABS_MAX 6
+#define UI_TABS_MAX 20
+#define UI_TABS_FIT 7            /* more tabs than this: the strip scrolls sideways */
 /* The tab strip is a standard button high (STYLEGUIDE 9.2 rule 6); the pages start UI_TABS_OVER below the y given to
  * ui_tabs_create(): the strip plus 10. A window that fills the screen gives its pages DESIGN_VER - y - UI_TABS_OVER - room. */
 #define UI_TABS_BAR_H UI_FORM_BTN_H
@@ -352,7 +353,8 @@ typedef struct {
 
 /* Tab strip at (x, y) w design px wide and, below it, n pages of h design px each (not scrolling).
  * `t` must stay valid while the pages exist (keep it static or in the screen's state). Build the
- * contents of page i with ui_form_begin(t->page[i], 0, 0, w). Tab 0 is selected. */
+ * contents of page i with ui_form_begin(t->page[i], 0, 0, w). Tab 0 is selected.
+ * With more than UI_TABS_FIT tabs the strip scrolls sideways; half a tab at the edge shows that there is more. */
 void ui_tabs_create(ui_tabs_t * t, lv_obj_t * parent, int x, int y, int w, int h,
                     const char * const * names, int n);
 void ui_tabs_select(ui_tabs_t * t, int i);

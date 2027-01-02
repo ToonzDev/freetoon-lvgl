@@ -17,9 +17,13 @@ for s in thumb 1024x600 800x480; do
 done
 cp "$F/cam_door.jpg" "$G/thumb/weg.jpg"          # a preview, but the photo itself is not there
 cat > "$G/index.json" <<'J'
-{"photos":[
- {"id":"tuin","nl":"Tuin","en":"Garden","credit":"made up"},
- {"id":"kleuren","nl":"Vier kleuren","en":"Four colours","credit":"made up"},
+{"cats":[
+ {"id":"buiten","nl":"Buiten","en":"Outside"},
+ {"id":"leeg","nl":"Leeg","en":"Empty"},
+ {"id":"kunst","nl":"Kunst","en":"Art"}
+],"photos":[
+ {"id":"tuin","nl":"Tuin","en":"Garden","cat":"buiten","credit":"made up"},
+ {"id":"kleuren","nl":"Vier kleuren","en":"Four colours","cat":"kunst","credit":"made up"},
  {"id":"../slecht","nl":"Slecht","en":"Bad"},
  {"id":"weg","nl":"Niet te halen","en":"Not there"}
 ]}

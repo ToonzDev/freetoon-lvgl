@@ -17,6 +17,7 @@ typedef enum {
     UPD_CHK_OK,        /* the last check worked ("Checked today 16:40") */
     UPD_CHK_FAIL,      /* the last check failed ("Check failed - no internet") */
     UPD_CHK_SERVER,    /* the last check failed, but the internet works ("No answer from GitHub, try again later") */
+    UPD_CHK_LIMIT,     /* GitHub refused: over 60 questions from this house in an hour ("GitHub limit reached, try again in an hour") */
     UPD_CHK_NONE       /* not checked yet since the screen opened (shown as nothing) */
 } upd_chk_t;
 

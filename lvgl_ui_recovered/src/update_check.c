@@ -287,8 +287,15 @@ static int answer_has_release(const char * body) {
     return json_extract_str(body, "tag_name", tag, sizeof tag) && tag[0];
 }
 
+/* GitHub answers a house about 60 times an hour, all its Toons and computers together */
+static int answer_is_limit(const char * body) { return strstr(body, "rate limit exceeded") != NULL; }
+
 static void update_check_locked(void) {
     if (!settings.update_check_enabled) return;
+#ifdef SIM
+    /* The tests do not ask the real GitHub: a full run asked over 24 times, and then the Toons in the house were refused. */
+    if (!getenv("SIM_UPDATE_NET")) return;
+#endif
     /* 512 KB (static: too big for the thread stack): /releases/latest is
      * ~8-12 KB once asset metadata is in there, a listing of RELEASES_API_BETA's
      * releases with full asset metadata ~30 KB each — this keeps comfortable
@@ -314,7 +321,7 @@ static void update_check_locked(void) {
          * domoticz all fetch fine. So only report "no internet" when a real
          * connectivity probe ALSO fails; otherwise the screen says that GitHub
          * does not answer. Any answer from GitHub means the internet works. */
-        int online = (rc == 0 && body[0]) ? 1 : internet_reachable();   /* the network probe runs before the lock is taken */
+        int online = (rc == 0 && body[0]) ? 1 + answer_is_limit(body) : internet_reachable();   /* the network probe runs before the lock is taken */
         update_state_lock();
         g_update_state.last_check_net = online;
         g_update_state.last_check_ok = 0;

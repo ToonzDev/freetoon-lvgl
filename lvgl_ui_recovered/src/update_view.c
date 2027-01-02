@@ -12,7 +12,7 @@ upd_chk_t upd_check_kind(int checks_enabled, int checking, long last_epoch, int 
     /* A result from before the screen opened is not "this check": the screen always asks again. */
     if (last_epoch <= 0 || last_epoch < opened_epoch) return UPD_CHK_NONE;
     if (last_ok) return UPD_CHK_OK;
-    return last_net ? UPD_CHK_SERVER : UPD_CHK_FAIL;
+    return last_net == 2 ? UPD_CHK_LIMIT : last_net ? UPD_CHK_SERVER : UPD_CHK_FAIL;
 }
 
 void upd_fmt_when(long epoch, long now, int dutch, char * out, size_t n) {

@@ -25,6 +25,7 @@ static void test_status_text(void) {
     CHECK(upd_check_kind(1, 0, 2000, 1, 1, 1000) == UPD_CHK_OK, "ok after a good check");
     CHECK(upd_check_kind(1, 0, 2000, 0, 0, 1000) == UPD_CHK_FAIL, "fail after a failed check");
     CHECK(upd_check_kind(1, 0, 2000, 0, 1, 1000) == UPD_CHK_SERVER, "the internet works: it was GitHub");
+    CHECK(upd_check_kind(1, 0, 2000, 0, 2, 1000) == UPD_CHK_LIMIT, "GitHub refused: the limit");
     CHECK(upd_check_kind(1, 0, 500, 0, 1, 1000) == UPD_CHK_NONE, "an old GitHub failure does not count as this check");
     CHECK(upd_check_kind(1, 1, 2000, 0, 1, 1000) == UPD_CHK_BUSY, "busy wins over an old GitHub failure");
     /* A result from before the screen opened is not this screen's check. */

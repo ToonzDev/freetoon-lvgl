@@ -2148,6 +2148,12 @@ void ui_tabs_create(ui_tabs_t * t, lv_obj_t * parent, int x, int y, int w, int h
     lv_obj_clear_flag(t->bar, LV_OBJ_FLAG_SCROLLABLE);
     int gap = 8;
     int bw = (w - (n - 1) * gap) / (n ? n : 1);
+    if (n > UI_TABS_FIT) {
+        bw = (w - 6 * gap) * 2 / 13;                         /* six and a half */
+        lv_obj_add_flag(t->bar, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(t->bar, LV_DIR_HOR);
+        lv_obj_set_scrollbar_mode(t->bar, LV_SCROLLBAR_MODE_OFF);
+    }
     for (int i = 0; i < n; i++) {
         lv_obj_t * b = lv_btn_create(t->bar);
         lv_obj_set_size(b, SX(bw), SY(TAB_BAR_H));
@@ -2212,6 +2218,13 @@ void ui_tabs_select(ui_tabs_t * t, int i) {
         if (b) lv_obj_set_style_bg_color(b, lv_color_hex(k == i ? THEME_BTN_ACCENT : THEME_BTN_BG), 0);
         if (k == i) lv_obj_clear_flag(t->page[k], LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(t->page[k], LV_OBJ_FLAG_HIDDEN);
+    }
+    if (t->n > UI_TABS_FIT) {                                    /* in the middle, so the tabs at both sides can be reached */
+        lv_obj_t * b = lv_obj_get_child(t->bar, i);
+        lv_obj_update_layout(t->bar);
+        lv_coord_t x = (lv_coord_t)(lv_obj_get_x(b) + lv_obj_get_width(b) / 2 - lv_obj_get_width(t->bar) / 2);
+        lv_coord_t max = (lv_coord_t)(lv_obj_get_scroll_left(t->bar) + lv_obj_get_scroll_right(t->bar));
+        lv_obj_scroll_to_x(t->bar, LV_CLAMP(0, x, max), LV_ANIM_OFF);
     }
 }
 

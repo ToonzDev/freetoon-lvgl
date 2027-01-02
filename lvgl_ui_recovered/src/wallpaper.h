@@ -12,7 +12,8 @@
 #include <stddef.h>
 
 #define WALL_OWN     "own"
-#define WALL_MAX     40             /* photos in the gallery */
+#define WALL_MAX     200            /* photos in the gallery (FreeToon 1.0.54 takes the first 40) */
+#define WALL_CATS    16             /* categories in the gallery; a photo of another one goes under "Overig" */
 #define WALL_ROT_MAX 10             /* photos that take turns */
 #define WALL_OWN_MAX (2 * 1024 * 1024)   /* bytes of an own photo; the web page sends about 150 KB */
 
@@ -41,15 +42,24 @@ int  wallpaper_any(int slot);       /* 1: a photo is chosen */
 void wallpaper_own_for(int slot);   /* a new own photo becomes this choice */
 
 /* ---- the gallery (the window of settings_wallpaper.c) ---- */
-typedef struct { char id[32], nl[40], en[40]; int v; cam_pic_t thumb; } wall_photo_t;   /* v: version of the picture; thumb.px NULL: no preview */
-/* Previews of thumb_w x thumb_h px: at once when they are in RAM from the last time, and then a look whether the list
- * changed (wallpaper_gallery_newer); else fetched. */
+typedef struct { char id[32], nl[40], en[40]; int v, cat; cam_pic_t thumb; } wall_photo_t;   /* v: version of the picture; cat: its category or -1;
+                                                                                              * thumb.px NULL: no preview (yet) */
+typedef struct { char id[16], nl[24], en[24]; } wall_cat_t;
+/* The list: at once when it is in RAM from the last time, and then a look whether it changed (wallpaper_gallery_newer); else
+ * fetched. Previews come only for the photos asked for (wallpaper_thumbs_want), thumb_w x thumb_h px. */
 void wallpaper_gallery_open(int thumb_w, int thumb_h, int radius, uint32_t bg);
 int  wallpaper_gallery_newer(void);                       /* 1: a newer list waits */
 void wallpaper_gallery_take_newer(void);                  /* use it; takes the old previews off the screen first */
 int  wallpaper_gallery_state(void);                       /* WALL_BUSY; WALL_IDLE: it is there; WALL_FAILED */
 int  wallpaper_gallery_count(void);                       /* 0 while busy */
 const wall_photo_t * wallpaper_gallery_get(int i);
+int  wallpaper_gallery_cats(void);
+const wall_cat_t * wallpaper_gallery_cat(int i);
+/* The previews of these photos (indices), and no others: those of other photos are freed, take them off the screen first. They
+ * come one by one, each from RAM or else from the internet; wallpaper_thumbs_take() gives them to the photos. */
+void wallpaper_thumbs_want(const int * idx, int n);
+int  wallpaper_thumbs_take(void);                         /* how many came */
+int  wallpaper_thumbs_state(void);                        /* WALL_BUSY; WALL_IDLE; WALL_FAILED: those that were not in RAM could not be fetched */
 const cam_pic_t * wallpaper_gallery_own(void);            /* the preview of the own photo; px NULL: there is none */
 void wallpaper_gallery_own_again(void);                   /* read it again, after a new one; takes it off the screen first */
 void wallpaper_gallery_close(void);                       /* free the previews; take them off the screen first */

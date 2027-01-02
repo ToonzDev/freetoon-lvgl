@@ -974,6 +974,10 @@ static void status_text(const upd_view_t * v, const snap_t * s, upd_inst_t ph, c
         snprintf(out, n, "%s", tr("GitHub antwoordt niet, probeer het later", "No answer from GitHub, try again later"));
         *col = UI_BAD;
         break;
+    case UPD_CHK_LIMIT:
+        snprintf(out, n, "%s", tr("GitHub-limiet, probeer het over een uur", "GitHub limit reached, try again in an hour"));
+        *col = UI_BAD;
+        break;
     case UPD_CHK_OFF:
         snprintf(out, n, "%s", tr("Updatecontrole staat uit", "Update checks are off"));
         break;
@@ -1040,7 +1044,7 @@ static void apply_facts(const upd_view_t * v, const snap_t * s) {
                                                : tr("Nieuwste versie", "Latest version"));
     set_version(0, W.cur_val, W.cur_lbl, BUILD_VERSION);
     /* The check failed and no earlier one found a newer release: do not call the running version the newest one. */
-    int unknown = v->check == UPD_CHK_FAIL || v->check == UPD_CHK_SERVER;
+    int unknown = v->check == UPD_CHK_FAIL || v->check == UPD_CHK_SERVER || v->check == UPD_CHK_LIMIT;
     set_version(1, W.latest_val, W.latest_lbl, (s->update_available || s->dev_release) ? s->latest
                                                : unknown ? tr("onbekend", "unknown") : BUILD_VERSION);
     set_color(W.latest_lbl, v->show_skipped_row ? UI_AMBER : THEME_TEXT_DIM);
