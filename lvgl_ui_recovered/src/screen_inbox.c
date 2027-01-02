@@ -1,7 +1,7 @@
 /*
  * Inbox modal — a full-screen ui_page overlay ("Berichten") with a scrollable
  * list of notifications. Each row has subject (type+subType chip), text body,
- * unread indicator, and Delete button. Tapping a row marks it read.
+ * unread indicator, and Delete button. A row is as high as its text. Tapping a row marks it read.
  *
  * The modal is created on demand via screen_inbox_show() so it's always
  * fresh wrt the current inbox_msgs[]. lv_obj_del on close fully removes
@@ -55,6 +55,7 @@ static void on_row_delete(lv_event_t * e) {
 }
 
 static void rebuild_list(void) {
+    lv_coord_t at = lv_obj_get_scroll_y(list_panel), y = 0;      /* after a tap or a delete: stay where the user is */
     lv_obj_clean(list_panel);
 
     if (inbox_count == 0) {
@@ -71,8 +72,8 @@ static void rebuild_list(void) {
         row_ud[i].idx = i;
 
         lv_obj_t * row = lv_obj_create(list_panel);
-        lv_obj_set_size(row, SX(920), SY(90));
-        lv_obj_set_pos(row, 0, SY(i * 100));
+        lv_obj_set_width(row, SX(920));
+        lv_obj_set_pos(row, 0, y);
         uint32_t row_bg = m->read
             ? THEME_CARD_BG
             : (settings.home_light_mode ? 0xdbeafe : 0x223e6a);
@@ -81,7 +82,7 @@ static void rebuild_list(void) {
         lv_obj_set_style_border_width(row, settings.home_light_mode ? 1 : 0, 0);
         lv_obj_set_style_radius(row, 10, 0);
         lv_obj_set_style_pad_hor(row, 12, 0);
-        lv_obj_set_style_pad_ver(row, SY(10), 0);       /* two lines of text fit, on a Toon 1 too */
+        lv_obj_set_style_pad_ver(row, SY(10), 0);
         lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(row, on_row_tap, LV_EVENT_CLICKED, &row_ud[i]);
@@ -112,9 +113,14 @@ static void rebuild_list(void) {
         lv_obj_set_style_text_color(lbl_text, lv_color_hex(THEME_TEXT_HI), 0);
         lv_obj_set_style_text_font(lbl_text, SF(22), 0);
         lv_obj_set_width(lbl_text, SX(720));
-        lv_label_set_long_mode(lbl_text, LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(lbl_text, LV_LABEL_LONG_WRAP);
         lv_label_set_text(lbl_text, m->text);
         lv_obj_align(lbl_text, LV_ALIGN_TOP_LEFT, SX(24), SY(26));
+        lv_obj_update_layout(lbl_text);
+        lv_coord_t h = SY(26) + lv_obj_get_height(lbl_text) + 2 * SY(10) + 2 * lv_obj_get_style_border_width(row, 0);
+        if (h < SY(90)) h = SY(90);
+        lv_obj_set_height(row, h);
+        y += h + SY(10);
 
         /* delete button */
         lv_obj_t * btn = lv_btn_create(row);
@@ -129,6 +135,8 @@ static void rebuild_list(void) {
         lv_obj_set_style_text_font(btn_lbl, SF(18), 0);
         lv_obj_center(btn_lbl);
     }
+    lv_obj_update_layout(list_panel);
+    lv_obj_scroll_to_y(list_panel, at, LV_ANIM_OFF);         /* never past the end of a shorter list */
 }
 
 /* 1 = the messages page is open (the dim screen's envelope test in the sim) */

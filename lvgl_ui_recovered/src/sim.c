@@ -2689,7 +2689,13 @@ static lv_obj_t * sim_inbox_overlay(void) {
     snprintf(inbox_msgs[1].sub_type, sizeof inbox_msgs[1].sub_type, "update");
     snprintf(inbox_msgs[1].text, sizeof inbox_msgs[1].text, "Er is een nieuwe versie beschikbaar.");
     inbox_msgs[1].read = 1;
-    inbox_count = 2;
+    memset(&inbox_msgs[2], 0, sizeof inbox_msgs[2]);      /* a long one: its row grows */
+    snprintf(inbox_msgs[2].uuid, sizeof inbox_msgs[2].uuid, "sim-3");
+    snprintf(inbox_msgs[2].type, sizeof inbox_msgs[2].type, "system");
+    snprintf(inbox_msgs[2].sub_type, sizeof inbox_msgs[2].sub_type, "app");
+    snprintf(inbox_msgs[2].text, sizeof inbox_msgs[2].text, "De tegel van de app Voorbeeld: huis met weer liet FreeToon vastlopen en staat nu uit. "
+             "Tik op de tegel om het opnieuw te proberen, of werk de app bij in de Marktplaats.");
+    inbox_count = 3;
     screen_inbox_show();
     return s;
 }
@@ -8734,7 +8740,10 @@ static int sim_nighttest(const char * dir) {
     inbox_count = 2;
     extern int screen_inbox_is_open(void);
     screen_inbox_show(); pump(20); nn_shot("message");
-    sim_tap(SX(300), SY(76 + 145)); pump(20); nn_check(screen_inbox_is_open() && lv_scr_act() == home, "another message stays in the list");
+    lb = ect_find_label(lv_scr_act(), "energy / usage");
+    lv_obj_t * t0 = ect_find_label(lv_scr_act(), msg);
+    nn_check(t0 && lv_obj_get_height(t0) <= lv_obj_get_content_height(lv_obj_get_parent(t0)) && lb && lb->coords.y1 > t0->coords.y2, "the whole text fits in its row");
+    sim_tap(SX(300), lb ? lb->coords.y2 : 0); pump(20); nn_check(screen_inbox_is_open() && lv_scr_act() == home, "another message stays in the list");
     sim_tap(SX(300), SY(76 + 45)); pump(40);
     nn_check(!screen_inbox_is_open() && lv_scr_act() == s && nn_has(12, nl ? "sinds 22 dec" : "since 22 Dec"), "a tap on the message opens the chart");
     prep_stats(); inbox_count = 0;
